@@ -40,5 +40,12 @@ GitHub plays a video in a README only when it was uploaded to GitHub, so the REA
 by its `https://github.com/user-attachments/assets/…` URL. After a render, edit `README.md` on
 github.com, drag `mdplane.mp4` into the editor, and replace the old URL with the new one, on its own
 line. The player shows the film's first frame until you press play, which is why the film opens on
-the drawn logo. `poster.webp` is a still from the route, for anywhere that can't play video, and
-the share card is the same frame without the play button.
+the drawn logo. `poster.webp` is a still from the route, for anywhere that can't play video.
+
+## The share card has its own layout
+
+`apps/site/public/card.png` is the picture a link preview shows. It is the `card` still in
+`src/Root.tsx`, drawn with the film's fonts, logo and steps but not taken from a frame of the film:
+it puts the logo, the site's title, the route, a caption and the address where the cards of the
+author's other projects put theirs, because the cards are shown side by side. When it changes,
+update the `og:image:alt` text in `apps/site/src/pages/partials/card.html` to describe it.
