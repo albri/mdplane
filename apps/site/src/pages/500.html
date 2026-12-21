@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    {{> head}} {{> bar-band}}
+    <meta name="robots" content="noindex" />
+    <title>Something went wrong · mdplane</title>
+    <script type="module" src="{{page.js}}"></script>
+  </head>
+  <body>
+    {{> header}}
+    <main id="main" class="section ruled">
+      {{> figure-pattern}} {{> figure-grid-page}}
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <h1>Something went wrong</h1>
+            <p class="intro">
+              The fault is on mdplane's side, not in your link. Wait a minute, then reload the page.
+            </p>
+            <p class="ctas"><a class="btn btn-quiet" href="/">Go to mdplane</a></p>
+          </div>
+          {{> figure-unreachable}}
+        </div>
+      </div>
+    </main>
+    {{> footer}}
+  </body>
+</html>

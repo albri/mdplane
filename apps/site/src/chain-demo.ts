@@ -1,11 +1,10 @@
 // The chain demo: five entries of the sample, checked in the browser, and what happens to the
 // check when one of them is edited.
-import type { Entry } from '@mdplane/contract/core'
+import { type Entry, verifyChain } from '@mdplane/contract/core'
 import { html, nothing, render } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
-import { verifyChain } from '@mdplane/contract/core'
 import { $, $as, cssProps } from './dom.ts'
-import type { Session } from './model.ts'
+import type { Sample } from './sample.ts'
 
 type Mark = 'ok' | 'bad' | 'after'
 const MARKS: Record<Mark, string> = {
@@ -16,13 +15,13 @@ const MARKS: Record<Mark, string> = {
 const SHOWN = [13, 14, 15, 16, 17]
 const EDITED = 15
 
-export function initChainDemo(sample: Session): void {
+export function initChainDemo(sample: Sample): void {
   const box = $('#chain')
   const out = $('#chain-out')
   const verifyButton = $as(HTMLButtonElement, '[data-chain="verify"]')
   const tamperButton = $as(HTMLButtonElement, '[data-chain="tamper"]')
   const undoButton = $as(HTMLButtonElement, '[data-chain="undo"]')
-  const work: Entry[] = sample.entries.map((e) => ({ ...e }))
+  const work: Entry[] = sample.log.map((e) => ({ ...e }))
   const original = work[EDITED - 1]?.body ?? ''
   let tampered = false
 
@@ -94,7 +93,7 @@ export function initChainDemo(sample: Session): void {
   })
   undoButton.addEventListener('click', () => {
     tampered = false
-    const entry = sample.entries[EDITED - 1]
+    const entry = sample.log[EDITED - 1]
     if (entry) work[EDITED - 1] = { ...entry }
     draw()
     say(`Entry #${EDITED} is back to its original text.`)

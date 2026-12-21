@@ -4,8 +4,7 @@
     position: sticky;
     top: env(safe-area-inset-top, 0px);
     z-index: 30;
-    background: var(--page);
-    border-bottom: 1px solid var(--line);
+    background: var(--band);
   }
   .site-head .wrap {
     display: flex;
@@ -26,20 +25,14 @@
   .brand:hover {
     color: var(--ink);
   }
+  /* The logo is a file: its brief, the log below, and its newest entry in blue. It's drawn on a
+     grid of seven, so at a multiple of 7px every edge falls on a whole pixel. */
   .brand svg {
-    width: 22px;
-    height: 22px;
     display: block;
-  }
-  .mk-body {
     fill: var(--ink);
   }
-  .mk-log {
-    fill: var(--action);
-  }
-  .mk-log2 {
-    fill: var(--action);
-    opacity: 0.5;
+  .brand .mk-new {
+    fill: var(--mark-new, var(--action));
   }
   .nav {
     display: flex;
@@ -56,13 +49,13 @@
     color: var(--ink);
   }
   .theme-btn {
+    border-radius: var(--radius-sm);
     display: inline-flex;
     align-items: center;
     gap: 8px;
     height: 34px;
-    padding: 0 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    padding: 0 8px;
+    border: 0;
     background: transparent;
     color: var(--ink-2);
     font-size: 0.8125rem;
@@ -71,6 +64,10 @@
   .theme-btn:hover {
     color: var(--ink);
     background: var(--sunk);
+  }
+  /* Its button's name says which theme it is. */
+  .site-head #theme-label {
+    display: none;
   }
   @media (max-width: 640px) {
     .nav .hide-sm {
@@ -92,7 +89,6 @@
     width: 100%;
   }
   .site-foot {
-    border-top: 1px solid var(--line);
     background: var(--page);
   }
   .foot {
@@ -100,7 +96,7 @@
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 10px 32px;
-    padding-block: 36px;
+    padding-block: 60px 40px;
     font-size: var(--text-small);
     color: var(--ink-2);
   }

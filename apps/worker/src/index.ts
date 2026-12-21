@@ -64,6 +64,9 @@ const PAGE_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 }
 
+// What a browser gets in place of problem JSON.
+const ERROR_PAGES: Partial<Record<number, string>> = { 404: '/404', 500: '/500' }
+
 async function htmlPage(c: Context<App>, path: string, status: number): Promise<Response> {
   const asset = await c.env.ASSETS.fetch(new URL(path, c.req.url))
   return new Response(asset.body, {
@@ -76,13 +79,13 @@ async function htmlPage(c: Context<App>, path: string, status: number): Promise<
 app.use(async (c, next) => {
   await next()
   if (c.res.status === 101) return
-  // Browsers get a page instead of problem JSON. It is the same page for every 404, so it says
-  // no more than the JSON does.
+  // It is the same page for every 404, so it says no more than the JSON does.
+  const page = ERROR_PAGES[c.res.status]
   if (
-    c.res.status === 404 &&
+    page &&
     negotiate(c.req.header('Accept'), ['application/problem+json', 'text/html']) === 'text/html'
   ) {
-    c.res = await htmlPage(c, '/404', 404)
+    c.res = await htmlPage(c, page, c.res.status)
   }
   // The root holds no key, so it is cached and indexed like any other page.
   if (c.req.path !== '/') {

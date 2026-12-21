@@ -1,6 +1,6 @@
 import { zAppendResult, zCreateLinkResult, zCreateWorkspaceResponse } from '@mdplane/contract'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, expectAccessible, showPanel, test } from './fixtures.ts'
+import { expect, expectAccessible, pickFile, reader, sideways, test } from './fixtures.ts'
 
 type Links = { read: string; append: string; write: string }
 
@@ -42,8 +42,13 @@ const it = test.extend<
 // A file name of the test's own, so repeated runs in one workspace don't collide.
 const named = (name: string) => `${name}-${it.info().repeatEachIndex}.md`
 
-async function newLink(request: APIRequestContext, shared: Links, tier: 'r' | 'a') {
-  const response = await request.post(`${shared.write}/links`, { data: { tier } })
+async function newLink(
+  request: APIRequestContext,
+  shared: Links,
+  tier: 'r' | 'a',
+  folder?: string,
+) {
+  const response = await request.post(`${shared.write}/links`, { data: { tier, folder } })
   expect(response.status()).toBe(201)
   return zCreateLinkResult.parse(await response.json())
 }
@@ -51,8 +56,9 @@ async function newLink(request: APIRequestContext, shared: Links, tier: 'r' | 'a
 const task = (request: APIRequestContext, link: string, path: string, body: string) =>
   request.post(`${link}/appends`, { data: { path, type: 'task', author: 'lead@devbox', body } })
 
-// The live stream's status, at the end of the footer.
-const badge = (page: Page) => page.locator('.rd-time .rd-mode')
+const badge = (page: Page) => reader(page).status
+// The titles of the tasks waiting, oldest first.
+const waiting = (page: Page) => reader(page).column('open').locator('.card-title')
 
 it('a revoked link stops following and says the link no longer works', async ({
   page,
@@ -69,7 +75,8 @@ it('a revoked link stops following and says the link no longer works', async ({
   const revoked = await request.delete(`${shared.write}/links/${own.link.id}`)
   expect(revoked.status()).toBe(204)
   await expect(badge(page)).toHaveText('Ended')
-  await expect(page.locator('#app-status')).toHaveText(/This link doesn't work/)
+  await expect(page.locator('.notice')).toHaveText(/This link doesn't work/)
+  await expectAccessible(page)
 })
 
 it('a fragment that does not decode still opens the workspace', async ({ page, shared, files }) => {
@@ -77,7 +84,7 @@ it('a fragment that does not decode still opens the workspace', async ({ page, s
   await files({ [path]: '# Brief' })
   await page.goto(`${shared.read}#%E0%A4%A`)
   await expect(badge(page)).toHaveText('Live')
-  await expect(page.locator('#app-status')).not.toHaveText(/Couldn't load/)
+  await expect(page.locator('.notice')).toHaveCount(0)
   // The reader's own listener runs first, so it has seen the change once this one has.
   await page.evaluate(
     () =>
@@ -113,32 +120,11 @@ it('reconnects after the live socket drops and misses nothing', async ({
   await task(request, shared.append, path, 'Added while the socket was down.')
   await expect(badge(page)).toHaveText('Live')
   await task(request, shared.append, path, 'Added after it came back.')
-  await expect(page.locator('.task-text')).toHaveText([
+  await expect(waiting(page)).toHaveText([
     'Added while the socket was down.',
     'Added after it came back.',
   ])
   expect(sockets).toHaveLength(2)
-})
-
-it('scrubbed back, Live becomes the way back to live', async ({ page, request, shared, files }) => {
-  const path = named('scrub')
-  await files({ [path]: '# Queue' })
-  await task(request, shared.append, path, 'One.')
-  await task(request, shared.append, path, 'Two.')
-  await page.goto(`${shared.read}#${path}`)
-  await expect(badge(page)).toHaveText('Live')
-
-  await page.getByRole('slider', { name: 'Position in the history' }).fill('1')
-  const back = page.locator('.rd-time').getByRole('button', { name: 'Back to live' })
-  await expect(back).toBeVisible()
-  await expect(badge(page)).toHaveCount(0)
-  // Away from the head, a new entry doesn't pull the reader forward.
-  await task(request, shared.append, path, 'Three.')
-  await expect(page.locator('.lg-count')).toHaveText('1 of 4')
-
-  await back.click()
-  await expect(badge(page)).toHaveText('Live')
-  await expect(page.locator('.lg-count')).toHaveText('4 of 4')
 })
 
 // Offline, nothing is retried, so only coming back online can reconnect.
@@ -162,7 +148,7 @@ it('coming back online reconnects at once', async ({ page, context, request, sha
   await task(request, shared.append, path, 'Added while offline.')
   await context.setOffline(false)
   await expect(badge(page)).toHaveText('Live')
-  await expect(page.locator('.task-text')).toHaveText(['Added while offline.'])
+  await expect(waiting(page)).toHaveText(['Added while offline.'])
   expect(drops).toHaveLength(2)
 })
 
@@ -177,7 +163,6 @@ it('switching files while entries stream in loses and misfiles nothing', async (
   const writer = await newLink(request, shared, 'a')
   await page.goto(`${shared.read}#${a}`)
   await expect(badge(page)).toHaveText('Live')
-  const picker = page.getByRole('combobox', { name: 'File' })
 
   const sent: Record<string, string[]> = { [a]: [], [b]: [] }
   const posting = (async () => {
@@ -192,21 +177,21 @@ it('switching files while entries stream in loses and misfiles nothing', async (
   })()
   for (let i = 0; i < 6; i++) {
     // oxlint-disable-next-line no-await-in-loop -- each switch follows the last
-    await picker.selectOption(i % 2 === 0 ? b : a)
+    await pickFile(page, i % 2 === 0 ? b : a)
   }
   await posting
 
   for (const path of [a, b]) {
     // oxlint-disable-next-line no-await-in-loop -- one file at a time
-    await picker.selectOption(path)
-    await expect(page.locator('.task-text')).toHaveText(sent[path] ?? [])
-    await expect(page.locator('.lg-count')).toHaveText('13 of 13')
+    await pickFile(page, path)
+    // oxlint-disable-next-line no-await-in-loop -- one file at a time
+    await expect(waiting(page)).toHaveText(sent[path] ?? [])
   }
 
-  // Back returns to the file before, and the picker follows.
+  // Back returns to the file before, and the board follows.
   await page.goBack()
-  await expect(picker).toHaveValue(a)
-  await expect(page.locator('.task-text').first()).toHaveText(`${a} task 1`)
+  await expect(page).toHaveTitle(new RegExp(`^${a} `))
+  await expect(waiting(page).first()).toHaveText(`${a} task 1`)
 })
 
 it.describe('a body that fails to load', () => {
@@ -216,7 +201,9 @@ it.describe('a body that fails to load', () => {
     const path = named('failing')
     const etags = await files({ [path]: '# Version 1' })
     await page.goto(`${shared.read}#${path}`)
-    await expect(page.locator('.prose')).toHaveText('Version 1')
+    await reader(page).show('Brief')
+    const brief = page.getByRole('region', { name: 'Brief' })
+    await expect(brief.locator('.prose')).toHaveText('Version 1')
 
     const bodies = /\/files\/failing-\d+\.md\?at=/
     await page.route(bodies, (route) =>
@@ -228,15 +215,185 @@ it.describe('a body that fails to load', () => {
     })
     expect(put.status()).toBe(200)
 
-    // The write is in the history at once, whatever happens to its body.
-    await expect(page.locator('.lg-count')).toHaveText('2 of 2')
-    const problem = page.locator('.doc-problem')
-    await expect(problem).toContainText("Couldn't load this version.", { timeout: 10_000 })
+    // The new version is listed at once, whatever happens to its body.
+    const versions = brief.getByRole('combobox', { name: 'Version of the brief' })
+    await expect(versions.locator('option')).toHaveCount(2)
+    await expect(brief).toContainText("Couldn't load this version.", { timeout: 10_000 })
+    await expectAccessible(page)
 
     await page.unroute(bodies)
-    await problem.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.locator('.prose')).toHaveText('Version 2')
+    await brief.getByRole('button', { name: 'Try again' }).click()
+    await expect(brief.locator('.prose')).toHaveText('Version 2')
   })
+})
+
+// A test can't see the browser's own notifications, so the page gets a stand-in that keeps them.
+const standInForNotifications = (page: Page) =>
+  page.addInitScript(() => {
+    class Stand extends EventTarget {
+      static permission = 'default'
+      static requestPermission = () => Promise.resolve((Stand.permission = 'granted'))
+      constructor(title: string, { body }: { body: string }) {
+        super()
+        document.documentElement.dataset.notified = `${title}: ${body}`
+      }
+    }
+    Object.assign(window, { Notification: Stand })
+    document.hasFocus = () => false
+  })
+
+// The link sees one folder, so nothing the other tests leave undone counts.
+it('a notification calls someone back when the work is done', async ({
+  page,
+  request,
+  shared,
+  files,
+  isMobile,
+}) => {
+  const folder = `notify-${it.info().repeatEachIndex}`
+  const path = `${folder}/queue.md`
+  await files({ [path]: '# Queue' })
+  const added = await task(request, shared.append, path, 'Draft the changelog.')
+  const { entry } = zAppendResult.parse(await added.json())
+  const own = await newLink(request, shared, 'r', folder)
+  await page.clock.install()
+  await standInForNotifications(page)
+  await page.goto(own.url)
+  await expect(badge(page)).toHaveText('Live')
+  await reader(page).standing.click()
+  const details = page.locator('.details')
+  const button = details.getByRole('button', { name: 'Turn on' })
+  if (isMobile) {
+    await expect(details).toContainText('Your link')
+    await expect(button).toHaveCount(0)
+    return
+  }
+  await button.click()
+  await expect(details.getByRole('button', { name: 'Turn off' })).toBeVisible()
+  await expectAccessible(page)
+
+  const append = async (type: string, token?: string) => {
+    const response = await request.post(`${shared.append}/appends`, {
+      data: { path, type, ref: entry.seq, author: 'codex@ci', body: type, token },
+    })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  const { lease } = await append('claim')
+  await expect(reader(page).column('claimed').locator('.card')).toHaveCount(1)
+  await page.clock.runFor(15_000)
+  await expect(page.locator('html')).not.toHaveAttribute('data-notified')
+  await append('response', lease?.token)
+  await expect(reader(page).column('done').locator('.card')).toHaveCount(1)
+  await page.clock.runFor(15_000)
+  await expect(page.locator('html')).toHaveAttribute('data-notified', /: The task is done\.$/)
+})
+
+// A socket can die without a word, as when a laptop sleeps, and the page then misses what follows.
+it('a claim renewed while the page heard nothing is not taken for one that ran out', async ({
+  page,
+  request,
+  shared,
+  files,
+  isMobile,
+}) => {
+  it.skip(isMobile, 'phones have no notifications')
+  const folder = `deaf-${it.info().repeatEachIndex}`
+  const path = `${folder}/queue.md`
+  await files({ [path]: '# Queue' })
+  const { entry } = zAppendResult.parse(
+    await (await task(request, shared.append, path, 'Draft the changelog.')).json(),
+  )
+  const claim = async (token?: string) => {
+    const response = await request.post(`${shared.append}/appends`, {
+      data: { path, type: 'claim', ref: entry.seq, author: 'codex@ci', token },
+    })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json()).lease?.token
+  }
+  const token = await claim()
+  const own = await newLink(request, shared, 'r', folder)
+  let deaf = false
+  const missed: Array<() => void> = []
+  await page.routeWebSocket(/\/live\?after=\d+$/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((message) => {
+      if (deaf) missed.push(() => socket.send(message))
+      else socket.send(message)
+    })
+  })
+  await page.clock.install()
+  await standInForNotifications(page)
+  await page.goto(own.url)
+  await expect(badge(page)).toHaveText('Live')
+  await reader(page).standing.click()
+  await page.locator('.details').getByRole('button', { name: 'Turn on' }).click()
+
+  deaf = true
+  await claim(token)
+  await expect.poll(() => missed.length).toBe(1)
+  const asked = page.waitForResponse(own.url)
+  await page.clock.runFor(11 * 60_000)
+  await (await asked).finished()
+  await page.clock.runFor(15_000)
+  await expect(page.locator('html')).not.toHaveAttribute('data-notified')
+
+  // With nothing missing, a claim that has run out is news.
+  for (const send of missed) send()
+  await expect(async () => {
+    await page.clock.runFor(15_000)
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-notified',
+      /codex@ci's claim ran out/,
+      { timeout: 500 },
+    )
+  }).toPass()
+})
+
+it('the menu names the file in view when another arrives before it', async ({
+  page,
+  shared,
+  files,
+}) => {
+  const folder = `menu-${it.info().repeatEachIndex}`
+  await files({ [`${folder}/a.md`]: '# A', [`${folder}/d.md`]: '# D', [`${folder}/e.md`]: '# E' })
+  await page.setViewportSize({ width: 412, height: 760 })
+  await page.goto(shared.read)
+  const menu = page.getByRole('combobox', { name: 'File' })
+  await menu.selectOption(`${folder}/e.md`)
+  await menu.selectOption(`${folder}/d.md`)
+  await files({ [`${folder}/b.md`]: '# B' })
+  await expect(menu.locator(`option[value="${folder}/b.md"]`)).toHaveCount(1)
+  await expect(menu).toHaveValue(`${folder}/d.md`)
+})
+
+it('a long message opens where it is, and the panel follows again at the end', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('long')
+  await files({ [path]: '# Notes' })
+  const post = async (body: string) => {
+    const response = await request.post(`${shared.append}/appends`, {
+      data: { path, type: 'comment', author: 'codex@ci', body },
+    })
+    expect(response.status()).toBe(201)
+  }
+  await post(Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join('\n'))
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  const message = messages.locator('.msg').last()
+  const before = await message.boundingBox()
+  await message.getByRole('button', { name: 'Show all 80 lines' }).click()
+  await expect(message.getByRole('button')).toHaveCount(0)
+  expect((await message.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0)
+
+  await page.getByRole('button', { name: 'Jump to latest' }).click()
+  await post('The newest.')
+  await expect(messages.getByText('The newest.')).toBeInViewport()
 })
 
 it('a long file path fits the screen', async ({ page, shared, files }) => {
@@ -245,19 +402,17 @@ it('a long file path fits the screen', async ({ page, shared, files }) => {
   expect(long).toHaveLength(256)
   await files({ [named('short')]: '# Short', [long]: '# Long' })
   await page.goto(`${shared.read}#${encodeURIComponent(long)}`)
-  const picker = page.getByRole('combobox', { name: 'File' })
-  await expect(picker).toHaveValue(long)
-  const width = await page.evaluate(() => ({
-    page: document.documentElement.scrollWidth,
-    screen: document.documentElement.clientWidth,
-  }))
-  expect(width.page).toBe(width.screen)
-  expect((await picker.boundingBox())?.width).toBeLessThan(width.screen)
+  await expect(page).toHaveTitle(new RegExp(`^${long.slice(0, 40)}`))
+  await expect(badge(page)).toHaveText('Live')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth),
+  )
+  expect(Math.max(...(await sideways(page.locator('.rd-side, .rd-bar, .rd-main'))))).toBe(0)
 })
 
 // Agents name themselves, in up to 64 characters with nowhere to break, and a title or a body can
-// be a path. Each wraps or is cut short, so the file never scrolls sideways.
-it('long names and words stay within the file', async ({ page, request, shared, files }) => {
+// be a path. Each wraps or is cut short, so nothing scrolls sideways.
+it('long names and words stay inside their panels', async ({ page, request, shared, files }) => {
   const path = named('long-words')
   await files({ [path]: '# Queue' })
   const author = `agent@${'x'.repeat(58)}`
@@ -269,36 +424,64 @@ it('long names and words stay within the file', async ({ page, request, shared, 
   const claimed = await append({ type: 'claim', ref: entry.seq, body: `Taking ${word}` })
   expect(claimed.status()).toBe(201)
   await page.goto(`${shared.read}#${path}`)
-  // The claim is the latest entry, so its task is open.
-  await expect(page.locator('.task-row')).toHaveAttribute('aria-expanded', 'true')
-  const sideways = await page.locator('.rd-doc').evaluate((el) => el.scrollWidth - el.clientWidth)
-  expect(sideways).toBe(0)
+  const { card, messages, show, thread } = reader(page)
+  await expect(card(entry.seq)).toContainText('Taking')
+  expect(Math.max(...(await sideways(page.locator('.cards, .card, .rd-side'))))).toBe(0)
+  await show('Messages')
+  await expect(messages).toContainText('Taking')
+  expect(Math.max(...(await sideways(messages)))).toBe(0)
+  await messages.getByRole('button', { name: /^Fix/ }).last().click()
+  await expect(thread).toBeVisible()
+  expect(Math.max(...(await sideways(page.locator('.thread, .thread .feed'))))).toBe(0)
 })
 
-it('a long history draws only the rows near the screen', async ({
+it('a long log draws only what is near the screen', async ({
   page,
   request,
   shared,
   files,
+  isMobile,
 }) => {
   const path = named('long-log')
   await files({ [path]: '# Log' })
   const writer = await newLink(request, shared, 'a')
-  for (let i = 1; i <= 120; i++) {
+  const post = (type: 'task' | 'comment', i: number) =>
+    request.post(`${writer.url}/appends`, {
+      data: { path, type, author: `agent-${i % 2}@ci`, body: `${type} ${i}` },
+    })
+  for (let i = 1; i <= 45; i++) {
     // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
-    await task(request, writer.url, path, `Task ${i}`)
+    await post('task', i)
+  }
+  for (let i = 1; i <= 100; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    await post('comment', i)
   }
   await page.goto(`${shared.read}#${path}`)
   await expect(badge(page)).toHaveText('Live')
-  await showPanel(page, 'History')
-  const rows = page.locator('.lg-list > li')
-  await expect(rows.last()).toHaveAttribute('aria-setsize', '121')
-  expect(await rows.count()).toBeLessThan(80)
+  const { column, messages, show } = reader(page)
+  // The count is of every task. The rest are drawn as the column is scrolled, or on a phone, where
+  // the columns share a scroll, when asked for.
+  await expect(column('open').locator('.col-head')).toContainText('45')
+  const cards = column('open').locator('.card')
+  expect(await cards.count()).toBeLessThan(45)
+  await cards.last().scrollIntoViewIfNeeded()
+  if (isMobile) await column('open').getByRole('button', { name: 'Show more' }).click()
+  await expect(cards).toHaveCount(45)
 
-  await page.getByRole('slider', { name: 'Position in the history' }).fill('1')
-  const current = page.locator('.lg-row[aria-current]')
-  await expect(current).toHaveAttribute('data-index', '1')
-  await expect(current).toBeInViewport()
+  await show('Messages')
+  await expect(messages.getByText('comment 100', { exact: true })).toBeInViewport()
+  expect(await messages.locator('.rows > li').count()).toBeLessThan(100)
+  // Reading back isn't interrupted: what arrives waits behind a button.
+  await expect(async () => {
+    await messages.evaluate((el) => el.scrollTo({ top: 0 }))
+    await expect(messages.getByRole('button', { name: 'task 1', exact: true })).toBeInViewport({
+      timeout: 500,
+    })
+  }).toPass()
+  await post('comment', 101)
+  await page.getByRole('button', { name: '1 new message' }).click()
+  await expect(messages.getByText('comment 101', { exact: true })).toBeInViewport()
 })
 
 // Checking a chain only shows it matches itself. A head kept from an earlier visit is what shows
@@ -312,7 +495,7 @@ it('warns when the history no longer leads to the head it checked before', async
   await files({ [path]: '# Brief' })
   const id = /\/r\/(wk_\w+)\./.exec(shared.read)?.[1] ?? ''
   await page.goto(`${shared.read}#${path}`)
-  await expect(page.getByRole('button', { name: 'Checked. Show the chain' })).toBeVisible()
+  await expect(reader(page).checked).toHaveText(/ checked$/)
   await expect(page.getByRole('alert')).toHaveCount(0)
   const kept = await page.evaluate((key) => localStorage.getItem(key), `mdplane-head:${id}`)
   expect(JSON.parse(kept ?? 'null')).toEqual({
@@ -326,9 +509,7 @@ it('warns when the history no longer leads to the head it checked before', async
     [`mdplane-head:${id}`, JSON.stringify({ seq: 1, hash: '0'.repeat(64) })],
   )
   await page.reload()
-  await expect(
-    page.getByRole('button', { name: 'History changed at #1. Show the chain' }),
-  ).toBeVisible()
+  await expect(reader(page).checked).toHaveText('History changed at #1')
   await expect(page.getByRole('alert')).toContainText(
     "History changed at #1. Entry #1 isn't the one this browser checked on an earlier visit",
   )

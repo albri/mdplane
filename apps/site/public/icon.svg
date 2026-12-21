@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -0.5 8 8">
+  <!-- A file's brief, the log below it, and its newest entry. Every edge is on a whole pixel at 16,
+       32 and 48. -->
   <style>
-    rect { fill: #0b1222; }
-    .log { fill: #9c3b17; }
-    @media (prefers-color-scheme: dark) { rect { fill: #edf0f7; } .log { fill: #f2a585; } }
+    path { fill: #0b1222; }
+    .new { fill: #2350ee; }
+    @media (prefers-color-scheme: dark) { path { fill: #edf0f7; } .new { fill: #8ba6ff; } }
   </style>
-  <rect x="2" y="2" width="18" height="10" rx="2.5"/>
-  <rect class="log" x="2" y="14" width="18" height="2.4" rx="1.2"/>
-  <rect class="log" opacity="0.5" x="2" y="18.4" width="11" height="2.4" rx="1.2"/>
+  <path d="M0 0h7v3H0zM0 4h7v1H0z"/>
+  <path class="new" d="M0 6h4v1H0z"/>
 </svg>

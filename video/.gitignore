@@ -1,1 +1,3 @@
 out/
+# Made from src/synth.ts before each render.
+public/

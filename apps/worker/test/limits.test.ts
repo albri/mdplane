@@ -296,7 +296,7 @@ describe('reading a busy file', () => {
     expect(view.omitted).toEqual({ tasks: 2, entries: 3 })
     expect(FILE_VIEW_LIMITS.bytes).toBe(131_072)
 
-    // The reader replays the log to show what an agent gets.
+    // The landing page works out what an agent gets from the log alone.
     const log = zLogPage
       .parse(await json(await call(`${ws.read}/log`)))
       .entries.filter((item): item is Entry => !('redacted' in item))

@@ -1,0 +1,468 @@
+// The reader: a workspace as a board of tasks, a feed of messages and each file's brief, with a
+// thread for one task beside them. Everything renders through lit-html, so text from the log is
+// escaped by construction.
+import type { Entry, LogItem } from '@mdplane/contract/core'
+import { html, nothing, render, type TemplateResult } from 'lit-html'
+import { classMap } from 'lit-html/directives/class-map.js'
+import { keyed } from 'lit-html/directives/keyed.js'
+import { clock, dateTime, dayName, heading } from '../dom.ts'
+import {
+  describe,
+  folderOf,
+  inScope,
+  isEntry,
+  type LiveStatus,
+  Model,
+  type Session,
+  type Task,
+} from '../model.ts'
+import { switchNotifications } from '../notify.ts'
+import { Board } from './board.ts'
+import { brief } from './brief.ts'
+import { feed, type Filter, type Row, taskMatches } from './feed.ts'
+import { plural } from './format.ts'
+import { HistoryCheck } from './history-check.ts'
+import { messages } from './messages.ts'
+import { arrive, moveFrom, placesIn } from './motion.ts'
+import { searchField, type Show } from './parts.ts'
+import { Scroller } from './scroller.ts'
+import { filePicker, type Pick, Sidebar } from './sidebar.ts'
+import { alarm, details, LIVE, standing } from './standing.ts'
+import { threadPanel } from './thread.ts'
+
+const VIEWS = { board: 'Board', messages: 'Messages', brief: 'Brief' } as const
+type View = keyof typeof VIEWS
+
+export type ReaderOptions = {
+  // The level of the workspace's name. The reader's other headings nest under it.
+  level?: number
+  // For a reader that is the whole page: the page's link home and its theme button, which move
+  // into the reader.
+  page?: { home: Element; theme: Element }
+  // Called when someone picks a file or a folder, or everything.
+  onPick?: (scope: string) => void
+}
+
+let readers = 0
+
+export class Reader {
+  readonly root: HTMLElement
+  private readonly id = `rd${++readers}`
+  private readonly level: number
+  private readonly page: ReaderOptions['page']
+  private readonly onPick: (scope: string) => void
+  private session: Session | null = null
+  private model = new Model([])
+  private check: HistoryCheck | null = null
+  private status: LiveStatus = 'connecting'
+  private time = clock()
+  private day = dayName()
+  private date = dateTime()
+
+  private view: View = 'board'
+  // The file or folder asked for. It may not be there yet, or any more.
+  private asked = ''
+  private agent: string | null = null
+  private query = ''
+  private version: number | null = null
+  private task: number | null = null
+  private expanded = new Set<number>()
+  private detailed = false
+  private notice: string | null = null
+  private announcement = ''
+
+  private readonly board: Board
+  private readonly sidebar: Sidebar
+  private readonly feed: Scroller
+  private readonly talk: Scroller
+  private rows: { key: string; list: Row[] } = { key: '', list: [] }
+  // Drawing waits for the next frame, so a burst of entries draws once.
+  private frame: number | null = null
+  // What the last draw showed. Cards move only between draws of the same thing.
+  private drawn = ''
+  // Entries that have arrived since the last draw.
+  private arrived: Entry[] = []
+  // What to focus once the next draw has put it there.
+  private focus: string | null = null
+
+  constructor(root: HTMLElement, { level = 1, page, onPick }: ReaderOptions = {}) {
+    this.root = root
+    this.level = level
+    this.page = page
+    this.onPick = onPick ?? (() => undefined)
+    const draw = () => this.draw()
+    this.board = new Board(draw)
+    this.sidebar = new Sidebar(draw)
+    this.feed = new Scroller(draw)
+    this.talk = new Scroller(draw)
+    root.classList.add('reader')
+    // Safari doesn't focus a button it's clicked on, so the key can come from the page itself.
+    document.addEventListener('keydown', ({ key, target }) => {
+      if (key !== 'Escape' || !(target instanceof Node)) return
+      if (target !== document.body && !root.contains(target)) return
+      if (this.detailed) this.toggleDetails('.standing')
+      else if (this.task !== null) this.close()
+    })
+    // The details float over the reader, so a press anywhere else puts them away.
+    root.addEventListener('pointerdown', ({ target }) => {
+      if (!this.detailed || !(target instanceof Element)) return
+      if (!target.closest('.details, .standing')) this.toggleDetails()
+    })
+    // A workspace can take a while to arrive, so the frame doesn't wait for it.
+    this.paint()
+  }
+
+  load(session: Session, scope = ''): void {
+    this.session = session
+    this.model = new Model(session.log, { live: session.mode === 'live' })
+    this.time = clock(session.timeZone)
+    this.day = dayName(session.timeZone)
+    this.date = dateTime(session.timeZone)
+    this.check = new HistoryCheck(session, () => this.draw())
+    this.view = 'board'
+    this.agent = null
+    this.query = ''
+    this.task = null
+    this.expanded = new Set()
+    this.notice = null
+    this.announcement = ''
+    this.rows.key = ''
+    this.drawn = ''
+    this.arrived = []
+    this.show(scope)
+    this.draw()
+    void this.check.run()
+  }
+
+  // The log's next item arrived.
+  append(item: LogItem): void {
+    if (!this.session) return
+    this.session.log.push(item)
+    this.model.add(item)
+    if (isEntry(item) && !this.model.renewals.has(item.seq) && inScope(this.scope, item.path)) {
+      this.announcement = `${describe(item)}.`
+      this.arrived.push(item)
+    }
+    this.draw()
+    void this.check?.run()
+  }
+
+  // Shows a file, a folder ending in a slash, or everything.
+  show(scope: string): void {
+    if (scope === this.asked) return
+    this.asked = scope
+    this.version = null
+    this.restart()
+  }
+
+  // How the live stream is doing. Losing it, getting it back and its end are said aloud too.
+  connection(status: LiveStatus): void {
+    const was = this.status
+    if (status === was) return
+    this.status = status
+    if (was === 'live' || (was === 'reconnecting' && status !== 'connecting')) {
+      this.announcement = LIVE[status]
+    }
+    this.draw()
+  }
+
+  // Shows a message in place of the workspace, such as why it can't be shown.
+  say(notice: string): void {
+    this.notice = notice
+    this.draw()
+  }
+
+  // Ages and leases run on with no entry to say so, so a live reader redraws now and then, and
+  // when a body it asked for arrives.
+  refresh(): void {
+    this.draw()
+  }
+
+  // Every task the link can see, whatever is in view.
+  get tasks(): Task[] {
+    return this.model.tasks()
+  }
+
+  // What's in view. A workspace with one file shows that file, since its brief is worth a look.
+  get scope(): string {
+    const { paths } = this.model
+    const [only] = paths
+    if (paths.length === 1 && only) return only
+    return paths.some((path) => inScope(this.asked, path)) ? this.asked : ''
+  }
+
+  private readonly pick = (pick: Pick): void => {
+    if ('scope' in pick) {
+      this.agent = null
+      this.show(pick.scope)
+      this.onPick(pick.scope)
+    } else {
+      this.agent = pick.agent
+    }
+    this.restart()
+  }
+
+  private setView(view: View): void {
+    this.view = view
+    // The brief is one file's, so it stays on that file even if more arrive.
+    if (view === 'brief') this.asked = this.scope
+    this.restart()
+  }
+
+  private search(query: string): void {
+    this.query = query
+    this.restart()
+  }
+
+  // What the views list has changed, so each starts from its beginning.
+  private restart(): void {
+    this.board.reset()
+    this.feed.reset()
+    this.draw()
+  }
+
+  private open(task: number): void {
+    if (task !== this.task) this.talk.reset()
+    this.task = task
+    // The panel is far from the card in the page, so focus follows the eye to it.
+    this.focus = '.thread'
+    this.draw()
+  }
+
+  private close(): void {
+    const card = `.card[data-task="${this.task}"]`
+    this.focus = this.root.querySelector(card) ? card : '.rd-main'
+    this.task = null
+    this.draw()
+  }
+
+  private toggleDetails(focus: string | null = null): void {
+    this.detailed = !this.detailed
+    this.focus = focus
+    this.draw()
+  }
+
+  private draw(): void {
+    this.frame ??= requestAnimationFrame(() => {
+      this.frame = null
+      this.paint()
+    })
+  }
+
+  private paint(): void {
+    const { session, scope } = this
+    const shown = [this.view, scope, this.agent, this.query].join('\n')
+    const places = shown === this.drawn ? placesIn(this.root) : null
+    this.drawn = shown
+    this.feed.measure()
+    this.talk.measure()
+    render(session ? this.template(session, scope, shown) : this.bare(), this.root)
+    this.feed.settle(this.root.querySelector('.rd-main .feed'))
+    this.talk.settle(this.root.querySelector('.thread .feed'))
+    if (places) {
+      moveFrom(places, this.root)
+      arrive(this.arrived, this.root)
+    }
+    this.arrived = []
+    if (this.focus) {
+      this.root.querySelector<HTMLElement>(this.focus)?.focus({ preventScroll: true })
+      this.focus = null
+    }
+  }
+
+  private showFor(scope: string): Show {
+    const { model } = this
+    const folder = folderOf(scope)
+    return {
+      model,
+      now: model.now,
+      time: this.time,
+      day: this.day,
+      place: (path) => (path === scope ? '' : path.slice(folder.length)),
+      current: this.task,
+      open: (task) => this.open(task),
+      expanded: this.expanded,
+      expand: (seq) => {
+        this.feed.hold()
+        this.talk.hold()
+        this.expanded.add(seq)
+        this.draw()
+      },
+    }
+  }
+
+  // Listing 10,000 entries takes a few milliseconds, so it waits for one of them to change.
+  private rowsFor(filter: Filter, shown: string): Row[] {
+    const key = `${this.model.entries.length}\n${shown}`
+    if (key !== this.rows.key) {
+      const seen = this.check?.seen ?? null
+      this.rows = { key, list: feed(this.model, filter, { seen, day: this.day }) }
+    }
+    return this.rows.list
+  }
+
+  // Before there's a workspace to show, or when there won't be one.
+  private bare(): TemplateResult {
+    return html`<div class="rd-frame">
+      ${this.side(heading(this.level, 'mdplane', { className: 'visually-hidden' }), nothing, nothing)}
+      ${this.main(
+        nothing,
+        html`<p
+          class=${classMap({ notice: true, 'is-loading': this.notice === null })}
+          role="status"
+        >
+          ${this.notice ?? 'Loading…'}
+        </p>`,
+      )}
+    </div>`
+  }
+
+  private side(name: unknown, lists: unknown, foot: unknown): TemplateResult {
+    return html`<header class="rd-side">
+      <div class="rd-name">${this.page?.home ?? nothing} ${name}</div>
+      ${lists}
+      <div class="rd-foot">${foot}</div>
+    </header>`
+  }
+
+  private main(bar: unknown, content: unknown): TemplateResult {
+    const page = Boolean(this.page)
+    return html`<div
+      class="rd-main"
+      id=${page ? 'main' : `${this.id}-main`}
+      role=${page ? 'main' : nothing}
+      tabindex="-1"
+    >
+      ${bar} ${content}
+    </div>`
+  }
+
+  private template(session: Session, scope: string, shown: string): TemplateResult {
+    const { id, level, model } = this
+    const show = this.showFor(scope)
+    const verdict = this.check?.verdict ?? { state: 'checking' }
+    const task = this.task === null ? null : model.task(this.task)
+    const workspace = session.name ?? session.workspaceId
+    const foot = html`${
+      this.detailed
+        ? details(session, verdict, {
+            id,
+            date: this.date,
+            theme: this.page?.theme,
+            notify: () => void switchNotifications().then(() => this.draw()),
+          })
+        : nothing
+    }
+    ${standing(session, this.status, verdict, {
+      id,
+      open: this.detailed,
+      toggle: () => this.toggleDetails(),
+    })}`
+    return html`<div class=${classMap({ 'rd-frame': true, 'has-thread': task !== null })}>
+        ${this.side(
+          html`<div class="rd-title" title=${workspace}>${heading(level, workspace)}</div>
+            ${filePicker(model.paths, scope, (next) => this.pick({ scope: next }))}`,
+          this.sidebar.template(model, level + 1, { scope, agent: this.agent, pick: this.pick }),
+          foot,
+        )}
+        ${
+          this.notice === null
+            ? this.main(
+                html`${alarm(verdict)}${this.bar(scope)}`,
+                html`<div class="rd-view" data-view=${this.showing(scope)}>
+                  ${keyed(shown, this.content(session, scope, shown, show))}
+                </div>`,
+              )
+            : this.main(nothing, html`<p class="notice" role="status">${this.notice}</p>`)
+        }
+        ${task && this.notice === null ? this.thread(task, show) : nothing}
+      </div>
+      <p class="visually-hidden" role="status">${this.announcement}</p>`
+  }
+
+  private thread(task: Task, show: Show): TemplateResult {
+    const { id, level, model, talk } = this
+    return threadPanel(model, task, talk, show, {
+      id,
+      level: level + 1,
+      close: () => this.close(),
+    })
+  }
+
+  // A brief belongs to a file, so there's none to show for a folder, an agent or everything.
+  private hasBrief(scope: string): boolean {
+    return this.agent === null && scope !== '' && !scope.endsWith('/')
+  }
+
+  private showing(scope: string): View {
+    return this.view === 'brief' && !this.hasBrief(scope) ? 'board' : this.view
+  }
+
+  private bar(scope: string): TemplateResult {
+    const views = (['board', 'messages', 'brief'] as const).filter(
+      (view) => view !== 'brief' || this.hasBrief(scope),
+    )
+    const search = { label: 'Search tasks and messages', hint: 'Search', value: this.query }
+    return html`<div class="rd-bar">
+      <div class="tabs" role="group" aria-label="View">
+        ${views.map(
+          (view) =>
+            html`<button
+              type="button"
+              aria-pressed=${String(view === this.showing(scope))}
+              @click=${() => this.setView(view)}
+            >
+              ${VIEWS[view]}
+            </button>`,
+        )}
+      </div>
+      ${searchField(search, (text) => this.search(text))}
+    </div>`
+  }
+
+  private content(session: Session, scope: string, shown: string, show: Show): TemplateResult {
+    const { agent, id, level, model } = this
+    const filter = { scope, agent, query: this.query.trim().toLowerCase() }
+    if (model.paths.length === 0) {
+      return html`<p class="notice">
+        ${
+          session.tier === 'w'
+            ? 'No files yet. Create one with PUT $URL/files/{path}, and it appears here.'
+            : 'No files yet. They appear here as soon as an agent creates one.'
+        }
+      </p>`
+    }
+    switch (this.showing(scope)) {
+      case 'board': {
+        const tasks = model.tasks(scope).filter((task) => taskMatches(task, filter))
+        return this.board.template(tasks, show, id, level + 1)
+      }
+      case 'messages': {
+        const { missed, following } = this.feed
+        return html`${messages(this.rowsFor(filter, shown), this.feed, show, { label: 'Messages' })}
+        ${
+          following
+            ? nothing
+            : html`<button
+                type="button"
+                class="btn btn-sm pill"
+                @click=${() => {
+                  this.feed.reset()
+                  this.draw()
+                }}
+              >
+                ${missed > 0 ? plural(missed, 'new message') : 'Jump to latest'}
+              </button>`
+        }`
+      }
+      case 'brief':
+        return brief(session, model.versions(scope), this.version, show, {
+          level: level + 1,
+          pick: (version) => {
+            this.version = version
+            this.draw()
+          },
+        })
+    }
+  }
+}

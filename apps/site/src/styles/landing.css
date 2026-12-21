@@ -1,30 +1,89 @@
-/* The landing page. It tells one story: a route of four steps, the sample session replaying,
-   then a chapter for each step, what's under the hood, and the way in again. Lines carry the
-   structure; the route's stops and rails are borders so they survive forced colours. */
+/* The landing page. It tells one story: the sample session playing on the reader's board, how it
+   works in four steps, a chapter for each step, what's under the hood, and the way in again. The
+   lines that carry the structure are borders, so they survive forced colours. */
 @layer pages {
+  /* The top of the page and the way in at its end are bands of blue, and what's under the hood is
+     a deeper one. */
+  .hero,
+  .stage,
+  .section.closing {
+    background: var(--band);
+  }
+  .hero,
+  .stage,
+  .section:is(.deep, .closing) {
+    --rule: #ffffff2e;
+    --hatch: #ffffff40;
+  }
   .hero {
-    padding-block: clamp(48px, 7vw, 104px) clamp(28px, 3.5vw, 44px);
+    padding-block: clamp(32px, 5vw, 72px) clamp(28px, 4vw, 56px);
   }
   .hero h1 {
     font-size: var(--text-display);
     font-weight: 650;
     letter-spacing: -0.034em;
     line-height: 1.02;
-    max-width: 16ch;
+    max-width: 15ch;
   }
   .hero .lead {
-    margin-top: 26px;
-    max-width: 52ch;
+    margin-top: 20px;
+    max-width: 48ch;
     font-size: var(--text-lead);
     line-height: 1.5;
     color: var(--ink-2);
+  }
+  .hero,
+  .section {
+    overflow: clip;
+  }
+  :is(.hero, .section) .wrap {
+    position: relative;
+  }
+  /* The grid is clearest around what stands on it, and gone by the words and the edges. */
+  .grid {
+    mask-image: radial-gradient(ellipse 60% 62% at 76% 48%, #000 20%, transparent);
+  }
+  /* In a chapter it's under the figure beside the heading. */
+  .section:not(.deep, .closing) .grid {
+    height: 620px;
+    mask-image: radial-gradient(ellipse 34% 60% at 82% 40%, #000 10%, transparent);
+  }
+  .deep .grid {
+    height: 900px;
+    mask-image: radial-gradient(ellipse 56% 62% at 84% 36%, #000 10%, transparent);
+  }
+  /* On a phone the model runs off the edge of the screen, as a drawing runs off its sheet. */
+  .hero .model {
+    width: 132%;
+    margin-top: 32px;
+  }
+  @media (min-width: 640px) {
+    .hero .model {
+      width: 100%;
+    }
+  }
+  @media (min-width: 900px) {
+    .hero .wrap {
+      display: grid;
+      /* As wide as the headline, whose size follows the screen's. */
+      grid-template-columns: calc(8.2 * var(--text-display)) minmax(0, 1fr);
+      gap: 24px;
+      align-items: center;
+    }
+    .hero .lead {
+      max-width: 44ch;
+    }
+    .hero .model {
+      width: min(120%, 44rem);
+      margin-top: 0;
+    }
   }
   .ctas {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 12px;
-    margin-top: 34px;
+    margin-top: 28px;
   }
   /* A phone in portrait stacks the buttons, each the full width as a thumb-sized target, whether
      or not the pair would fit side by side. */
@@ -41,109 +100,123 @@
     color: var(--ink-3);
   }
 
-  /* ---------- the route: four numbered stops on one line ---------- */
-  .how {
-    padding-block: 8px clamp(40px, 5vw, 64px);
-    scroll-margin-top: var(--head-h);
-  }
-  .how h2 {
-    font-size: 1.125rem;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  .step-no {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    border: 3px solid var(--action);
-    border-radius: 50%;
-    background: var(--page);
-    color: var(--action-ink);
-    font: 650 0.875rem/1 var(--font-sans);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0;
-  }
-  .route-h {
+  /* ---------- cells, ruled to the page's margins ---------- */
+  /* Each draws its top and left edge, and the outermost ones fall outside and are clipped. */
+  .cells {
     list-style: none;
     padding: 0;
-    margin-top: 20px;
     display: grid;
+    overflow: clip;
+    border-block: 1px solid var(--rule);
   }
-  .route-h li {
+  :is(h2, .intro) + .cells {
+    margin-top: clamp(28px, 3.5vw, 44px);
+  }
+  .cells > * {
     position: relative;
+    margin: -1px 0 0 -1px;
+    padding-block: 20px;
+    border: solid var(--rule);
+    border-width: 1px 0 0 1px;
+  }
+  @media (max-width: 759.98px) {
+    .cells > * {
+      margin-left: 0;
+      border-left: 0;
+    }
+  }
+  @media (min-width: 760px) {
+    .cells {
+      margin-inline: calc(var(--gutter) / -2);
+    }
+    .cells > * {
+      padding: 28px calc(var(--gutter) / 2);
+    }
+  }
+
+  /* ---------- how it works: one file at four steps ---------- */
+  .how-steps {
+    counter-reset: step;
+  }
+  .how-steps li {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
-    column-gap: 16px;
-    row-gap: 4px;
-    padding-bottom: 22px;
+    grid-template-columns: clamp(88px, 24vw, 170px) minmax(0, 1fr);
+    align-content: center;
+    gap: 4px clamp(14px, 4vw, 32px);
+    counter-increment: step;
   }
-  .route-h li:last-child {
-    padding-bottom: 0;
-  }
-  .route-h .step-no {
+  .how-steps .figure {
     grid-row: 1 / span 2;
+    align-self: center;
   }
-  .route-h li:not(:last-child)::before {
+  /* Drawn this small, a full line would fill in the gaps between its dashes. */
+  @media (max-width: 599.98px) {
+    .how-steps .is-absent path:nth-child(n) {
+      stroke-width: 0.75;
+      stroke-dasharray: 2 1.5;
+    }
+  }
+  .how-steps a {
+    align-self: end;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .how-steps a::before {
+    content: counter(step);
+    margin-right: 4px;
+    font: 400 var(--text-small) var(--font-mono);
+    color: var(--ink-3);
+  }
+  /* All of a cell leads to its chapter. */
+  .how-steps a::after {
     content: '';
     position: absolute;
-    left: 14.5px;
-    top: 32px;
-    bottom: 0;
-    border-left: 3px solid var(--action);
+    inset: 0;
   }
-  .route-h a {
-    align-self: center;
-    width: fit-content;
-    font-size: 1.0625rem;
-    font-weight: 600;
-    color: var(--ink);
-    text-decoration-color: var(--link-line);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 0.2em;
-  }
-  .route-h a:hover {
-    color: var(--action-ink);
-  }
-  .route-h p {
-    grid-column: 2;
+  .how-steps p {
     color: var(--ink-2);
     font-size: var(--text-small);
   }
+  .down {
+    flex: none;
+    fill: none;
+    stroke: var(--action);
+    stroke-width: 1.5;
+    transition: translate var(--t-quick) var(--ease);
+  }
+  .how-steps a:hover .down {
+    translate: 0 2px;
+  }
   @media (min-width: 760px) {
-    .route-h {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      column-gap: 28px;
+    .how-steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .route-h li {
+    .how-steps li {
       grid-template-columns: none;
       align-content: start;
-      row-gap: 8px;
-      padding-bottom: 0;
+      gap: 6px;
     }
-    .route-h .step-no {
+    .how-steps a {
+      font-size: 1.0625rem;
+    }
+    .how-steps .figure {
       grid-row: auto;
-      margin-bottom: 6px;
+      max-width: 250px;
+      margin-bottom: 20px;
     }
-    .route-h li:not(:last-child)::before {
-      left: 32px;
-      right: -28px;
-      top: 14.5px;
-      bottom: auto;
-      border-left: 0;
-      border-top: 3px solid var(--action);
-    }
-    .route-h p {
-      grid-column: auto;
+  }
+  @media (min-width: 1000px) {
+    .how-steps {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 
   /* ---------- the sample session ---------- */
   .stage {
-    background: var(--sunk);
-    border-block: 1px solid var(--line);
-    padding-block: clamp(20px, 3.5vw, 44px);
+    padding-block: clamp(20px, 3.5vw, 44px) clamp(44px, 6vw, 80px);
     scroll-margin-top: var(--head-h);
   }
   .stage-cap {
@@ -163,7 +236,7 @@
     color: var(--ink);
   }
   .stage-cap p {
-    max-width: 70ch;
+    max-width: 90ch;
   }
   .stage-links {
     display: flex;
@@ -171,26 +244,63 @@
     gap: 6px 20px;
   }
 
+  /* Sized before the script draws in it, so nothing below it moves. */
+  .stage .reader {
+    height: 640px;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 32px 64px -32px #06103f99;
+  }
+  /* Shorter than a phone's screen under the site's header, so there's always page to scroll by. */
+  @media (max-width: 759.98px) {
+    .stage .reader {
+      height: clamp(440px, calc(100svh - var(--head-h) - 48px), 600px);
+    }
+  }
+
   /* ---------- chapters ---------- */
   .section {
-    padding-block: clamp(64px, 9vw, 128px);
-    border-top: 1px solid var(--line);
+    padding-block: clamp(72px, 8vw, 116px) clamp(56px, 7vw, 100px);
     scroll-margin-top: var(--head-h);
   }
   .section.alt {
     background: var(--sunk);
   }
-  .stage + .section {
-    border-top: 0;
+  .deep {
+    background: var(--deep);
+  }
+  .deep .on-band {
+    --page: #12246a;
+    --sunk: #1a3080;
+    --line: #ffffff26;
+    --line-strong: #ffffff4d;
+    --code-s: #9be0ef;
+    --code-c: #b4c1ee;
+    --paper-side: #7f9cff;
   }
   .sec-head {
     display: grid;
-    gap: 16px;
-    max-width: 780px;
-    margin-bottom: clamp(32px, 4.5vw, 56px);
+    gap: 32px 64px;
+    align-items: center;
+    margin-bottom: clamp(28px, 3.5vw, 44px);
   }
-  .sec-head h2,
-  .closing h2 {
+  .section :is(h1, h2) + .intro {
+    margin-top: 16px;
+  }
+  .sec-head .figure {
+    max-width: 300px;
+  }
+  @media (min-width: 720px) {
+    .sec-head {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+    }
+    .sec-head .figure {
+      max-width: 400px;
+      max-height: 340px;
+      justify-self: end;
+    }
+  }
+  .section :is(h1, h2) {
+    max-width: 22ch;
     font-size: var(--text-title);
     font-weight: 650;
     letter-spacing: -0.03em;
@@ -237,39 +347,75 @@
     color: var(--ink);
   }
 
-  /* append type list */
-  .types {
-    border-top: 1px solid var(--line);
-  }
-  .types div {
+  /* A file, part by part: what it is, how it looks in this one, and what it does. */
+  .parts > div {
     display: grid;
-    grid-template-columns: 104px minmax(0, 1fr);
-    gap: 16px;
-    padding: 11px 0;
-    border-bottom: 1px solid var(--line);
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 4px 20px;
+    padding-block: 18px;
   }
-  .types dd {
+  .parts dt {
+    display: contents;
+  }
+  .parts .ty {
+    align-self: end;
+    grid-column: 2;
+  }
+  .parts dd {
+    grid-column: 2;
     color: var(--ink-2);
     font-size: var(--text-small);
   }
-  .types .ty::before {
-    content: '';
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: currentColor;
-    margin-right: 9px;
-    vertical-align: 1px;
+  .parts .part {
+    color: var(--ink);
+  }
+  .part b {
+    display: block;
+    font-size: 1.25rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  .entry-by {
+    display: block;
+    font: 400 0.75rem/1.8 var(--font-mono);
+    color: var(--ink-3);
+  }
+  .kind {
+    grid-row: 1 / span 3;
+    align-self: center;
+    width: 100%;
+  }
+  @media (min-width: 900px) {
+    .parts > div {
+      grid-template-columns: 92px 88px minmax(0, 1fr) minmax(0, 21rem);
+      gap: 24px;
+      align-items: center;
+    }
+    .parts .ty {
+      align-self: center;
+    }
+    .parts :is(.kind, .ty, dd) {
+      grid-row: 1;
+      grid-column: auto;
+    }
+    .parts .part {
+      max-width: 58ch;
+      font-size: 1rem;
+    }
+  }
+  .raw {
+    margin-top: 20px;
+    font-size: var(--text-small);
+  }
+  .raw summary {
+    padding-block: 6px;
+    font-weight: 600;
+  }
+  .raw .srcfig-body {
+    margin-top: 10px;
   }
 
   /* source figure */
-  .srcfig {
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--page);
-    overflow: hidden;
-  }
   .srcfig-head {
     display: flex;
     flex-wrap: wrap;
@@ -298,13 +444,18 @@
   .srcfig .src {
     font: inherit;
   }
-  /* The instructions are written to 80 columns, and keep to them where the screen is wider. */
-  #inst-text {
-    max-width: 80ch;
+  .srcfig summary {
+    width: auto;
+    padding: 11px 16px;
+    border-top: 1px solid var(--line);
+    font-size: var(--text-small);
+    font-weight: 600;
   }
-
+  .srcfig [open] summary {
+    border-bottom: 1px solid var(--line);
+  }
   .srcfig-foot {
-    padding: 12px 20px 14px;
+    padding: 12px 16px 14px;
     border-top: 1px solid var(--line);
     color: var(--ink-3);
     font-size: var(--text-caption);
@@ -315,248 +466,147 @@
     }
   }
 
-  /* links and what they allow */
-  .tablewrap {
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--page);
+  /* What each link allows. Its list reads down its stack, each line marked with its layer. */
+  .tiers {
+    margin-bottom: clamp(36px, 5vw, 64px);
   }
-  .perm {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--text-small);
+  #link h2 {
+    max-width: 34ch;
   }
-  .perm th,
-  .perm td {
-    padding: 13px 16px;
-    text-align: left;
-    border-bottom: 1px solid var(--line);
+  .tiers > li {
+    display: grid;
+    grid-template-columns: clamp(88px, 24vw, 150px) minmax(0, 1fr);
+    align-items: end;
+    gap: 6px clamp(14px, 4vw, 32px);
   }
-  .perm tbody tr:last-child th,
-  .perm tbody tr:last-child td {
-    border-bottom: 0;
+  .tiers .figure {
+    grid-row: 1 / span 2;
   }
-  .perm thead th {
+  .tiers h3 {
+    font-size: 1.0625rem;
     font-weight: 600;
-    font-size: var(--text-caption);
-    color: var(--ink-2);
   }
-  .perm tbody th {
-    font-weight: 500;
-  }
-  .perm td.yes {
-    color: var(--ok);
-    font-weight: 500;
-  }
-  .perm td.no {
+  .tiers h3 code {
+    margin-left: 6px;
+    font-size: 0.8125rem;
+    font-weight: 400;
     color: var(--ink-3);
   }
-  /* Each link's path sits under its name, so the headers stay two tidy lines. */
-  @media (max-width: 759.98px) {
-    .perm th,
-    .perm td {
-      padding: 11px 12px;
-    }
+  .tiers ul {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+    align-self: start;
+    color: var(--ink-2);
+    font-size: var(--text-small);
   }
-  .perm thead code {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 400;
-    color: var(--action-ink);
+  .tiers ul li {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    line-height: 1.45;
+  }
+  .tiers ul li::before {
+    content: '';
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border: 1px solid color-mix(in srgb, var(--face), var(--side, #0a1a5c) 30%);
+    background: var(--face);
+  }
+  @media (min-width: 760px) {
+    .tiers {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .tiers > li {
+      grid-template-columns: none;
+      align-content: start;
+    }
+    .tiers .figure {
+      grid-row: auto;
+      max-width: 190px;
+      margin-bottom: 20px;
+    }
   }
 
-  /* ---------- a task's route: one stop per event ---------- */
-  .routes {
-    display: grid;
-    gap: 20px;
-  }
-  @media (min-width: 900px) {
-    .routes {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  .route-card {
-    padding: 22px 24px 24px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--page);
-  }
-  .route-card h3 {
+  /* ---------- a task's timeline: one cube per event ---------- */
+  .timelines h3 {
     margin-bottom: 18px;
     font-size: 1.0625rem;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
-  /* On a phone the card gives its padding to the words, which sit right of the times and stops. */
-  @media (max-width: 759.98px) {
-    .route-card {
-      padding: 18px 16px 20px;
+  @media (min-width: 900px) {
+    .timelines {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  .route {
+  .timeline {
     --time: 3rem;
     list-style: none;
     padding: 0;
   }
-  .route li {
+  .timeline li {
     position: relative;
     display: grid;
-    grid-template-columns: var(--time) 14px minmax(0, 1fr);
+    grid-template-columns: var(--time) 22px minmax(0, 1fr);
     column-gap: 12px;
-    padding-bottom: 16px;
+    padding-bottom: 18px;
   }
-  .route li:last-child {
+  .timeline li:last-child {
     padding-bottom: 0;
   }
-  .route time {
-    grid-column: 1;
-    font: 400 0.8125rem/1.6 var(--font-mono);
+  .timeline time {
+    grid-area: 1 / 1;
+    font: 400 0.8125rem/1.8 var(--font-mono);
     color: var(--ink-3);
   }
-  .route li::before {
-    content: '';
-    position: relative;
-    z-index: 1;
-    grid-column: 2;
-    grid-row: 1;
-    width: 14px;
-    height: 14px;
-    margin-top: 4px;
-    box-sizing: border-box;
-    border: 7px solid var(--action);
-    border-radius: 50%;
-    background: var(--page);
+  .timeline .cube {
+    grid-area: 1 / 2;
+    width: 22px;
   }
-  .route li:not(:last-child)::after {
+  /* The line from this event to the next, from under one cube to the top of the other. */
+  .timeline li:not(:last-child)::after {
     content: '';
     position: absolute;
-    left: calc(var(--time) + 12px + 5.5px);
-    top: 11px;
-    bottom: -11px;
-    border-left: 3px solid var(--action);
+    left: calc(var(--time) + 22px);
+    top: 25px;
+    bottom: 1px;
+    border-left: 2px solid var(--line-strong);
   }
-  .route li.is-off::before {
-    border: 2px dashed var(--ink-3);
-  }
-  .route p {
+  .timeline p {
     grid-column: 3;
     color: var(--ink-2);
     font-size: var(--text-small);
     line-height: 1.5;
   }
-  .route b {
+  .timeline b {
     font-weight: 600;
     color: var(--ink);
   }
-  /* The outcome, on a line of its own under what happened, as the reader shows a status. */
-  .route .chip {
+  /* The outcome, on a line of its own under what happened. */
+  .timeline .status {
     display: block;
   }
-  .route-key {
+  .timeline-key {
     list-style: none;
     padding: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 8px 24px;
-    margin-top: 16px;
+    margin-top: 18px;
     color: var(--ink-2);
     font-size: var(--text-caption);
   }
-  .route-key li {
+  .timeline-key li {
     display: inline-flex;
     align-items: center;
     gap: 8px;
   }
-  .key-stop {
-    width: 12px;
-    height: 12px;
-    box-sizing: border-box;
-    border: 6px solid var(--action);
-    border-radius: 50%;
-  }
-  .key-stop.is-off {
-    border: 2px dashed var(--ink-3);
-  }
-
-  /* figures */
-  .fig {
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--page);
-    overflow: hidden;
-  }
-  .fig-body {
-    container-type: inline-size;
-    padding: 22px 20px 12px;
-  }
-  .fig svg {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .fig .fig-tall {
-    display: none;
-    max-width: 380px;
-    margin-inline: auto;
-  }
-  /* The wide picture needs 720px for its text to stay readable. Narrower than that, the upright
-     one takes its place, so neither ever scrolls. */
-  @container (width < 720px) {
-    .fig .fig-wide {
-      display: none;
-    }
-    .fig .fig-tall {
-      display: block;
-    }
-  }
-  .fig figcaption {
-    padding: 12px 20px 16px;
-    color: var(--ink-3);
-    font-size: var(--text-caption);
-    border-top: 1px solid var(--line);
-  }
-  .f-t {
-    fill: var(--ink-2);
-    font: 400 13px var(--font-mono);
-  }
-  .f-t3 {
-    fill: var(--ink-3);
-    font: 400 12px var(--font-mono);
-  }
-  .f-h {
-    fill: var(--ink);
-    font: 600 15px var(--font-sans);
-  }
-  .f-box {
-    fill: var(--sunk);
-    stroke: var(--line-strong);
-    stroke-width: 1;
-  }
-  .f-box-page {
-    fill: var(--page);
-    stroke: var(--line-strong);
-    stroke-width: 1;
-  }
-  .f-sep {
-    stroke: var(--line);
-    stroke-width: 1;
-  }
-  .f-line {
-    fill: none;
-    stroke: var(--ink-3);
-    stroke-width: 1.25;
-  }
-  .f-flow {
-    fill: none;
-    stroke: var(--action);
-    stroke-width: 2;
-  }
-  .f-arrow {
-    fill: var(--ink-3);
-  }
-  .f-arrow-a {
-    fill: var(--action);
+  .timeline-key .cube {
+    --agent: var(--action);
+    width: 18px;
   }
 
   /* chain demo */
@@ -564,6 +614,8 @@
     display: flex;
     align-items: stretch;
     overflow-x: auto;
+    /* Room for a focus ring, which scrolling would clip. */
+    margin-inline: -2px;
     padding: 4px 2px 12px;
   }
   /* The blocks share the width, and scroll only once they reach their smallest. */
@@ -573,7 +625,7 @@
     gap: 8px;
     align-content: start;
     padding: 14px;
-    border: 1px solid var(--line-strong);
+    border: 1px solid var(--line);
     border-radius: var(--radius-md);
     background: var(--page);
     transition:
@@ -655,8 +707,10 @@
   .blk.is-bad .blk-status {
     color: var(--bad);
   }
+  /* After the break an entry is only an outline, as in the figure. */
   .blk.is-after {
-    border-style: dashed;
+    border: 1px dashed var(--bad);
+    background: none;
   }
   .blk.is-after .blk-status {
     color: var(--ink-3);
@@ -664,26 +718,22 @@
   .blk.is-ok,
   .blk.is-bad,
   .blk.is-after {
-    animation: settle var(--t-move) var(--ease) both;
-    animation-delay: calc(var(--i) * 90ms);
+    animation: check var(--t-move) calc(var(--i) * 90ms) var(--ease) both;
   }
-  @keyframes settle {
+  @keyframes check {
     from {
       transform: translateY(5px);
       opacity: 0.55;
     }
-    to {
-      transform: none;
-      opacity: 1;
-    }
   }
   /* On a phone the chain runs down the page, so all five entries are in view of the buttons, and
      an edit visibly breaks every entry after it. Each entry keeps to three lines: who, what, and
-     its two fingerprints, with the check's verdict at the top right. */
+     its two hashes, with the check's verdict at the top right. */
   @media (max-width: 759.98px) {
     .chain {
       flex-direction: column;
       overflow: visible;
+      margin-inline: 0;
       padding: 0;
     }
     .blk {
@@ -744,6 +794,41 @@
   }
 
   /* ---------- under the hood ---------- */
+  .architecture {
+    max-height: 520px;
+    margin-top: clamp(24px, 3vw, 40px);
+  }
+  /* What each part of it does, in the order a request meets them. */
+  .path {
+    display: grid;
+    gap: 28px 40px;
+    margin-top: clamp(24px, 3vw, 40px);
+    font-size: var(--text-small);
+    color: var(--ink-2);
+  }
+  .path h3 {
+    margin-bottom: 8px;
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+  .path ul {
+    list-style: none;
+    padding: 0;
+  }
+  @media (min-width: 760px) {
+    .path {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .path > p {
+      grid-column: 1 / -1;
+    }
+  }
+  /* Too small to read on a phone, where the parts are named right below it. */
+  @media (max-width: 759.98px) {
+    .architecture text {
+      display: none;
+    }
+  }
   /* Name and value rows, ruled: the reference part of the page. */
   .summary {
     margin-top: clamp(40px, 5vw, 64px);
@@ -772,12 +857,8 @@
     border-bottom: 1px solid var(--line);
   }
   .more summary {
-    width: fit-content;
     padding-block: 14px;
     font-weight: 600;
-  }
-  .more summary:hover {
-    color: var(--action-ink);
   }
   .more p {
     max-width: 72ch;
@@ -792,8 +873,24 @@
   /* ---------- the way in, again ---------- */
   .closing .wrap {
     display: grid;
+    gap: 40px;
+    align-items: center;
+  }
+  .closing .wrap > div {
+    display: grid;
     gap: 16px;
     justify-items: start;
+  }
+  .closing .figure {
+    max-width: 36rem;
+  }
+  @media (min-width: 900px) {
+    .closing .wrap {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+    .closing .figure {
+      width: 116%;
+    }
   }
   .closing h2 {
     max-width: 20ch;

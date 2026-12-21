@@ -1,0 +1,102 @@
+// A panel of messages that opens at the newest, stays there as more arrive, and draws only the rows
+// around what's on screen. More are drawn as you scroll towards either end of those, so a log of
+// 10,000 entries costs no more than a short one.
+
+const PAGE = 80
+const MOST = 240
+// How close to the end of the drawn rows a scroll gets before more are drawn.
+const NEAR = 600
+// How close to the bottom counts as being there.
+const AT_END = 40
+
+export class Scroller {
+  // Whether the panel stays at the newest row as more arrive.
+  following = true
+  private box: HTMLElement | null = null
+  private from = 0
+  private to = 0
+  private count = 0
+  // How many rows there were when the panel stopped following.
+  private left = 0
+  // Whether something on screen is about to open where it is.
+  private held = false
+  private anchor: { row: Element; top: number } | null = null
+  private readonly draw: () => void
+
+  constructor(draw: () => void) {
+    this.draw = draw
+  }
+
+  // Rows that arrived since the panel stopped following.
+  get missed(): number {
+    return this.following ? 0 : this.count - this.left
+  }
+
+  // Back to the newest row, as when what the panel lists has changed.
+  reset(): void {
+    this.following = true
+    this.held = false
+  }
+
+  // Call before a row opens to more of its text, so the panel stays on it and not at its end.
+  hold(): void {
+    if (!this.following) return
+    this.following = false
+    this.left = this.count
+    this.held = true
+  }
+
+  visible<T>(rows: T[]): T[] {
+    this.count = rows.length
+    if (this.following) {
+      this.to = rows.length
+      this.from = Math.max(0, this.to - PAGE)
+    }
+    return rows.slice(this.from, this.to)
+  }
+
+  // Call before drawing: notes where the first row on screen is, so rows drawn above it don't move
+  // it. Safari has no scroll anchoring of its own.
+  measure(): void {
+    const { box } = this
+    this.anchor = null
+    if (!box || this.following) return
+    const { top } = box.getBoundingClientRect()
+    const row = [...box.querySelectorAll('.rows > li')].find(
+      (li) => li.getBoundingClientRect().bottom > top,
+    )
+    if (row) this.anchor = { row, top: row.getBoundingClientRect().top }
+  }
+
+  // Call after drawing, with the panel if it's there.
+  settle(box: HTMLElement | null): void {
+    this.box = box
+    if (!box) return
+    if (this.following) box.scrollTop = box.scrollHeight
+    else if (this.anchor?.row.isConnected) {
+      box.scrollTop += this.anchor.row.getBoundingClientRect().top - this.anchor.top
+    }
+    // It may still be at the newest row, and then it follows again.
+    if (this.held) {
+      this.held = false
+      this.onScroll()
+    }
+  }
+
+  readonly onScroll = (): void => {
+    const { box } = this
+    if (!box) return
+    const below = box.scrollHeight - box.scrollTop - box.clientHeight
+    const was = this.following
+    this.following = this.to >= this.count && below < AT_END
+    if (was && !this.following) this.left = this.count
+    if (box.scrollTop < NEAR && this.from > 0) {
+      this.from = Math.max(0, this.from - PAGE)
+      this.to = Math.min(this.to, this.from + MOST)
+    } else if (below < NEAR && this.to < this.count) {
+      this.to = Math.min(this.count, this.to + PAGE)
+      this.from = Math.max(this.from, this.to - MOST)
+    } else if (was === this.following) return
+    this.draw()
+  }
+}

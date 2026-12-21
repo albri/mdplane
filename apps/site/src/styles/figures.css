@@ -1,0 +1,295 @@
+/* The drawings: solid blocks on a drafting grid. A block has one colour, --face, and its sides are
+   that colour shaded with --side, so each kind of block sets just those. */
+@layer components {
+  /* ---------- the grid ---------- */
+  .grid-source {
+    position: absolute;
+  }
+  .grid-source path {
+    fill: none;
+    stroke: #ffffff;
+    stroke-opacity: 0.15;
+  }
+  #grid-page path {
+    stroke: light-dark(#2350ee, #8ba6ff);
+    stroke-opacity: 0.13;
+  }
+  .grid {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* ---------- blocks ---------- */
+  .block {
+    --side: #0a1a5c;
+  }
+  .block path {
+    fill: var(--face);
+  }
+  .block path:nth-child(1) {
+    fill: color-mix(in srgb, var(--face), var(--side) 36%);
+  }
+  .block path:nth-child(2) {
+    fill: color-mix(in srgb, var(--face), var(--side) 16%);
+  }
+  .is-paper {
+    --face: var(--paper);
+    --side: var(--paper-side);
+  }
+  .is-mid {
+    --face: light-dark(#8ba4ff, #6b88f2);
+  }
+  .is-blue {
+    --face: light-dark(#2f5bf5, #7f9cff);
+  }
+  .is-quiet {
+    --face: #2a439f;
+  }
+  .is-done {
+    --face: light-dark(#1f9d6b, #59cda6);
+  }
+  .is-agent {
+    --face: var(--agent);
+    --side: #000000;
+  }
+  .is-edited {
+    --face: light-dark(#d5382b, #ff8f8f);
+  }
+  :is(.is-broken, .is-absent) path:nth-child(n),
+  path.is-absent {
+    fill: none;
+    stroke: var(--ink-3);
+    stroke-width: 1.5;
+    stroke-dasharray: 5 4;
+    stroke-linejoin: round;
+  }
+  .is-broken path:nth-child(n) {
+    stroke: light-dark(#d5382b, #ff8f8f);
+  }
+  /* Drawn small, a dashed line would shrink to nothing. */
+  :is(.cube, .kind, .how-steps) .is-absent path:nth-child(n) {
+    vector-effect: non-scaling-stroke;
+    stroke-width: 1.25;
+    stroke-dasharray: 2.5 2;
+  }
+  .shadow {
+    fill: var(--cast);
+  }
+  .wire,
+  .chain-line {
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  .chain-line {
+    stroke: var(--ink-3);
+  }
+  .tick {
+    fill: none;
+    stroke: light-dark(#ffffff, #0b1020);
+    stroke-width: 5;
+  }
+
+  /* ---------- the model ---------- */
+  .model {
+    display: block;
+    overflow: visible;
+  }
+  .sheet {
+    fill: #ffffff;
+    fill-opacity: 0.1;
+  }
+  /* It's put together once, as the page opens: the file lands, its link is drawn, the agents arrive
+     by it and their first lines slide out. */
+  @media (prefers-reduced-motion: no-preference) {
+    .model > :is(.block, .title, .shadow) {
+      animation: land 700ms var(--ease) both;
+    }
+    .model > .shadow {
+      animation-name: appear-late;
+    }
+    .model > .wire {
+      animation: draw 900ms 350ms var(--ease) backwards;
+    }
+    #model-agents > g {
+      animation: land 500ms calc(550ms + var(--order, 0) * 90ms) var(--ease) both;
+    }
+    #model-agents > :nth-child(2) {
+      --order: 1;
+    }
+    #model-agents > :nth-child(3) {
+      --order: 2;
+    }
+    #model-agents > :nth-child(4) {
+      --order: 3;
+    }
+    #model-agents > :nth-child(5) {
+      --order: 4;
+    }
+    #model-log {
+      animation: slide-out 700ms 1000ms var(--ease) both;
+    }
+  }
+  .model text {
+    font-size: 13.75px;
+    fill: #0b1222;
+  }
+  .model .title {
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+  }
+  .title tspan {
+    fill: #8297e0;
+  }
+  .model .said {
+    font-weight: 600;
+  }
+  .model .initials {
+    font: 400 15px var(--font-mono);
+    fill: #ffffff;
+  }
+  /* The log's rows, counted from the newest. When a line arrives the others move up one, and the
+     oldest goes into the file. */
+  .line {
+    transform: translate(69.3px, 40px);
+    transition: transform 700ms cubic-bezier(0.5, 0, 0.1, 1);
+  }
+  .line:nth-last-child(2) {
+    transform: translate(138.6px, 80px);
+  }
+  .line:last-child {
+    transform: translate(207.8px, 120px);
+  }
+
+  /* ---------- figures ---------- */
+  .figure,
+  .architecture {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  :is(.figure, .architecture) text {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    fill: #0b1222;
+  }
+  :is(.figure, .architecture) .on-blue {
+    fill: light-dark(#ffffff, #0b1020);
+  }
+  :is(.figure, .architecture) .is-large {
+    font-size: 30px;
+  }
+  .cube,
+  .kind {
+    display: block;
+    flex: none;
+  }
+  /* Each figure puts itself together as it scrolls into view, block by block, and is done by the
+     time all of it can be seen. */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .figure,
+      .architecture {
+        view-timeline-name: --figure;
+      }
+      :is(.figure, .architecture) :is(.block, .shadow, .wire, text) {
+        animation: land linear both;
+        animation-timeline: --figure;
+        animation-range: entry 10% entry 80%;
+      }
+      :is(.figure, .architecture) .block:nth-child(3n + 2) {
+        animation-range: entry 20% entry 90%;
+      }
+      :is(.figure, .architecture) .block:nth-child(3n) {
+        animation-range: entry 30% entry 100%;
+      }
+      :is(.figure, .architecture) :is(.shadow, .wire, .chain-line, .tick, text) {
+        animation: appear-late linear both;
+        animation-timeline: --figure;
+        animation-range: entry 80% entry 100%;
+      }
+      /* Down a list, each cube drops onto its place on the line as its row comes up. */
+      .timeline li {
+        view-timeline-name: --row;
+      }
+      .timeline .cube .block {
+        animation: settle linear both;
+        animation-timeline: --row;
+        animation-range: entry 0% entry 100%;
+      }
+    }
+  }
+  @keyframes land {
+    from {
+      opacity: 0;
+      transform: translateY(-110px);
+    }
+    40% {
+      opacity: 1;
+    }
+  }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(-24px);
+    }
+  }
+  @keyframes appear-late {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes draw {
+    from {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 0;
+    }
+  }
+  /* From under the brief, one row up. */
+  @keyframes slide-out {
+    from {
+      opacity: 0;
+      transform: translate(-69.3px, -40px);
+    }
+  }
+
+  /* ---------- the sheet it's all drawn on ---------- */
+  /* Each section starts with a strip hatched at 30°, and the page's margins are ruled all the way
+     down it. */
+  .sheet-top {
+    position: relative;
+  }
+  .sheet-top::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 20px;
+    border-bottom: 1px solid var(--rule);
+    background: repeating-linear-gradient(150deg, var(--hatch) 0 1px, transparent 1px 7px);
+  }
+  .ruled {
+    position: relative;
+  }
+  @media (min-width: 760px) {
+    .ruled::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      width: calc(min(100%, 1240px) - var(--gutter));
+      margin-inline: auto;
+      border-inline: 1px solid var(--rule);
+      pointer-events: none;
+    }
+  }
+}

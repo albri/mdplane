@@ -1,7 +1,7 @@
-// The film's motion vocabulary. Time is in seconds, so every shot reads like its storyboard row.
+// The film's motion vocabulary. Time is in seconds, so every scene reads like its storyboard row.
 import type { CSSProperties } from 'react'
 import { Easing, interpolate, useCurrentFrame } from 'remotion'
-import { c, font, FPS } from './theme.ts'
+import { FPS, MONO, SANS, X } from './theme.ts'
 
 export const useT = () => useCurrentFrame() / FPS
 
@@ -9,15 +9,27 @@ export const useT = () => useCurrentFrame() / FPS
 export const arrive = Easing.bezier(0.2, 0.7, 0.1, 1)
 export const travel = Easing.bezier(0.65, 0, 0.35, 1)
 
-// 0 → 1 between `start` and `start + dur` seconds.
+// 0 → 1 between `start` and `start + dur` seconds. Something that never starts stays at 0.
 export const ramp = (t: number, start: number, dur = 0.5, easing = arrive) =>
-  interpolate(t, [start, start + dur], [0, 1], {
-    easing,
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  })
+  start === Infinity
+    ? 0
+    : interpolate(t, [start, start + dur], [0, 1], {
+        easing,
+        extrapolateLeft: 'clamp',
+        extrapolateRight: 'clamp',
+      })
 
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k
+
+// In at `at`, and out again at `exit`.
+export const fade = (t: number, at: number, exit = Infinity, dur = 0.4) =>
+  ramp(t, at, dur) * (1 - ramp(t, exit, 0.35, travel))
+
+// A block's arrival, as on the site: it drops into place. It leaves the way it came.
+export function land(t: number, at: number, exit = Infinity): CSSProperties {
+  const k = ramp(t, at, 0.6) * (1 - ramp(t, exit, 0.45, travel))
+  return { opacity: Math.min(1, k * 2), transform: `translateY(${(1 - k) * -110}px)` }
+}
 
 // A mask line that its content rises into and leaves upwards from.
 const mask: CSSProperties = {
@@ -26,55 +38,49 @@ const mask: CSSProperties = {
   verticalAlign: 'top',
   paddingBottom: '0.14em',
   marginBottom: '-0.14em',
+  marginRight: '0.24em',
 }
 
 // A statement, word by word. Each line of `text` is a line on screen.
-export function Words({
+export function Statement({
   text,
   at,
   exit,
-  size = 64,
-  every = 0.06,
-  color = c.ink,
-  style,
+  size = 60,
+  top = 84,
 }: {
   text: string
   at: number
-  exit?: number
+  exit: number
   size?: number
-  every?: number
-  color?: string
-  style?: CSSProperties
+  top?: number
 }) {
   const t = useT()
+  if (t < at || t > exit + 1) return null
   let i = 0
   return (
     <div
       style={{
         position: 'absolute',
-        fontFamily: font.sans,
+        left: X,
+        top,
+        fontFamily: SANS,
         fontWeight: 650,
         fontSize: size,
-        lineHeight: 1.08,
-        letterSpacing: '-0.03em',
-        color,
-        ...style,
+        lineHeight: 1.12,
+        letterSpacing: '-0.032em',
+        color: '#ffffff',
+        whiteSpace: 'nowrap',
       }}
     >
-      {text.split('\n').map((line, li) => (
-        <div key={li} style={{ whiteSpace: 'nowrap' }}>
-          {line.split(' ').map((word, wi) => {
+      {text.split('\n').map((line) => (
+        <div key={line}>
+          {line.split(' ').map((word) => {
             const n = i++
-            const enter = ramp(t, at + n * every, 0.6)
-            const leave = exit === undefined ? 0 : ramp(t, exit + n * 0.02, 0.35, travel)
+            const y = 1 - ramp(t, at + n * 0.055, 0.6) - ramp(t, exit + n * 0.015, 0.35, travel)
             return (
-              <span key={wi} data-mask style={{ ...mask, marginRight: '0.24em' }}>
-                <span
-                  style={{
-                    display: 'inline-block',
-                    transform: `translateY(${(1 - enter) * 110 - leave * 110}%)`,
-                  }}
-                >
+              <span key={n} style={mask}>
+                <span style={{ display: 'inline-block', transform: `translateY(${y * 112}%)` }}>
                   {word}
                 </span>
               </span>
@@ -86,20 +92,35 @@ export function Words({
   )
 }
 
-// A block that fades and lifts into place: entries arriving in a list.
-export const lift = (t: number, at: number, dist = 14): CSSProperties => {
-  const k = ramp(t, at, 0.45)
-  return { opacity: k, transform: `translateY(${(1 - k) * dist}px)` }
+// The line under a statement: what the log or a link says about what's happening. One at a time.
+export function Notes({
+  lines,
+  top = 246,
+}: {
+  lines: Array<[at: number, text: string]>
+  top?: number
+}) {
+  const t = useT()
+  return lines.map(([at, text], i) => {
+    const exit = lines[i + 1]?.[0] ?? Infinity
+    if (t < at || t > exit) return null
+    return (
+      <div
+        key={at}
+        style={{
+          position: 'absolute',
+          left: X,
+          top,
+          fontFamily: MONO,
+          fontSize: 28,
+          lineHeight: 1.4,
+          color: '#dde5ff',
+          whiteSpace: 'pre',
+          opacity: ramp(t, at, 0.3) * (1 - ramp(t, exit - 0.2, 0.2, travel)),
+        }}
+      >
+        {text}
+      </div>
+    )
+  })
 }
-
-export const fade = (t: number, at: number, exit?: number, dur = 0.4) =>
-  ramp(t, at, dur) * (exit === undefined ? 1 : 1 - ramp(t, exit, 0.35, travel))
-
-// Characters of `text` typed by `t`, at `cps` characters a second.
-export const typed = (text: string, t: number, at: number, cps = 40) =>
-  text.slice(0, Math.max(0, Math.floor((t - at) * cps)))
-
-// Times of day as minutes, and back.
-export const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
-export const hhmm = (m: number) =>
-  `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`

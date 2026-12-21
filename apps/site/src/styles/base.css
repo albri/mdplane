@@ -18,6 +18,10 @@
     html {
       scroll-behavior: smooth;
     }
+    /* One page of the site fades into the next. */
+    @view-transition {
+      navigation: auto;
+    }
   }
   body {
     margin: 0;
@@ -59,13 +63,14 @@
   a {
     color: inherit;
     text-decoration-line: underline;
-    text-decoration-color: var(--link-line);
-    text-decoration-thickness: 2px;
+    text-decoration-color: var(--ink-3);
+    text-decoration-thickness: 1px;
     text-underline-offset: 0.2em;
     transition: color var(--t-quick) var(--ease);
   }
   a:hover {
-    color: var(--action-ink);
+    color: var(--action);
+    text-decoration-color: currentcolor;
   }
   button,
   input,
@@ -78,7 +83,7 @@
     cursor: pointer;
   }
   :focus-visible {
-    outline: 2px solid var(--focus);
+    outline: 2px solid var(--ink);
     outline-offset: 2px;
   }
   /* Focus moved here by a script, as a landmark for the keyboard, not a control. */
@@ -86,6 +91,6 @@
     outline: none;
   }
   ::selection {
-    background: color-mix(in srgb, var(--action) 24%, transparent);
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
   }
 }

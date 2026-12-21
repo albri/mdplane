@@ -6,7 +6,8 @@
     "suspicious": "error"
   },
   "rules": {
-    "typescript/consistent-return": "off"
+    "typescript/consistent-return": "off",
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }]
   },
   "ignorePatterns": ["**/generated/**", "**/worker-configuration.d.ts"],
   "overrides": [

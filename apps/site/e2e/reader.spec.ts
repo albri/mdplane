@@ -1,85 +1,107 @@
-import { expect, expectAccessible, showPanel, test } from './fixtures.ts'
+import { expect, expectAccessible, reader, sideways, test } from './fixtures.ts'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/demo')
-  await expect(page.getByRole('button', { name: 'Checked. Show the chain' })).toBeVisible()
+  await expect(reader(page).checked).toHaveText('21 entries checked')
 })
 
-const current = (page: import('@playwright/test').Page) => page.locator('.rd-doc .is-current')
-
-test('keeps the current entry in view however you move', async ({ page }) => {
-  await showPanel(page, 'History')
-  await page.locator('.lg-row[data-index="2"]').click()
-  await showPanel(page, 'File')
-  await expect(current(page)).toHaveAttribute('data-seq', '2')
-  await expect(current(page)).toBeInViewport()
-
-  await page.getByRole('slider', { name: 'Position in the history' }).fill('17')
-  await expect(current(page)).toHaveAttribute('data-seq', '17')
-  await expect(current(page)).toBeInViewport()
-
-  await page.getByRole('button', { name: 'Previous entry' }).click()
-  await expect(current(page)).toHaveAttribute('data-seq', '16')
-  await expect(current(page)).toBeInViewport()
+test('shows every task in the column for where it is', async ({ page }) => {
+  const { column, card } = reader(page)
+  await expect(column('open').locator('.card')).toHaveCount(0)
+  await expect(column('claimed').locator('.card')).toHaveCount(1)
+  await expect(column('claimed')).toContainText('Update the API reference')
+  // The newest result is on top.
+  await expect(column('done').locator('.card')).toHaveCount(4)
+  await expect(column('done').locator('.card').first()).toHaveAttribute('data-task', '18')
+  await expect(card(5)).toContainText('Running the examples against staging.')
+  await expectAccessible(page)
 })
 
-test('steps with the arrow keys and says where it is', async ({ page }) => {
-  await page.locator('body').press('ArrowLeft')
-  await expect(page.locator('.reader [role="status"]')).toHaveText(
-    'Entry #20, 20 of 21, 09:25: lead@devbox cancelled task #18.',
-  )
-  await page.locator('body').press('Space')
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
+test('a card opens its thread, and Escape goes back to the card', async ({ page }) => {
+  const { card, thread } = reader(page)
+  await card(5).focus()
+  await page.keyboard.press('Enter')
+  await expect(thread).toBeFocused()
+  await expect(thread.getByRole('heading')).toHaveText(/Update the API reference/)
+  await expect(thread).toContainText('In progress, claude@laptop has it until 09:30')
+  // Both agents' claims are there, with what each one said.
+  await expect(thread.locator('.msg')).toHaveCount(3)
+  await expect(thread).toContainText("gemini@desktop's lease ran out at 09:17")
+  await expectAccessible(page)
+
+  await page.keyboard.press('Escape')
+  await expect(thread).toHaveCount(0)
+  await expect(card(5)).toBeFocused()
 })
 
-test('the history is one tab stop that arrow keys move through', async ({ page }) => {
-  await showPanel(page, 'History')
-  const rows = page.locator('.lg-list').getByRole('button')
-  await expect(rows.and(page.locator('[tabindex="0"]'))).toHaveCount(1)
-  await page.locator('.lg-row[aria-current]').focus()
-  await page.keyboard.press('ArrowUp')
-  await page.keyboard.press('ArrowUp')
-  const focused = page.locator('.lg-row:focus')
-  await expect(focused).toHaveAttribute('data-index', '19')
-  await expect(focused).toHaveAttribute('aria-current', 'step')
-  await page.keyboard.press('Home')
-  await expect(page.locator('.lg-row:focus')).toHaveAttribute('data-index', '1')
+test('messages open at the newest, and each leads to its task', async ({ page }) => {
+  const { messages, show, thread } = reader(page)
+  await show('Messages')
+  const newest = messages.locator('.msg').last()
+  await expect(newest).toContainText('Reference updated for GET and POST /exports.')
+  await expect(newest).toBeInViewport()
+  await expectAccessible(page)
+
+  await newest.getByRole('button', { name: 'Update the API reference' }).click()
+  await expect(thread.getByRole('heading')).toHaveText(/Update the API reference/)
 })
 
-test('shows the details', async ({ page }) => {
-  const details = page.getByRole('complementary', { name: 'Workspace' })
-  const button = page.getByRole('button', { name: 'Details' })
-  if (await button.isVisible()) {
-    await expect(details).toBeHidden()
-    await button.click()
-    await expect(details).toBeVisible()
-    await expectAccessible(page)
-    await page.keyboard.press('Escape')
-  }
-  await expect(details).toBeVisible({ visible: !(await button.isVisible()) })
+test('the brief keeps its earlier versions', async ({ page }) => {
+  await reader(page).show('Brief')
+  const brief = page.getByRole('region', { name: 'Brief' })
+  await expect(brief).toContainText('Code freeze')
+  await expectAccessible(page)
+  await brief.getByRole('combobox', { name: 'Version of the brief' }).selectOption('1')
+  await expect(brief).not.toContainText('Code freeze')
+  await expect(brief.getByRole('heading', { name: 'Release 2.4' })).toBeVisible()
 })
 
-test('renders the file as an agent reads it', async ({ page }) => {
-  await page.getByRole('button', { name: 'Markdown' }).click()
-  await expect(page.getByRole('button', { name: 'Markdown' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  // Whitespace is significant here, so compare the raw text rather than the normalised one.
-  const text = await page.locator('.rd-doc .src').textContent()
-  expect(text).toContain('\n## Log\n')
-  expect(text).toContain('\n- #21 09:26 UTC claude@laptop, comment')
+test('a search narrows the board and the messages', async ({ page }) => {
+  const { column, messages, show } = reader(page)
+  await page.getByRole('searchbox', { name: 'Search tasks and messages' }).fill('POSTGRES')
+  await expect(page.locator('.card')).toHaveCount(1)
+  await expect(column('done')).toContainText('Run the Postgres 17 migration')
+  await show('Messages')
+  await expect(messages.locator('.msg').first()).toContainText('Run the Postgres 17 migration')
+  await page.getByRole('searchbox', { name: 'Search tasks and messages' }).fill('no such thing')
+  await expect(messages).toContainText('No messages match.')
 })
 
-const row = (page: import('@playwright/test').Page, task: number) =>
-  page.locator(`.task-row[data-task="${task}"]`)
+test("an agent's name narrows the board to its work", async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the list of agents needs the room')
+  const agent = page
+    .getByRole('navigation', { name: 'Files and agents' })
+    .getByRole('button', { name: /^claude@laptop/ })
+  await agent.click()
+  await expect(agent).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('.card')).toHaveCount(2)
+  await agent.click()
+  await expect(page.locator('.card')).toHaveCount(5)
+})
 
-// Matches a list of accessible names that has one containing this text.
-const aName = (text: string) => expect.arrayContaining([expect.stringContaining(text)])
+test('the status opens on what was checked, with the key hidden', async ({ page }) => {
+  const { card, standing, thread } = reader(page)
+  await standing.click()
+  const details = page.locator('.details')
+  await expect(details).toContainText('All 21 entries match their hashes.')
+  await expect(details).toContainText('mdplane.dev/r/wk_7Qm2x9Lp4Rt8.••••')
+  await expectAccessible(page)
+  await details.getByRole('button', { name: /^Colour theme/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+
+  await page.keyboard.press('Escape')
+  await expect(details).toHaveCount(0)
+  await expect(standing).toBeFocused()
+  // A press on what's behind them closes them too, and does what it would have.
+  await standing.click()
+  await card(3).click()
+  await expect(details).toHaveCount(0)
+  await expect(thread).toBeVisible()
+})
 
 // Read from Chromium's accessibility tree, which a screen reader hears. Playwright works names out
 // itself and keeps a space there that Chromium drops.
-test('a row names its parts as separate words to a screen reader', async ({
+test('a card names its parts as separate words to a screen reader', async ({
   page,
   browserName,
 }) => {
@@ -90,77 +112,33 @@ test('a row names its parts as separate words to a screen reader', async ({
     return nodes.map((node) => String(node.name?.value ?? ''))
   }
   // The tree catches up with the page a moment after it draws, so each read is retried.
-  await expect.poll(names).toEqual(aName('In progress claude@laptop holds it'))
-  await showPanel(page, 'History')
-  await expect.poll(names).toEqual(aName('#21 comment claude@laptop'))
+  await expect
+    .poll(names)
+    .toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/endpoints\. claude@laptop now Reference updated/),
+      ]),
+    )
 })
 
-test('each task is one row that opens on its thread', async ({ page }) => {
-  // At the head, the current entry is a comment on #5, so #5 is the only task open.
-  await expect(page.locator('.task-row[aria-expanded="true"]')).toHaveCount(1)
-  await expect(row(page, 5)).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.locator('.task:has(.task-row[data-task="2"]) .thread')).toHaveCount(0)
-
-  await row(page, 2).click()
-  await expect(row(page, 2)).toHaveAttribute('aria-expanded', 'true')
-  const thread = page.locator(`#${await row(page, 2).getAttribute('aria-controls')}`)
-  await expect(thread).toContainText('CI is green on Node 22.')
-
-  // The keyboard closes it again.
-  await row(page, 2).focus()
-  await page.keyboard.press('Enter')
-  await expect(row(page, 2)).toHaveAttribute('aria-expanded', 'false')
-  await expect(thread).toHaveCount(0)
-  await expectAccessible(page)
-})
-
-test('the task the current entry belongs to opens, and others close behind it', async ({
-  page,
-}) => {
-  await row(page, 3).click()
-  // #13 is the response that finished #3, and #16 a claim on #5.
-  await page.getByRole('slider', { name: 'Position in the history' }).fill('16')
-  await expect(page.locator('.task.is-here .task-row')).toHaveAttribute('data-task', '5')
-  await expect(row(page, 5)).toHaveAttribute('aria-expanded', 'true')
-  await page.getByRole('slider', { name: 'Position in the history' }).fill('14')
-  await expect(page.locator('.task.is-here .task-row')).toHaveAttribute('data-task', '4')
-  await expect(row(page, 5)).toHaveAttribute('aria-expanded', 'false')
-  // Opened by hand, so it stays open.
-  await expect(row(page, 3)).toHaveAttribute('aria-expanded', 'true')
-  await expect(current(page)).toHaveAttribute('data-seq', '14')
-  await expect(current(page)).toBeInViewport()
-})
-
-test('the check leads to the chain', async ({ page }) => {
-  await page.getByRole('button', { name: 'Checked. Show the chain' }).click()
-  const chain = page.getByRole('region', { name: 'Chain' })
-  await expect(chain).toBeFocused()
-  await expect(chain).toContainText('All 21 entries match their hashes.')
-  await chain.getByRole('button', { name: 'Check again' }).click()
-  await expect(page.locator('.reader [role="status"]')).toHaveText(
-    'History checked: all 21 entries match their hashes.',
-  )
-})
-
-test('away from the head, the status is the way back to it', async ({ page }) => {
-  const footer = page.locator('.rd-time')
-  const slider = page.getByRole('slider', { name: 'Position in the history' })
-  await expect(footer.locator('.rd-mode')).toHaveText('Replay')
-  await expect(footer.getByRole('button', { name: 'Latest' })).toHaveCount(0)
-
-  await slider.fill('12')
-  await expect(footer.locator('.rd-mode')).toHaveCount(0)
-  await footer.getByRole('button', { name: 'Latest' }).click()
-  await expect(slider).toHaveValue('21')
-  await expect(footer.locator('.rd-mode')).toHaveText('Replay')
-  await expect(page.locator('.reader [role="status"]')).toContainText('Entry #21, 21 of 21')
-})
-
-// The header keeps to one row, the view switch joins the panel tabs, and the footer's status
-// stays on screen, down to a small phone.
 test.describe('on a phone', () => {
   // Skipped before the hooks run, so desktops don't load the demo for nothing.
   test.skip(({ isMobile }) => !isMobile, 'phones only')
+
+  test('the columns stack in one scroll, starting with work in progress', async ({ page }) => {
+    const { column } = reader(page)
+    const tops = await Promise.all(
+      (['claimed', 'open', 'done'] as const).map(
+        async (name) => (await column(name).boundingBox())?.y ?? 0,
+      ),
+    )
+    expect(tops).toEqual(tops.toSorted((a, b) => a - b))
+    await page.setViewportSize({ width: 412, height: 480 })
+    await column('done').locator('.card').last().scrollIntoViewIfNeeded()
+    await expect(column('done').locator('.col-head')).toBeInViewport()
+    await expect(column('claimed').locator('.card')).not.toBeInViewport()
+  })
+
   for (const path of ['/demo', '/']) {
     test(`the reader fits a phone without scrolling sideways on ${path}`, async ({ page }) => {
       for (const width of [412, 360]) {
@@ -168,59 +146,37 @@ test.describe('on a phone', () => {
         await page.setViewportSize({ width, height: 760 })
         // oxlint-disable-next-line no-await-in-loop -- one width at a time
         await page.goto(path)
-        const reader = page.locator('.reader').first()
-        const check = reader.locator('.rd-time').getByRole('button', { name: /^Checked/ })
-        // oxlint-disable-next-line no-await-in-loop -- one width at a time
-        await expect(check).toBeVisible()
-        // oxlint-disable-next-line no-await-in-loop -- one width at a time
-        const [tabs, view, status] = await Promise.all([
-          reader.getByRole('group', { name: 'Show' }).boundingBox(),
-          reader.getByRole('group', { name: 'View' }).boundingBox(),
-          check.boundingBox(),
-        ])
-        expect(Math.abs((tabs?.y ?? 0) - (view?.y ?? 100))).toBeLessThan(2)
-        expect((status?.x ?? 0) + (status?.width ?? 0)).toBeLessThanOrEqual(width)
-        if (path === '/demo') {
-          // oxlint-disable-next-line no-await-in-loop -- one width at a time
-          expect((await page.locator('.app-bar').boundingBox())?.height).toBeLessThan(60)
+        const root = page.locator('.reader')
+        const { standing, show } = reader(root)
+        for (const view of ['Board', 'Messages', 'Brief'] as const) {
+          // oxlint-disable-next-line no-await-in-loop -- one view at a time
+          await show(view)
+          // oxlint-disable-next-line no-await-in-loop -- one view at a time
+          await expect(standing).toBeInViewport({ ratio: 1 })
+          // oxlint-disable-next-line no-await-in-loop -- one view at a time
+          const over = await sideways(root.locator('.rd-side, .rd-bar, .cards, .feed, .brief'))
+          expect(Math.max(...over)).toBe(0)
+          // oxlint-disable-next-line no-await-in-loop -- one view at a time
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
         }
+        // Its name and status keep to one row.
         // oxlint-disable-next-line no-await-in-loop -- one width at a time
-        const scroll = await page.evaluate(() => document.documentElement.scrollWidth)
-        expect(scroll).toBe(width)
+        expect((await root.locator('.rd-side').boundingBox())?.height).toBeLessThan(60)
       }
     })
   }
 
-  // A header that wrapped would leave its type, author and time on separate lines.
-  test('each entry says what, who and when on one line', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 760 })
-    // At the head, #5's thread is open: the task, two claims and a comment.
-    await expect(page.locator('.task-row[data-task="5"]')).toHaveAttribute('aria-expanded', 'true')
-    const lines = await page
-      .locator('.rd-doc .ent-meta')
-      .evaluateAll((els) =>
-        els.map((el) => el.offsetHeight / Number.parseFloat(getComputedStyle(el).lineHeight)),
-      )
-    expect(lines.length).toBeGreaterThanOrEqual(4)
-    for (const n of lines) {
-      expect(n).toBeGreaterThan(0.5)
-      expect(n).toBeLessThan(1.5)
-    }
-    const sideways = await page.locator('.rd-doc').evaluate((el) => el.scrollWidth - el.clientWidth)
-    expect(sideways).toBe(0)
-  })
-
   // A block that scrolled both ways would have the reader panning across it to follow each line.
-  test('the files, the chain and the diagram fit a phone without scrolling sideways', async ({
+  test('the file, the instructions and the chain fit a phone without scrolling sideways', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 360, height: 760 })
     await page.goto('/')
     await expect(page.locator('#chain .blk')).toHaveCount(5)
-    await expect(page.locator('#inst-text')).toContainText('## Right now')
-    const sideways = await page
-      .locator('#chain, .fig-body, .srcfig-body')
-      .evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth))
-    expect(sideways).toEqual([0, 0, 0, 0])
+    await page.getByText('queue.md as an agent reads it').click()
+    await page.getByText('The rest of the response').click()
+    await expect(page.locator('#link .src').last()).toContainText('## Right now')
+    const over = await sideways(page.locator('#chain, .srcfig-body'))
+    expect(over).toEqual([0, 0, 0, 0])
   })
 })
