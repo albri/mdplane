@@ -1,4 +1,4 @@
-/* The "Try it" dialog on the landing page: three steps, each opening once it can be done. */
+/* The "Try it" dialog on the landing page: a prompt to copy. */
 @layer pages {
   dialog.try {
     width: min(560px, calc(100vw - 32px));
@@ -63,69 +63,6 @@
     font-size: var(--text-small);
     line-height: 1.55;
   }
-  .dlg-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .dlg-error {
-    color: var(--bad);
-    font-size: var(--text-small);
-  }
-
-  /* Ruled rows with plain numbers, as on the page behind. A tick takes a done step's number. */
-  .steps {
-    list-style: none;
-    padding: 0;
-    margin-top: 4px;
-    counter-reset: step;
-  }
-  .dlg-lead + .steps {
-    margin-top: 20px;
-  }
-  .step {
-    display: grid;
-    grid-template-columns: 2ch minmax(0, 1fr);
-    column-gap: 10px;
-    padding-block: 14px;
-    border-top: 1px solid var(--line);
-    counter-increment: step;
-  }
-  .step:last-child {
-    padding-bottom: 0;
-  }
-  .step::before {
-    content: counter(step);
-    content: counter(step) / '';
-    font: 400 var(--text-small) / 26px var(--font-mono);
-    color: var(--ink-3);
-  }
-  .step.is-current::before {
-    color: var(--action);
-  }
-  .step.is-done::before {
-    content: '✓';
-    content: '✓' / '';
-    color: var(--ok);
-  }
-  .step h3 {
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 26px;
-  }
-  .step.is-locked h3 {
-    color: var(--ink-3);
-    font-weight: 500;
-  }
-  .step-body {
-    grid-column: 2;
-    display: grid;
-    gap: 12px;
-    margin-top: 6px;
-    min-width: 0;
-    color: var(--ink-2);
-    font-size: var(--text-small);
-  }
 
   .prompt {
     border-radius: var(--radius-md);
@@ -134,79 +71,5 @@
     background: var(--sunk);
     color: var(--ink);
     line-height: 1.55;
-  }
-
-  /* The links sit after the steps, not in them: keeping them is for later, not the next thing to do. */
-  .keys {
-    display: grid;
-    gap: 10px;
-    margin-top: 20px;
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
-    color: var(--ink-2);
-    font-size: var(--text-small);
-  }
-  .keys-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-  }
-  .keys h3 {
-    color: var(--ink);
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  .keys ul {
-    border-radius: var(--radius-md);
-    list-style: none;
-    padding: 0;
-    border: 1px solid var(--line);
-  }
-  .keys li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 12px;
-    padding: 10px 12px;
-  }
-  .keys li + li {
-    border-top: 1px solid var(--line);
-  }
-  .keys .tier {
-    color: var(--ink);
-    font-weight: 600;
-  }
-  .keys .can {
-    grid-column: 1;
-    line-height: 1.45;
-  }
-  .keys li .btn {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
-
-  .curl[open] summary {
-    margin-bottom: 8px;
-  }
-  .curl .code {
-    padding: 12px 14px;
-  }
-
-  .manual {
-    display: grid;
-    gap: 6px;
-    margin-top: 16px;
-    color: var(--ink-2);
-    font-size: var(--text-small);
-  }
-  .manual textarea {
-    border-radius: var(--radius-sm);
-    width: 100%;
-    padding: 8px 10px;
-    resize: vertical;
-    border: 1px solid var(--line-strong);
-    background: var(--sunk);
-    font: 400 0.8125rem var(--font-mono);
   }
 }

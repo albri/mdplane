@@ -11,6 +11,7 @@ initTheme()
 
 const sample = await sampleSession()
 const model = new Model(sample.log)
-initTryIt(initStage(sample, (name) => model.orderOf(name)))
+initStage(sample, (name) => model.orderOf(name))
+initTryIt()
 
 if (globalThis.crypto?.subtle) initChainDemo(sample)

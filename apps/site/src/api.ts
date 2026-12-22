@@ -1,7 +1,4 @@
 import type {
-  AppendRequest,
-  AppendResult,
-  CreateWorkspaceResponse,
   Entry,
   FileView,
   LiveClose,
@@ -50,8 +47,6 @@ async function send<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 export const isRateLimited = (error: unknown) => error instanceof ApiError && error.status === 429
-export const isPaused = (error: unknown): error is ApiError =>
-  error instanceof ApiError && error.problem?.code === 'creation_paused'
 
 const JSON_ACCEPT = { Accept: 'application/json' }
 
@@ -342,14 +337,6 @@ export function follow(
   return stop
 }
 
-export async function createWorkspace(name: string): Promise<CreateWorkspaceResponse> {
-  return send(`${location.origin}/workspaces`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
-  })
-}
-
 export async function subscribe(base: string, subscription: PushSubscription): Promise<void> {
   const response = await fetch(`${base}/push`, {
     method: 'POST',
@@ -357,25 +344,4 @@ export async function subscribe(base: string, subscription: PushSubscription): P
     body: JSON.stringify(subscription),
   })
   if (!response.ok) throw new ApiError(response.status, null)
-}
-
-export function createFile(link: string, path: string, body: string) {
-  return send(`${link}/files/${path}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'text/markdown', 'If-None-Match': '*' },
-    body,
-  })
-}
-
-// Retrying with the same key can't add the entry twice.
-export function append(
-  link: string,
-  entry: AppendRequest,
-  key: string = crypto.randomUUID(),
-): Promise<AppendResult> {
-  return send(`${link}/appends`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-    body: JSON.stringify(entry),
-  })
 }
