@@ -461,14 +461,14 @@
     gap: 3px;
   }
   .squares i,
-  .steps li::before,
+  .checklist li::before,
   .did[data-type='step']::before {
     width: 8px;
     height: 8px;
     border: 1px solid var(--ink-3);
   }
   .squares i[data-done],
-  .steps li[data-done]::before,
+  .checklist li[data-done]::before,
   .did[data-type='step']::before {
     border-color: var(--action);
     background: var(--action);
@@ -660,17 +660,17 @@
     margin-left: 4px;
     font-size: 0.8125rem;
   }
-  .steps {
+  .checklist {
     padding-top: 4px;
     color: var(--ink-2);
   }
-  .aside .steps li {
+  .aside .checklist li {
     display: flex;
     align-items: baseline;
     gap: 9px;
     white-space: normal;
   }
-  .steps li::before {
+  .checklist li::before {
     content: '';
     flex: none;
   }

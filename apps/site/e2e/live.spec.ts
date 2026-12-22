@@ -353,7 +353,7 @@ it('a task shows how far through its steps it is', async ({ page, request, share
 
   await card.click()
   const { thread } = reader(page)
-  await expect(thread.locator('.steps li')).toHaveText(['Deploy, done', 'Check the logs'])
+  await expect(thread.locator('.checklist li')).toHaveText(['Deploy, done', 'Check the logs'])
   await expect(thread.locator('.msg').last()).toContainText('Deploy Live on every host.')
   await expectAccessible(page)
 })
