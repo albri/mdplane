@@ -63,7 +63,8 @@ Run from the repository root, with Node 22.18 or later and pnpm.
   take the URL off again.
 - mdplane.dev is the `production` environment in `wrangler.jsonc`. Only CI
   deploys it, after a reviewer approves, so never pass `--env production`
-  yourself.
+  yourself. A newer merge replaces a deploy that is still waiting, and carries
+  its changes. CI then checks the live site, and fails if it's broken.
 - `node apps/site/monitor.ts <base URL>` checks a live deployment end to end
   and prints statuses only. The scheduled "Production check" workflow runs it
   against mdplane.dev once the `PROD_MONITOR` repository variable is `true`.
