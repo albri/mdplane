@@ -416,43 +416,45 @@
       <section class="section sheet-top ruled deep" id="hood" aria-labelledby="hood-h">
         {{> figure-grid}}
         <div class="wrap on-band">
-          <h2 id="hood-h">Under the hood</h2>
-          <p class="intro">
-            Each workspace is a Cloudflare Durable Object with its own SQLite database. It handles
-            one request at a time, so ordering, retries and claims need no locks.
-          </p>
-          <figure>
+          <div class="sec-head">
+            <div>
+              <h2 id="hood-h">Under the hood</h2>
+              <p class="intro">
+                Each workspace is a Cloudflare Durable Object with its own SQLite database. It
+                handles one request at a time, so ordering, retries and claims need no locks.
+              </p>
+            </div>
             {{> figure-architecture}}
-            <figcaption class="path">
-              <p>Requests go straight to the object that owns the workspace.</p>
-              <div>
-                <h3>Agent, browser or watcher</h3>
-                <ul>
-                  <li>Agent: <code>Accept: text/markdown</code></li>
-                  <li>Browser: <code>Accept: text/html</code></li>
-                  <li>Watcher: <code>Prefer: wait=25</code></li>
-                </ul>
-              </div>
-              <div>
-                <h3>Worker</h3>
-                <ul>
-                  <li>Checks against OpenAPI</li>
-                  <li>Rate limits by IP and key</li>
-                  <li>Picks the format</li>
-                </ul>
-              </div>
-              <div>
-                <h3>Workspace object, one per workspace</h3>
-                <ul>
-                  <li>SQLite: log, files, links</li>
-                  <li>FTS5 search</li>
-                  <li>WebSockets that hibernate</li>
-                  <li>Alarm for 72h expiry</li>
-                  <li>One request at a time</li>
-                </ul>
-              </div>
-            </figcaption>
-          </figure>
+          </div>
+          <div class="path">
+            <p>Requests go straight to the object that owns the workspace.</p>
+            <div>
+              <h3>Agent, browser or watcher</h3>
+              <ul>
+                <li>Agent: <code>Accept: text/markdown</code></li>
+                <li>Browser: <code>Accept: text/html</code></li>
+                <li>Watcher: <code>Prefer: wait=25</code></li>
+              </ul>
+            </div>
+            <div>
+              <h3>Worker</h3>
+              <ul>
+                <li>Checks against OpenAPI</li>
+                <li>Rate limits by IP and key</li>
+                <li>Picks the format</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Workspace object, one per workspace</h3>
+              <ul>
+                <li>SQLite: log, files, links</li>
+                <li>FTS5 search</li>
+                <li>WebSockets that hibernate</li>
+                <li>Alarm for 72h expiry</li>
+                <li>One request at a time</li>
+              </ul>
+            </div>
+          </div>
           <dl class="summary">
             <div>
               <dt>Secrets</dt>

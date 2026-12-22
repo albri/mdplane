@@ -178,7 +178,8 @@ export const HowItIsBuilt = () => (
   <Panel ground={DEEP}>
     <Grid camera={{ x: 700, y: 560, scale: 1.65, tilt: 1 }} />
     <div
-      style={{ position: 'absolute', inset: '48px 90px auto' }}
+      className="built"
+      style={{ position: 'absolute', inset: '88px 90px auto' }}
       dangerouslySetInnerHTML={{ __html: figures['architecture'] ?? '' }}
     />
     <div
