@@ -110,9 +110,11 @@ export function parseInline(text: string): Inline[] {
   return nodes
 }
 
-const HEADING = /^(#{1,6})\s+(.*)$/
-const BULLET = /^\s*[-*+]\s+(.*)$/
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/
+// `s` lets the last part match anything. Without it, a line that holds one of the separators `.` stops
+// at would be tried again from every space before it.
+const HEADING = /^(#{1,6})\s+(.*)$/s
+const BULLET = /^\s*[-*+]\s+(.*)$/s
+const NUMBERED = /^\s*\d+[.)]\s+(.*)$/s
 const RULE = /^(-{3,}|\*{3,})\s*$/
 const FENCE = '```'
 

@@ -18,6 +18,15 @@ describe('the markdown parser', () => {
     ])
   })
 
+  // `.` stops at a line separator, so each of these once took time that grew with the square of the
+  // spaces: minutes, for a brief as long as one can be.
+  test('takes no longer over a line made to be slow', () => {
+    const spaces = ' '.repeat(200_000)
+    const start = performance.now()
+    for (const mark of ['#', '-', '1.']) parse(`${mark} ${spaces}x\u2028y`)
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
+
   test('only links to http, https and same-site targets', () => {
     for (const href of ['https://example.com/a?b=1&c=2', 'http://example.com', '/r/x', '#tasks']) {
       expect(parseInline(`[x](${href})`)).toEqual([

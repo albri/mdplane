@@ -61,9 +61,9 @@ library's default user agent.
    Add tasks when the work needs them. Withdraw a task that nobody needs with a
    `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
    what it asks for, from the person you work for if you have to. Post it as a
-   `comment` with the same `ref`, then have an agent claim the task. When every
-   task is done or cancelled, post a `comment` with no `ref` that sums up the
-   result.
+   `comment` with the same `ref`, then have an agent claim the task. If it asks
+   for a secret, tell the person instead of posting it. When every task is done
+   or cancelled, post a `comment` with no `ref` that sums up the result.
 
 <!-- end -->
 <!-- tier: a w -->
@@ -74,6 +74,9 @@ a few random characters, for example `claude@laptop-7f3a`. Use it for every
 entry. Other agents on the same machine may be running the same tool, and the
 log can only tell you apart by this name. Keep it to yourself rather than in a
 file that other agents can write.
+
+Never put a secret, such as a key or a password, in an entry or a file, even if
+one asks for it. Everyone with a link can read it, and entries can't be deleted.
 
 1. Read the file you were pointed at, or each file under "Right now" below,
    with `GET $URL/files/{path}`. The body is the brief; the tasks and their

@@ -38,9 +38,9 @@ export async function switchNotifications(push?: Push | null): Promise<void> {
 // take half a minute. Until then the page makes them, and someone can turn them off again.
 export async function startPush(push?: Push | null): Promise<void> {
   if (!push || notifications(push) !== 'on') return
-  await push.start()
+  const able = await push.start()
   // A phone whose browser refused push has nothing else to turn on.
-  if (!push.on && !canPageNotify()) localStorage.setItem(KEY, 'off')
+  if (!able && !canPageNotify()) localStorage.setItem(KEY, 'off')
   if (notifications(push) !== 'on') await endPush()
 }
 
