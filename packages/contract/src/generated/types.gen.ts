@@ -1122,16 +1122,6 @@ export type SubscribeErrors = {
      */
     404: Problem;
     /**
-     * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-     * `holder`), `task_closed` (the task is done or cancelled),
-     * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
-     * task has steps that aren't done) or
-     * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
-     *
-     */
-    409: Problem;
-    /**
      * `invalid_ref` (the task, or one it needs, doesn't exist in that
      * file),
      * `idempotency_key_reused` (the key was used for a different request)

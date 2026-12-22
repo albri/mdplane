@@ -610,7 +610,8 @@ paths:
         A subscription belongs to its link: it hears only about the link's
         folder, and it ends when the link is revoked. It also ends once the
         browser drops it. Sending the same endpoint again replaces it. A
-        workspace takes at most 20 subscriptions.
+        workspace keeps at most 20 subscriptions. After that, each new one takes
+        the place of the oldest from the link that has the most.
       tags: [Log]
       x-agents: false
       requestBody:
@@ -631,8 +632,6 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Unprocessable'
         '429':

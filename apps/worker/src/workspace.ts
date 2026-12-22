@@ -962,11 +962,14 @@ export class Workspace extends DurableObject<Env> {
     const { count } = this.sql
       .exec<{ count: number }>(`SELECT COUNT(*) AS count FROM push WHERE endpoint != ?`, endpoint)
       .one()
+    // The link with the most gives up its oldest, so nobody can fill the workspace with one link and
+    // keep the browsers of the others out.
     if (count >= LIMITS.subscriptions) {
-      return fail(
-        409,
-        'workspace_full',
-        `A workspace has at most ${LIMITS.subscriptions} push subscriptions.`,
+      this.sql.exec(
+        `DELETE FROM push WHERE rowid = (
+           SELECT MIN(rowid) FROM push WHERE link = (
+             SELECT link FROM push GROUP BY link ORDER BY COUNT(*) DESC, link = ? DESC LIMIT 1))`,
+        link.id,
       )
     }
     this.sql.exec(

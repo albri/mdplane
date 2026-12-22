@@ -6,7 +6,9 @@ import { saveLink } from './saved-links.ts'
 export type Push = {
   // Whether news now comes by push, so the page has none to give.
   readonly on: boolean
-  start: () => Promise<void>
+  // Resolves to false if this browser refuses push. A server that can't take the subscription now is
+  // no reason to give up on the others.
+  start: () => Promise<boolean>
 }
 
 // The DOM types leave out Trusted Types, so here the URL a policy makes is a string like any other.
@@ -42,20 +44,26 @@ export function pushFor(
     },
     async start() {
       on = false
+      let subscription: PushSubscription
       try {
         await navigator.serviceWorker.register(script())
         const { pushManager } = await navigator.serviceWorker.ready
-        const subscription = await pushManager.subscribe(options).catch(async () => {
+        subscription = await pushManager.subscribe(options).catch(async () => {
           // One made with a key the server no longer has is in the way of a new one.
           await (await pushManager.getSubscription())?.unsubscribe()
           return pushManager.subscribe(options)
         })
+      } catch {
+        return false
+      }
+      try {
         await subscribe(base, subscription)
         on = true
         await saveLink(id, base, expiresAt)
       } catch {
-        // Some browsers have push and refuse it. The page's own notifications carry on.
+        // The page's own notifications carry on, and the next visit asks again.
       }
+      return true
     },
   }
 }

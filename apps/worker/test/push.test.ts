@@ -206,14 +206,28 @@ describe('subscribing', () => {
     expect(await refused.text()).toBe(await (await call(wrong)).text())
   })
 
-  test('has a limit, which the same browser asking again does not count toward', async () => {
+  test('makes room when it is full, from the link that has the most', async () => {
     const ws = await createWorkspace()
+    const kept = () =>
+      runInDurableObject(env.WORKSPACES.get(env.WORKSPACES.idFromName(ws.id)), (_, state) =>
+        state.storage.sql
+          .exec<{ endpoint: string }>(`SELECT endpoint FROM push ORDER BY rowid`)
+          .toArray()
+          .map(({ endpoint }) => endpoint.split('/').at(-1)),
+      )
+    await subscribe(ws.write, 'lead')
     for (let i = 0; i < LIMITS.subscriptions; i++) {
-      // oxlint-disable-next-line no-await-in-loop -- the limit counts them in order
+      // oxlint-disable-next-line no-await-in-loop -- the oldest goes first
       expect((await subscribe(ws.read, `browser-${i}`)).status).toBe(204)
     }
-    expect((await subscribe(ws.read, 'one-more')).status).toBe(409)
-    expect((await subscribe(ws.append, 'browser-0')).status).toBe(204)
+    // The read link gave up its own oldest, not the lead's.
+    expect(await kept()).toHaveLength(LIMITS.subscriptions)
+    expect((await kept()).slice(0, 2)).toEqual(['lead', 'browser-1'])
+    expect((await subscribe(ws.append, 'agent')).status).toBe(204)
+    expect((await kept()).slice(0, 2)).toEqual(['lead', 'browser-2'])
+    // The same browser asking again takes nobody's place.
+    await subscribe(ws.append, 'agent')
+    expect(await kept()).toContain('browser-2')
   })
 
   test('is off without a key that works', async () => {
