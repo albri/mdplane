@@ -98,6 +98,7 @@ export const zTaskView = z.strictObject({
     status: z.enum([
         'open',
         'claimed',
+        'stuck',
         'done',
         'cancelled'
     ]),
@@ -129,6 +130,15 @@ export const zCommentAppend = z.strictObject({
     body: zEntryBody
 });
 
+export const zStuckAppend = z.strictObject({
+    path: zFilePath,
+    type: z.literal('stuck'),
+    author: zAuthor,
+    ref: zSeq,
+    body: zEntryBody,
+    token: zClaimToken.optional()
+});
+
 export const zResponseAppend = z.strictObject({
     path: zFilePath,
     type: z.literal('response'),
@@ -150,6 +160,7 @@ export const zAppendRequest = z.discriminatedUnion('type', [
     zTaskAppend,
     zClaimAppend,
     zCommentAppend,
+    zStuckAppend,
     zResponseAppend,
     zCancelAppend
 ]);
@@ -166,6 +177,7 @@ export const zEntryType = z.enum([
     'task',
     'claim',
     'comment',
+    'stuck',
     'response',
     'cancel'
 ]);

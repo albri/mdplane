@@ -1,6 +1,7 @@
 // Markdown views for agents. JSON clients get the contract's types; these are for reading.
 import { instructions, start } from './generated/instructions.gen.ts'
 import type { Entry, FileView, Link, TaskView, Workspace } from './generated/types.gen.ts'
+import { isUnfinished } from './tasks.ts'
 
 const time = (iso: string) => `${iso.slice(11, 16)} UTC`
 const dateTime = (iso: string) => `${iso.slice(0, 10)} ${time(iso)}`
@@ -34,10 +35,10 @@ function entryLine(entry: Entry): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export type TaskCounts = Record<TaskView['status'], number>
-const STATUSES = ['open', 'claimed', 'done', 'cancelled'] as const
+const STATUSES = ['open', 'claimed', 'stuck', 'done', 'cancelled'] as const
 
 export function tallyTasks(tasks: TaskView[]): TaskCounts {
-  const counts: TaskCounts = { open: 0, claimed: 0, done: 0, cancelled: 0 }
+  const counts: TaskCounts = { open: 0, claimed: 0, stuck: 0, done: 0, cancelled: 0 }
   for (const task of tasks) counts[task.status] += 1
   return counts
 }
@@ -88,7 +89,7 @@ function scopeLine(link: Link): string {
   return link.folder === null ? '' : ` This link is limited to the \`${link.folder}\` folder.`
 }
 
-// `counts` covers every task in each file, when `tasks` holds only the open and claimed ones.
+// `counts` covers every task in each file, when `tasks` holds only the unfinished ones.
 export function renderNow(
   workspace: Workspace,
   tasks: Record<string, TaskView[]>,
@@ -113,10 +114,9 @@ export function renderNow(
   }
   for (const file of workspace.files) {
     const all = tasks[file.path] ?? []
-    const active = all.filter((task) => task.status === 'open' || task.status === 'claimed')
     const counted = counts[file.path] ?? tallyTasks(all)
     lines.push(`- \`${file.path}\`, version ${file.version}${tally(counted)}`)
-    for (const task of active)
+    for (const task of all.filter(isUnfinished))
       lines.push(`  - #${task.seq} ${status(task)}: ${firstLine(task.body)}`)
   }
   return `${lines.join('\n').trimEnd()}\n`

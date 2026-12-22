@@ -260,6 +260,9 @@
   .status[data-status='claimed'] {
     color: var(--action);
   }
+  .status[data-status='stuck'] {
+    color: var(--warn);
+  }
   .status[data-status='done'] {
     color: var(--ok);
   }

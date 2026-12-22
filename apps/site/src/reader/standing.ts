@@ -97,7 +97,7 @@ function notificationsRow(
       ${
         state === 'blocked'
           ? 'This browser blocks them for mdplane. Its settings for this site can allow them.'
-          : html`When the work is done or a claim runs out,
+          : html`When the work is done, an agent is stuck or a claim runs out,
               ${push ? 'even with this page closed' : "if you're in another window"}.
               <button type="button" class="linkbtn" @click=${change}>
                 ${state === 'on' ? 'Turn off' : 'Turn on'}

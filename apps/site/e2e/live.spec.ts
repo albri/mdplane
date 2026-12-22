@@ -292,6 +292,43 @@ it('a notification calls someone back when the work is done', async ({
 })
 
 // A socket can die without a word, as when a laptop sleeps, and the page then misses what follows.
+it('a stuck task says what it needs, above the work in progress', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('stuck')
+  await files({ [path]: '# Brief' })
+  const post = async (type: string, author: string, more: object) => {
+    const data = { path, type, author, ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  const lead = 'lead@devbox'
+  const web = await post('task', lead, { body: 'Deploy web' })
+  const billing = await post('task', lead, { body: 'Deploy billing' })
+  await post('claim', 'claude@laptop', { ref: web.entry.seq })
+  const { lease } = await post('claim', 'codex@ci', { ref: billing.entry.seq })
+  // A card that has just been posted on is tinted for a moment, which is no time to check contrast.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(`${shared.read}#${path}`)
+  const cards = reader(page).column('claimed').locator('.card')
+  await expect(cards.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+
+  const body = 'The pipeline needs approval.'
+  await post('stuck', 'codex@ci', { ref: billing.entry.seq, body, token: lease?.token })
+  await expect(cards.locator('.card-title')).toHaveText(['Deploy billing', 'Deploy web'])
+  await expect(cards.first()).toContainText(`Stuck ${body}`)
+  await expectAccessible(page)
+  await cards.first().click()
+  const { thread } = reader(page)
+  await expect(thread.locator('.thread-head')).toContainText('Stuck, codex@ci needs help since')
+  await expect(thread.locator('.msg').last()).toContainText(`Stuck ${body}`)
+  await expectAccessible(page)
+})
+
 it('a claim renewed while the page heard nothing is not taken for one that ran out', async ({
   page,
   request,

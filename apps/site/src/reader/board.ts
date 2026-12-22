@@ -5,7 +5,7 @@ import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { lapsed, type Task, titleOf } from '../model.ts'
 import { age, ago, count } from './format.ts'
-import { avatar, type Show, spaced } from './parts.ts'
+import { avatar, type Show, spaced, STATUS } from './parts.ts'
 
 type Name = 'open' | 'claimed' | 'done'
 
@@ -21,13 +21,24 @@ const NEAR = 600
 
 const byTurn = (a: Task, b: Task) => a.turn.seq - b.turn.seq
 
-// Open tasks someone gave up on come first, then the oldest. Work in progress is oldest first too,
-// so a card keeps its place while it's worked on. The newest result is at the top.
+const COLUMN: Record<Task['status'], Name> = {
+  open: 'open',
+  claimed: 'claimed',
+  stuck: 'claimed',
+  done: 'done',
+  cancelled: 'done',
+}
+
+const isStuck = (task: Task) => task.status === 'stuck'
+
+// Open tasks someone gave up on come first, then the oldest. A stuck task stays with the work in
+// progress, above the rest. That is oldest first too, so a card keeps its place while it's worked
+// on. The newest result is at the top.
 export function columnsOf(tasks: Task[]): Record<Name, Task[]> {
   const columns: Record<Name, Task[]> = { open: [], claimed: [], done: [] }
-  for (const task of tasks) columns[task.status === 'cancelled' ? 'done' : task.status].push(task)
+  for (const task of tasks) columns[COLUMN[task.status]].push(task)
   columns.open.sort((a, b) => Number(lapsed(b)) - Number(lapsed(a)) || a.seq - b.seq)
-  columns.claimed.sort(byTurn)
+  columns.claimed.sort((a, b) => Number(isStuck(b)) - Number(isStuck(a)) || byTurn(a, b))
   columns.done.sort((a, b) => byTurn(b, a))
   return columns
 }
@@ -45,6 +56,11 @@ function card(task: Task, show: Show): TemplateResult {
   if (status === 'claimed') {
     news = html`${who(turn.author, age(latest.at, show.now), show)}
       <span class="card-say">${latest.body || 'No update yet.'}</span>`
+  } else if (status === 'stuck') {
+    news = html`${who(turn.author, age(turn.at, show.now), show)}
+      <span class="card-say"
+        ><b class="status" data-status="stuck">${STATUS.stuck}</b> ${turn.body}</span
+      >`
   } else if (status === 'done') {
     news = who(turn.author, age(turn.at, show.now), show)
   } else if (status === 'cancelled') {

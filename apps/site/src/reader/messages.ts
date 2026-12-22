@@ -17,6 +17,7 @@ const NAMED = 6
 // The words before a message that say what it did to its task.
 const DID: Partial<Record<Entry['type'], string>> = {
   claim: 'Started',
+  stuck: 'Stuck',
   response: 'Finished',
   cancel: 'Cancelled',
 }

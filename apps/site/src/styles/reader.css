@@ -542,6 +542,9 @@
   .did[data-type='claim'] {
     color: var(--action);
   }
+  .did[data-type='stuck'] {
+    color: var(--warn);
+  }
   .did[data-type='response'] {
     color: var(--ok);
   }

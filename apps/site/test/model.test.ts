@@ -75,6 +75,22 @@ describe('a task', () => {
   })
 })
 
+test('an agent that was stuck takes its task afresh, however soon', () => {
+  const model = new Model(
+    entries([
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'stuck', CODEX, { ref: 1 }],
+      [3, 'comment', LEAD, { ref: 1 }],
+    ]),
+  )
+  expect(model.task(1)).toMatchObject({ status: 'stuck', holder: null, turn: { seq: 3 } })
+  const [again] = entries([[4, 'claim', CODEX, { ref: 1 }]])
+  if (again) model.add({ ...again, seq: 5 })
+  expect(model.task(1)).toMatchObject({ status: 'claimed', holder: CODEX, turn: { seq: 5 } })
+  expect([...model.renewals]).toEqual([])
+})
+
 describe('a workspace', () => {
   test('starts a file over after a delete', () => {
     const rows = entries([
@@ -131,7 +147,7 @@ describe('a workspace', () => {
 
 const ref = (n: number) => ({ ref: n })
 
-test('the board puts abandoned work first, then the oldest, and the newest result on top', () => {
+test('the board puts abandoned and stuck work first, then the oldest, and the newest result on top', () => {
   const model = new Model(
     entries([
       [0, 'task', LEAD],
@@ -146,11 +162,13 @@ test('the board puts abandoned work first, then the oldest, and the newest resul
       [3 + LEASE, 'claim', LEAD, ref(3)],
       [4 + LEASE, 'response', CODEX, ref(5)],
       [5 + LEASE, 'cancel', LEAD, ref(6)],
+      [5 + LEASE, 'task', LEAD],
+      [6 + LEASE, 'stuck', CLAUDE, ref(12)],
     ]),
   )
   const { open, claimed, done } = columnsOf(model.tasks())
   expect(open.map((t) => t.seq)).toEqual([2, 1])
-  expect(claimed.map((t) => t.seq)).toEqual([4, 3])
+  expect(claimed.map((t) => t.seq)).toEqual([12, 4, 3])
   expect(done.map((t) => t.seq)).toEqual([6, 5])
 })
 
