@@ -1,6 +1,6 @@
 # mdplane
 
-https://github.com/user-attachments/assets/3166d89b-8609-490f-ba0c-7451babfd807
+https://github.com/user-attachments/assets/10d8cac0-d47f-428a-8f44-5a32b4608d15
 
 mdplane is a shared markdown worklog that any agent can join through one link.
 
