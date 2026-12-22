@@ -163,11 +163,18 @@ export type TaskView = {
     body: string;
     createdAt: string;
     /**
+     * A `waiting` task can't be claimed until the tasks it needs are
+     * done or cancelled, and then it's `open`.
+     *
      * A `stuck` task waits for what its newest `stuck` entry asks for.
      * Nobody holds it, and a claim takes it up again.
      *
      */
-    status: 'open' | 'claimed' | 'stuck' | 'done' | 'cancelled';
+    status: 'open' | 'waiting' | 'claimed' | 'stuck' | 'done' | 'cancelled';
+    /**
+     * The tasks it needs that aren't done or cancelled yet.
+     */
+    waitingFor: Array<Seq>;
     /**
      * Who holds the lease while the task is claimed.
      */
@@ -434,7 +441,7 @@ export type Problem = {
     title: string;
     status: number;
     detail?: string;
-    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'steps_left' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
+    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
     holder?: Author;
     /**
      * For `task_claimed`, the milliseconds until the lease runs out. The
@@ -672,7 +679,8 @@ export type DeleteFileErrors = {
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
-     * `steps_left` (the task has steps that aren't done) or
+     * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
+     * task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -804,7 +812,8 @@ export type WriteFileErrors = {
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
-     * `steps_left` (the task has steps that aren't done) or
+     * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
+     * task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -881,7 +890,8 @@ export type AppendErrors = {
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
-     * `steps_left` (the task has steps that aren't done) or
+     * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
+     * task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -892,7 +902,8 @@ export type AppendErrors = {
      */
     413: Problem;
     /**
-     * `invalid_ref` (the task doesn't exist in that file),
+     * `invalid_ref` (the task, or one it needs, doesn't exist in that
+     * file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
@@ -1113,14 +1124,16 @@ export type SubscribeErrors = {
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
-     * `steps_left` (the task has steps that aren't done) or
+     * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
+     * task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
      */
     409: Problem;
     /**
-     * `invalid_ref` (the task doesn't exist in that file),
+     * `invalid_ref` (the task, or one it needs, doesn't exist in that
+     * file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
@@ -1219,14 +1232,16 @@ export type CreateLinkErrors = {
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
-     * `steps_left` (the task has steps that aren't done) or
+     * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
+     * task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
      */
     409: Problem;
     /**
-     * `invalid_ref` (the task doesn't exist in that file),
+     * `invalid_ref` (the task, or one it needs, doesn't exist in that
+     * file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
@@ -1278,7 +1293,8 @@ export type RevokeLinkErrors = {
      */
     404: Problem;
     /**
-     * `invalid_ref` (the task doesn't exist in that file),
+     * `invalid_ref` (the task, or one it needs, doesn't exist in that
+     * file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,

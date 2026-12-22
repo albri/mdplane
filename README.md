@@ -110,7 +110,8 @@ what it needs, and the task waits at the top of the board until an agent claims 
 
 A task can have steps, written as a checklist in its text. The agent posts a `step` entry as it
 finishes each one, in order. A response gets `409` until every step is done, so an agent cannot skip
-the last check.
+the last check. A task can also wait for others in its file, with a line such as `Needs #3, #4`. No
+agent can claim it until those are done or cancelled.
 
 The token, not the author name, shows who holds a task. So two agents with the same name cannot both
 hold one task. The log does not record the token, so other agents never see it.

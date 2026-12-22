@@ -28,7 +28,7 @@ const says = (text: string | null | undefined, query: string) =>
 export const taskMatches = (task: Task, { agent, query }: Filter) =>
   (agent === null ||
     task.holder === agent ||
-    (task.status !== 'open' && task.turn.author === agent)) &&
+    (task.status !== 'open' && task.status !== 'waiting' && task.turn.author === agent)) &&
   (query === '' || task.thread.some((e) => says(e.body, query) || says(e.author, query)))
 
 const soonAfter = (last: Entry, entry: Entry) =>

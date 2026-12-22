@@ -13,6 +13,7 @@ import {
 import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, test } from 'vitest'
+import { LIMITS } from '../src/workspace.ts'
 import { append, call, createWorkspace, json, ORIGIN, sleep, writeFile } from './helpers.ts'
 
 const BRIEF = '# Release 2.4\n\nShip on Thursday. Claim a task before you start.\n'
@@ -445,6 +446,45 @@ describe('claims and leases', () => {
     )
   })
 
+  test('a task that needs others can be taken only once each is finished', async () => {
+    const ws = await withQueue()
+    const post = (type: string, more: object) =>
+      append(ws.append, { path: 'queue.md', type, author: 'codex@ci', ...more })
+    const add = async (body: string) =>
+      zAppendResult.parse(await json(await post('task', { body }))).entry.seq
+    const other = await add('Draft the changelog.')
+    const ref = await add(`Announce the release.\nNeeds #${ws.task}, #${other}`)
+    expect(await (await call(ws.read)).text()).toContain(
+      `#${ref} waiting for #${ws.task}, #${other}: Announce the release.`,
+    )
+    for (const type of ['claim', 'stuck', 'response']) {
+      // oxlint-disable-next-line no-await-in-loop -- the log keeps the order
+      expect(await problemCode(await post(type, { ref, body: 'x' }))).toBe('task_waiting')
+    }
+    const { token } = await claimed(ws.append, ws.task, 'codex@ci')
+    expect((await post('response', { ref: ws.task, body: 'Done.', token })).status).toBe(201)
+    const refused = await post('claim', { ref })
+    expect(await json(refused)).toMatchObject({
+      detail: `Task ${ref} can't start until #${other} is finished.`,
+    })
+    // A task that nobody needs any more holds nothing up.
+    expect((await post('cancel', { ref: other })).status).toBe(201)
+    await claimed(ws.append, ref, 'codex@ci')
+  })
+
+  test('a task can need only tasks in its own file, and not too many', async () => {
+    const ws = await withQueue()
+    await writeFile(ws.write, 'other.md', 'Other\n')
+    const add = (path: string, needs: string) =>
+      append(ws.append, { path, type: 'task', author: 'a', body: `Next.\nNeeds ${needs}` })
+    expect(await problemCode(await add('queue.md', '#999'))).toBe('invalid_ref')
+    // The file itself is an entry, but no task.
+    expect(await problemCode(await add('queue.md', '#1'))).toBe('invalid_ref')
+    expect(await problemCode(await add('other.md', `#${ws.task}`))).toBe('invalid_ref')
+    const many = Array.from({ length: LIMITS.needs + 1 }, (_, i) => `#${i + 1}`).join(', ')
+    expect(await problemCode(await add('queue.md', many))).toBe('invalid_request')
+  })
+
   test('a ref must be a task in the same file', async () => {
     const ws = await withQueue()
     await writeFile(ws.write, 'other.md', 'Other\n')
@@ -492,6 +532,7 @@ describe('idempotency', () => {
       state.storage.sql.exec(`DROP TABLE push`)
       state.storage.sql.exec(`DROP TABLE look`)
       state.storage.sql.exec(`DROP TABLE steps`)
+      state.storage.sql.exec(`DROP TABLE needs`)
       state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
       Reflect.set(instance, 'exists', false)
     })

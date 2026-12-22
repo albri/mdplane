@@ -97,11 +97,13 @@ export const zTaskView = z.strictObject({
     createdAt: z.iso.datetime(),
     status: z.enum([
         'open',
+        'waiting',
         'claimed',
         'stuck',
         'done',
         'cancelled'
     ]),
+    waitingFor: z.array(zSeq),
     holder: z.string().nullable(),
     leaseExpiresAt: z.iso.datetime().nullable(),
     steps: z.strictObject({
@@ -354,6 +356,7 @@ export const zProblem = z.object({
         'method_not_allowed',
         'task_claimed',
         'task_closed',
+        'task_waiting',
         'steps_left',
         'invalid_ref',
         'idempotency_key_reused',

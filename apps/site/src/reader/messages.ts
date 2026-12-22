@@ -1,12 +1,12 @@
 // Rows of messages, for the messages view and for a task's thread.
-import { type Entry, withoutSteps } from '@mdplane/contract/core'
+import { type Entry, needsOf, proseOf } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { stepsOf, titleOf } from '../model.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
-import { avatar, type Show } from './parts.ts'
+import { avatar, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 
 // A message longer than either is cut to its first lines, with a button for the rest.
@@ -83,24 +83,40 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
     </p>`
   if (inThread) {
     // The heading above the thread has the task's first line, so this has the rest.
-    const rest = withoutSteps(first.body ?? '')
+    const rest = proseOf(first.body ?? '')
       .trim()
       .slice(titleOf(first.body).length)
       .trim()
     const { done } = show.model.task(first.seq)?.steps ?? { done: 0 }
     const steps = stepsOf(first.body)
+    const needs = needsOf(first.body)
     return html`<li class="aside">
       ${line('added this task')} ${rest ? text({ ...first, body: rest }, show) : nothing}
       ${
+        needs.length > 0
+          ? html`<p class="part-name">Needs</p>
+              <ul>
+                ${needs.map((seq) => {
+                  const status = show.model.task(seq)?.status
+                  return html`<li>
+                    ${taskLink(seq, show)}
+                    ${status ? html`<b class="status" data-status=${status}>${STATUS[status]}</b>` : nothing}
+                  </li>`
+                })}
+              </ul>`
+          : nothing
+      }
+      ${
         steps.length > 0
-          ? html`<ol class="steps">
-              ${steps.map(
-                (step, i) =>
-                  html`<li ?data-done=${i < done}>
-                    ${step}${i < done ? html`<span class="visually-hidden">, done</span>` : nothing}
-                  </li>`,
-              )}
-            </ol>`
+          ? html`<p class="part-name">Steps</p>
+              <ol class="steps">
+                ${steps.map(
+                  (step, i) =>
+                    html`<li ?data-done=${i < done}>
+                      ${step}${i < done ? html`<span class="visually-hidden">, done</span>` : nothing}
+                    </li>`,
+                )}
+              </ol>`
           : nothing
       }
     </li>`

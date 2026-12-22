@@ -14,13 +14,16 @@ const firstLine = (text: string, max = 120) => {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
 
+const numbered = (tasks: number[]) => tasks.map((seq) => `#${seq}`).join(', ')
+
 function status(task: TaskView): string {
   const { done, total } = task.steps
   const steps = total > 0 && isUnfinished(task) ? `, ${done} of ${total} steps done` : ''
   if (task.status === 'claimed' && task.holder && task.leaseExpiresAt) {
     return `claimed by ${task.holder} until ${time(task.leaseExpiresAt)}${steps}`
   }
-  return `${task.status}${steps}`
+  const wait = task.status === 'waiting' ? ` for ${numbered(task.waitingFor)}` : ''
+  return `${task.status}${wait}${steps}`
 }
 
 function entryLine(entry: Entry): string {
@@ -37,10 +40,10 @@ function entryLine(entry: Entry): string {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export type TaskCounts = Record<TaskView['status'], number>
-const STATUSES = ['open', 'claimed', 'stuck', 'done', 'cancelled'] as const
+const STATUSES = ['open', 'waiting', 'claimed', 'stuck', 'done', 'cancelled'] as const
 
 export function tallyTasks(tasks: TaskView[]): TaskCounts {
-  const counts: TaskCounts = { open: 0, claimed: 0, stuck: 0, done: 0, cancelled: 0 }
+  const counts: TaskCounts = { open: 0, waiting: 0, claimed: 0, stuck: 0, done: 0, cancelled: 0 }
   for (const task of tasks) counts[task.status] += 1
   return counts
 }

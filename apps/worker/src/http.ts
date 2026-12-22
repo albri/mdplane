@@ -8,6 +8,7 @@ const TITLES: Record<Problem['code'], string> = {
   method_not_allowed: 'The method is not allowed',
   task_claimed: 'The task is claimed',
   task_closed: 'The task is closed',
+  task_waiting: 'The task is waiting for others',
   steps_left: 'The task has steps left',
   invalid_ref: 'No such task',
   idempotency_key_reused: 'The idempotency key was already used',

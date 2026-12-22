@@ -21,6 +21,7 @@ import {
   type LiveClose,
   type LogItem,
   type LogPage,
+  needsOf,
   news,
   type Problem,
   type PushMessage,
@@ -71,6 +72,7 @@ export const LIMITS = {
   polls: 20,
   sockets: 100,
   subscriptions: 20,
+  needs: 20,
   pageBytes: 524_288,
   backlog: 500,
 }
@@ -154,6 +156,8 @@ const MIGRATIONS = [
    CREATE TABLE look (at INTEGER NOT NULL, seen INTEGER NOT NULL, next INTEGER);`,
   // 6: how many steps each task has, if any, so that counting them reads no bodies.
   `CREATE TABLE steps (task INTEGER PRIMARY KEY, total INTEGER NOT NULL);`,
+  // 7: the tasks each task needs, if any, as a JSON array.
+  `CREATE TABLE needs (task INTEGER PRIMARY KEY, tasks TEXT NOT NULL);`,
 ]
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -452,9 +456,10 @@ export class Workspace extends DurableObject<Env> {
     // Only what statuses need. The columns after the body would make SQLite step through every
     // long body to reach them.
     return this.sql
-      .exec<TaskSource>(
+      .exec<Omit<TaskSource, 'needs'> & { needs: string | null }>(
         `SELECT seq, at, type, author, ref,
                 COALESCE((SELECT total FROM steps WHERE task = seq), 0) AS steps,
+                (SELECT tasks FROM needs WHERE task = seq) AS needs,
                 ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
          FROM entries
          WHERE path = ? AND seq > ? AND seq <= ?
@@ -466,6 +471,7 @@ export class Workspace extends DurableObject<Env> {
         upto,
       )
       .toArray()
+      .map((row) => ({ ...row, needs: row.needs === null ? [] : JSON.parse(row.needs) }))
   }
 
   // Deriving every task's status reads each file's whole task history, so a format that shows no
@@ -724,6 +730,10 @@ export class Workspace extends DurableObject<Env> {
         }
         renewing = held
       }
+      if (task.status === 'waiting' && guarded) {
+        const needed = task.waitingFor.map((seq) => `#${seq}`).join(', ')
+        return fail(409, 'task_waiting', `Task ${ref} can't start until ${needed} is finished.`)
+      }
       const { done, total } = task.steps
       if (request.type === 'step' && done >= total) {
         const detail =
@@ -738,6 +748,18 @@ export class Workspace extends DurableObject<Env> {
           'steps_left',
           `Task ${ref} has ${done} of ${total} steps done. Next is “${this.stepName(ref, done)}”. Post a step entry for each one before the response.`,
         )
+      }
+    }
+    const needs = request.type === 'task' ? needsOf(request.body) : []
+    if (needs.length > LIMITS.needs) {
+      return fail(422, 'invalid_request', `A task can need at most ${LIMITS.needs} others.`)
+    }
+    if (needs.length > 0) {
+      const tasks = this.tasks(request.path, file.since, Number.MAX_SAFE_INTEGER, now, 0)
+      const missing = needs.find((seq) => !tasks.some((task) => task.seq === seq))
+      if (missing !== undefined) {
+        const detail = `A task can't need #${missing}, which is not a task in ${request.path}.`
+        return fail(422, 'invalid_ref', detail)
       }
     }
     if (this.logFull()) return this.full()
@@ -760,6 +782,9 @@ export class Workspace extends DurableObject<Env> {
     )
     const steps = request.type === 'task' ? stepsOf(request.body).length : 0
     if (steps > 0) this.sql.exec(`INSERT INTO steps VALUES (?, ?)`, entry.seq, steps)
+    if (needs.length > 0) {
+      this.sql.exec(`INSERT INTO needs VALUES (?, ?)`, entry.seq, JSON.stringify(needs))
+    }
     let lease: Lease | null = null
     if (request.type === 'claim' && ref !== null) {
       // A renewal keeps its token, so the holder never has to swap one for another.
