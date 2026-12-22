@@ -110,11 +110,11 @@
   /* It's put together once, as the page opens: the file lands, its link is drawn, the agents arrive
      by it and their first lines slide out. */
   @media (prefers-reduced-motion: no-preference) {
-    .model > :is(.block, .title, .shadow) {
+    #model-file {
       animation: land 700ms var(--ease) both;
     }
     .model > .shadow {
-      animation-name: appear-late;
+      animation: appear-late 700ms var(--ease) both;
     }
     .model > .wire {
       animation: draw 900ms 350ms var(--ease) backwards;

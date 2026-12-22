@@ -23,6 +23,23 @@ test('the footer links to the privacy page', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })
 
+test('the words on the drawings lie along their blocks once everything has landed', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const words = page.locator('.model text')
+  await expect(words.first()).toBeVisible()
+  await page.locator('.model').evaluate((model) => {
+    for (const animation of model.getAnimations({ subtree: true })) animation.finish()
+  })
+  // Laid flat, a line of text climbs as it runs, so its slope is negative.
+  const slopes = await words.evaluateAll((all) =>
+    all.map((text) => (text instanceof SVGGraphicsElement ? text.getScreenCTM()?.b : undefined)),
+  )
+  expect(slopes.length).toBeGreaterThan(2)
+  for (const slope of slopes) expect(slope).toBeLessThan(0)
+})
+
 // A browser says nothing about an icon it can't find.
 test('the icons are there', async ({ page, request }) => {
   await page.goto('/')
