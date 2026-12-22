@@ -573,6 +573,47 @@ it('a long message that is all code is cut too', async ({ page, request, shared,
   await expect.poll(height).toBeGreaterThan(cut * 2)
 })
 
+const tableRow = (n: number) =>
+  `| tests/a_rather_long_file_name_${n}.spec.ts | passed | ${n} | https://example.com/runs/${n} |`
+const tableRows = (length: number) => Array.from({ length }, (_, i) => tableRow(i + 1)).join('\n')
+
+it('a message shows a table and ticked boxes', async ({ page, request, shared, files }) => {
+  const path = named('table')
+  await files({ [path]: '# Notes' })
+  const head = '| File | Result | Seconds | Run |\n|---|---|--:|---|'
+  for (const body of [
+    `- [x] Fix\n- [ ] Deploy\n\n${head}\n${tableRows(2)}`,
+    `${head}\n${tableRows(30)}`,
+  ]) {
+    const data = { path, type: 'comment', author: 'codex@ci', body }
+    // oxlint-disable-next-line no-await-in-loop -- messages are posted in order
+    expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  }
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  const [short, long] = [
+    messages.locator('.msg-text').first(),
+    messages.locator('.msg-text').last(),
+  ]
+  await expect(short.getByRole('cell', { name: 'passed' })).toHaveCount(2)
+  await expect(short.getByRole('columnheader', { name: 'Seconds' })).toHaveCSS(
+    'text-align',
+    'right',
+  )
+  await expect(short.getByRole('listitem')).toHaveText([/Done:\s*Fix/, /To do:\s*Deploy/])
+  // The table scrolls when it has to, and the page around it never does.
+  expect(await sideways(messages)).toEqual([0])
+  await expectAccessible(page)
+
+  const height = async () => (await long.boundingBox())?.height ?? 0
+  expect(await height()).toBeLessThan(270)
+  await messages.getByRole('button', { name: 'Show all 31 lines' }).click()
+  await expect(messages.getByRole('button', { name: /Show all/ })).toHaveCount(0)
+  await expect(long.getByRole('row').last()).toBeVisible()
+  expect((await long.getByRole('table').boundingBox())?.height).toBeGreaterThan(600)
+})
+
 it('the keyboard shows the rest of a cut message when it reaches a link there', async ({
   page,
   request,
