@@ -8,12 +8,12 @@ on:
 permissions:
   contents: read
 
-# A new push replaces the run before it. On main that includes a deploy still waiting for approval,
-# so only the newest can be approved: it carries every merge before it, and an older one approved
-# later would put old code back. A deploy cut short leaves the last version serving.
+# A new push to a PR replaces its running checks. Merges to main take turns, so none cuts another's
+# deploy short or finishes after a newer one. If several are waiting, only the newest runs, and it
+# carries the rest.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -73,9 +73,8 @@ jobs:
         env:
           RESULT: ${{ needs.browsers.result }}
 
-  # Deploys main to mdplane.dev once a reviewer approves the production environment, then checks it
-  # from outside. Needs the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets in that
-  # environment.
+  # Deploys every merge to mdplane.dev, then checks it from outside. Needs the CLOUDFLARE_API_TOKEN
+  # and CLOUDFLARE_ACCOUNT_ID secrets in the production environment, which only main can use.
   deploy:
     needs: [check, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

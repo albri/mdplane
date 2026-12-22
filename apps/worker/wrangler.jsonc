@@ -65,9 +65,8 @@
     // The deploy's name in GET /api/health.
     "ENVIRONMENT": "preview",
   },
-  // mdplane.dev, as the Worker "mdplane-production". Only CI deploys it, from main, after a
-  // reviewer approves the GitHub production environment. A plain `wrangler deploy` makes the
-  // Worker above, which is the preview and what a self-hoster gets.
+  // mdplane.dev, as the Worker "mdplane-production". Only CI deploys it, on every merge to main. A
+  // plain `wrangler deploy` makes the Worker above, which is the preview and what a self-hoster gets.
   "env": {
     // The preview on workers.dev, for a test session: the same Worker as above, so the next plain
     // `wrangler deploy` sets its URL back to what the top level says. An environment inherits no
