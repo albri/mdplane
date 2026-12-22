@@ -12,10 +12,9 @@ export default defineConfig({
       '~resolvers': {
         object: (ctx) => {
           const extra = ctx.schema.additionalProperties
-          const closed = extra === false || extra?.type === 'never'
-          return closed
-            ? ctx.$(ctx.symbols.z).attr('strictObject').call(ctx.nodes.shape(ctx))
-            : undefined
+          if (extra !== false && extra?.type !== 'never') return undefined
+          // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the builder made it
+          return ctx.$(ctx.symbols.z).attr('strictObject').call(ctx.nodes.shape(ctx))
         },
       },
     },

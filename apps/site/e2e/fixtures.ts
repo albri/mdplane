@@ -1,6 +1,10 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import { test as base, expect, type Locator, type Page } from '@playwright/test'
 
+// Firefox logs an error when it skips the fade from one page to the next, as it can in a test, where
+// a page may count as hidden. The browser starts the fade, so there's nothing for a page to catch.
+const SKIPPED_FADE = 'InvalidStateError: Skipped ViewTransition due to document being hidden'
+
 // Every test fails on a console error, which includes any content security policy or Trusted
 // Types violation, and on an uncaught exception. A page's own status, like the 404 page's, is
 // for the test to check.
@@ -10,15 +14,18 @@ export const test = base.extend<{ errors: string[]; failing: RegExp[] }>({
   errors: [
     async ({ page, failing }, use) => {
       const errors: string[] = []
+      const report = (error: string) => {
+        if (!error.includes(SKIPPED_FADE)) errors.push(error)
+      }
       page.on('console', (message) => {
         const failed = message.text().startsWith('Failed to load resource')
         const { url } = message.location()
         // The page's own URL, which the reader also asks for to learn whether its link still works.
         const own = url === page.url().replace(/#.*$/, '')
         const expected = failed && (own || failing.some((r) => r.test(url)))
-        if (message.type() === 'error' && !expected) errors.push(message.text())
+        if (message.type() === 'error' && !expected) report(message.text())
       })
-      page.on('pageerror', (error) => errors.push(error.message))
+      page.on('pageerror', (error) => report(error.message))
       await use(errors)
       expect(errors).toEqual([])
     },

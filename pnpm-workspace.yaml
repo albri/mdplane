@@ -2,3 +2,22 @@ packages:
   - apps/*
   - packages/*
   - video
+
+# A release that turns out to be malicious is usually pulled within days, so nothing newer than a
+# week is installed. Dependabot waits as long.
+minimumReleaseAge: 10080
+
+# The only packages whose install scripts may run.
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+
+# Fixed versions of packages that others still ask for in an older, vulnerable one.
+overrides:
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  js-yaml@>=4.0.0 <4.3.2: ^4.3.2
+  semver@>=7.0.0 <7.8.6: ^7.8.6
+  terser@>=5.0.0 <5.51.3: ^5.51.3
+  vite: ^8.3.7
+  ws@>=8.0.0 <8.23.0: ^8.23.0
+  zod@>=4.0.0 <4.6.6: ^4.6.7
