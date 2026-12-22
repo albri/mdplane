@@ -168,6 +168,7 @@ describe('the text budget', () => {
         state.storage.sql.exec(`DROP TABLE leases`)
         state.storage.sql.exec(`DROP TABLE push`)
         state.storage.sql.exec(`DROP TABLE look`)
+        state.storage.sql.exec(`DROP TABLE steps`)
         state.storage.sql.exec(`ALTER TABLE meta DROP COLUMN bytes`)
         Reflect.set(instance, 'exists', false)
       })

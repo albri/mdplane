@@ -5,7 +5,7 @@ import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { lapsed, type Task, titleOf } from '../model.ts'
 import { age, ago, count } from './format.ts'
-import { avatar, type Show, spaced, STATUS } from './parts.ts'
+import { avatar, progress, type Show, spaced, STATUS } from './parts.ts'
 
 type Name = 'open' | 'claimed' | 'done'
 
@@ -84,7 +84,7 @@ function card(task: Task, show: Show): TemplateResult {
       @click=${() => show.open(task.seq)}
     >
       <span class="card-title">${titleOf(task.body)}</span>
-      ${news} ${meta ? html`<span class="card-meta">${meta}</span>` : nothing}
+      ${news} ${progress(task)} ${meta ? html`<span class="card-meta">${meta}</span>` : nothing}
     </button>
   </li>`
 }

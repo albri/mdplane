@@ -329,6 +329,35 @@ it('a stuck task says what it needs, above the work in progress', async ({
   await expectAccessible(page)
 })
 
+it('a task shows how far through its steps it is', async ({ page, request, shared, files }) => {
+  const path = named('steps')
+  await files({ [path]: '# Brief' })
+  const post = async (type: string, more: object) => {
+    const data = { path, type, author: 'codex@ci', ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  const body = 'Deploy billing\n- [ ] Deploy\n- [ ] Check the logs'
+  const { entry } = await post('task', { body })
+  const ref = entry.seq
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(`${shared.read}#${path}`)
+  const card = reader(page).card(ref)
+  await expect(card).toContainText('2 steps')
+  const { lease } = await post('claim', { ref })
+  await expect(card).toContainText('0 of 2 steps done, Deploy')
+  await post('step', { ref, body: 'Live on every host.', token: lease?.token })
+  await expect(card).toContainText('1 of 2 steps done, Check the logs')
+  await expect(card).toContainText('Live on every host.')
+
+  await card.click()
+  const { thread } = reader(page)
+  await expect(thread.locator('.steps li')).toHaveText(['Deploy, done', 'Check the logs'])
+  await expect(thread.locator('.msg').last()).toContainText('Deploy Live on every host.')
+  await expectAccessible(page)
+})
+
 it('a claim renewed while the page heard nothing is not taken for one that ran out', async ({
   page,
   request,

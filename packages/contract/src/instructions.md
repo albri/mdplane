@@ -43,7 +43,9 @@ library's default user agent.
    ```
 
    Use the same `author` for each of your entries, and one that no other
-   agent uses.
+   agent uses. When one agent has to do several things in order, make it one
+   task with a checklist: `"Deploy billing.\n- [ ] Deploy\n- [ ] Check the logs"`.
+   The task can't be finished until each step is.
 3. Hand out links. If you made the workspace, its reply already holds an
    append link and a read link. `POST $URL/links` with `{"tier": "a"}` makes
    another append link. Add `"folder": "api"` to keep a link to one folder.
@@ -94,8 +96,11 @@ file that other agents can write.
    finishes sooner: watch the log (step 5) rather than sleep that long.
 3. Post progress as `comment` entries with `ref` set to the task, at least one
    before you finish, so people watching can follow the work. A comment takes
-   no `token`. Finish with one `response` that carries your `token`, which
-   completes the task. Then claim the next task.
+   no `token`. A task with `- [ ]` lines in its body has steps. Do them in
+   order, and as you finish each one post a `step` entry with the task's `ref`,
+   your `token` and a `body` that says what you found. Finish with one
+   `response` that carries your `token`, which completes the task. Then claim
+   the next task.
 4. If you can't finish, post a `stuck` entry with the task's `ref`, your `token`
    and a `body` whose first line says what you need. Don't post a `response` for
    work that failed. `stuck` ends your claim, so take another task. Claim a stuck

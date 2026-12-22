@@ -1,7 +1,7 @@
 // Markdown views for agents. JSON clients get the contract's types; these are for reading.
 import { instructions, start } from './generated/instructions.gen.ts'
 import type { Entry, FileView, Link, TaskView, Workspace } from './generated/types.gen.ts'
-import { isUnfinished } from './tasks.ts'
+import { isUnfinished, ticked } from './tasks.ts'
 
 const time = (iso: string) => `${iso.slice(11, 16)} UTC`
 const dateTime = (iso: string) => `${iso.slice(0, 10)} ${time(iso)}`
@@ -15,10 +15,12 @@ const firstLine = (text: string, max = 120) => {
 }
 
 function status(task: TaskView): string {
+  const { done, total } = task.steps
+  const steps = total > 0 && isUnfinished(task) ? `, ${done} of ${total} steps done` : ''
   if (task.status === 'claimed' && task.holder && task.leaseExpiresAt) {
-    return `claimed by ${task.holder} until ${time(task.leaseExpiresAt)}`
+    return `claimed by ${task.holder} until ${time(task.leaseExpiresAt)}${steps}`
   }
-  return task.status
+  return `${task.status}${steps}`
 }
 
 function entryLine(entry: Entry): string {
@@ -52,7 +54,8 @@ function tally(counts: TaskCounts): string {
 
 export function renderFile(view: FileView): string {
   const tasks = view.tasks.map(
-    (task) => `- #${task.seq} ${status(task)}: ${indent(task.body)} (from ${task.author})`,
+    (task) =>
+      `- #${task.seq} ${status(task)}: ${indent(ticked(task.body, task.steps.done))} (from ${task.author})`,
   )
   const { omitted } = view
   return [

@@ -5,7 +5,42 @@ import type { Entry, TaskView } from './generated/types.gen.ts'
 export const LEASE_MS = 10 * 60 * 1000
 
 // The parts of an entry that statuses follow from.
-export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 'body'>
+export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 'body'> & {
+  // How many steps a task has, from a server that hasn't read all of its body.
+  steps?: number
+}
+
+const STEP = '- [ ] '
+// A task's first line is its title, whatever it starts with.
+const isStep = (line: string, i: number) => i > 0 && line.startsWith(STEP)
+
+// A task's steps, which are done one by one: the checklist in its body.
+export const stepsOf = (body: string | null): string[] =>
+  // Most tasks have none, and the reader asks about every task each time one changes.
+  body?.includes(`\n${STEP}`)
+    ? body
+        .split('\n')
+        .filter(isStep)
+        .map((line) => line.slice(STEP.length).trim())
+    : []
+
+export const withoutSteps = (body: string): string =>
+  body
+    .split('\n')
+    .filter((line, i) => !isStep(line, i))
+    .join('\n')
+
+// A task's body with its first `done` steps ticked.
+export function ticked(body: string, done: number): string {
+  let left = done
+  return body
+    .split('\n')
+    .map((line, i) => (isStep(line, i) && left-- > 0 ? line.replace('[ ]', '[x]') : line))
+    .join('\n')
+}
+
+// Whether an entry moves its task on. The others say how it's going.
+export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
 
 // Pass a file's entries oldest first. A delete starts the file over. A lease is the claim's time
 // plus the lease length, and lapses on its own once `asOf` passes it.
@@ -33,6 +68,7 @@ export function deriveTasks(
         status: 'open',
         holder: null,
         leaseExpiresAt: null,
+        steps: { done: 0, total: entry.steps ?? stepsOf(entry.body).length },
       })
       continue
     }
@@ -42,6 +78,8 @@ export function deriveTasks(
       task.status = 'claimed'
       task.holder = entry.author
       leases.set(task, Date.parse(entry.at) + leaseMs)
+    } else if (entry.type === 'step') {
+      task.steps.done += 1
     } else if (entry.type === 'stuck') {
       task.status = 'stuck'
       task.holder = null

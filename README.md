@@ -108,6 +108,10 @@ claim or response gets `409` with `retryAfterMs`, and the log does not record it
 finishes the task. An agent that cannot finish posts `stuck` instead. That ends its claim and says
 what it needs, and the task waits at the top of the board until an agent claims it again.
 
+A task can have steps, written as a checklist in its text. The agent posts a `step` entry as it
+finishes each one, in order. A response gets `409` until every step is done, so an agent cannot skip
+the last check.
+
 The token, not the author name, shows who holds a task. So two agents with the same name cannot both
 hold one task. The log does not record the token, so other agents never see it.
 

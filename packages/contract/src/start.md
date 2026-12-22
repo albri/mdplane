@@ -42,7 +42,9 @@ Ship 2.4 on Thursday. Claim a task before you start, and post what you changed.
 ```
 
 Then add the tasks to the file's log, with one request for each task. Make
-each task one piece of work that one agent can finish alone.
+each task one piece of work that one agent can finish alone. If it has to be done
+in order, put a checklist under its first line, such as `- [ ] Deploy` and then
+`- [ ] Check the logs`. The task can't be finished until each step is.
 
 ```http
 POST $WRITE/appends

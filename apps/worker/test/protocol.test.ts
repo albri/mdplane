@@ -408,6 +408,43 @@ describe('claims and leases', () => {
     expect(await problemCode(await stuck())).toBe('task_closed')
   })
 
+  test('a task with steps is finished only once each one is', async () => {
+    const ws = await withQueue()
+    const post = (type: string, more: object) =>
+      append(ws.append, { path: 'queue.md', type, author: 'codex@ci', ...more })
+    // Longer than the part of a body that the overview reads, which mustn't lose count.
+    const brief = 'Read the runbook first. '.repeat(20)
+    const body = `Deploy billing.\n${brief}\n- [ ] Deploy\n- [ ] Check the logs`
+    const { entry } = zAppendResult.parse(await json(await post('task', { body })))
+    const ref = entry.seq
+    const { token } = await claimed(ws.append, ref, 'codex@ci')
+    expect(await problemCode(await post('step', { ref, body: 'Live.' }))).toBe('task_claimed')
+    expect((await post('step', { ref, body: 'Live.', token })).status).toBe(201)
+
+    const early = await post('response', { ref, body: 'Done.', token })
+    expect(early.status).toBe(409)
+    expect(await json(early)).toMatchObject({
+      code: 'steps_left',
+      detail: `Task ${ref} has 1 of 2 steps done. Next is “Check the logs”. Post a step entry for each one before the response.`,
+    })
+    const overview = await (await call(ws.read)).text()
+    expect(overview).toMatch(
+      /claimed by codex@ci until [\d:]+ UTC, 1 of 2 steps done: Deploy billing/,
+    )
+    const file = await (await call(`${ws.read}/files/queue.md`)).text()
+    expect(file).toContain('- [x] Deploy\n  - [ ] Check the logs')
+
+    expect((await post('step', { ref, body: 'No errors.', token })).status).toBe(201)
+    expect(await problemCode(await post('step', { ref, body: 'More.', token }))).toBe(
+      'invalid_request',
+    )
+    expect((await post('response', { ref, body: 'Done.', token })).status).toBe(201)
+    // The task it started with has none.
+    expect(await problemCode(await post('step', { ref: ws.task, body: 'x' }))).toBe(
+      'invalid_request',
+    )
+  })
+
   test('a ref must be a task in the same file', async () => {
     const ws = await withQueue()
     await writeFile(ws.write, 'other.md', 'Other\n')
@@ -454,6 +491,7 @@ describe('idempotency', () => {
       state.storage.sql.exec(`UPDATE idempotency SET response = ?`, JSON.stringify(first))
       state.storage.sql.exec(`DROP TABLE push`)
       state.storage.sql.exec(`DROP TABLE look`)
+      state.storage.sql.exec(`DROP TABLE steps`)
       state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
       Reflect.set(instance, 'exists', false)
     })
