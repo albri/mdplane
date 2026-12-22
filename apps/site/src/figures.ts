@@ -229,6 +229,16 @@ const kinds = {
   // Whoever claims a task stands on it.
   'kind-claim': kind('is-paper', 1),
   'kind-comment': kind('is-mid'),
+  // The steps that are done, and the one that isn't.
+  'kind-step': drawing(
+    'kind',
+    [-0.05, -2.5, 4.6, 3.1],
+    block('is-absent', [3.3, 0], [0.9, 1, 0.4]),
+    block('is-blue', [2.15, 0], [0.9, 1, 0.4]),
+    block('is-blue', [1, 0], [0.9, 1, 0.4]),
+    block('is-agent', [0, 0], [1, 1, 0.4]),
+  ),
+  'kind-stuck': kind('is-stuck'),
   'kind-response': kind('is-done'),
   'kind-cancel': kind('is-absent'),
 }

@@ -51,6 +51,10 @@
   .is-done {
     --face: light-dark(#1f9d6b, #59cda6);
   }
+  .is-stuck {
+    --face: light-dark(#e39a35, #f0a35e);
+    --side: #5c2f00;
+  }
   .is-agent {
     --face: var(--agent);
     --side: #000000;
