@@ -49,6 +49,20 @@ export function dateTime(timeZone?: string) {
   return (time: number | string) => format.format(new Date(time))
 }
 
+// Today by name, and any other day by its date.
+export function dayName(timeZone?: string) {
+  const format = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    ...(timeZone ? { timeZone } : {}),
+  })
+  return (time: number | string) => {
+    const day = format.format(new Date(time))
+    return day === format.format(new Date()) ? 'Today' : day
+  }
+}
+
 const HEADINGS = [literal`h1`, literal`h2`, literal`h3`, literal`h4`, literal`h5`, literal`h6`]
 
 // A heading at a level chosen at runtime, so a component's outline can nest inside any page's.
@@ -80,37 +94,6 @@ class CssProps extends Directive {
 // Sets custom properties through the CSSOM, which the content security policy allows. lit-html's
 // styleMap() writes a style attribute on first render, and the policy blocks inline styles.
 export const cssProps = directive(CssProps)
-
-const EDGE = 12
-
-// Scrolls a panel the least it can to show `target`, and `from` above it when both fit. Content
-// coordinates are used throughout, so a smooth scroll already under way doesn't skew the result.
-export function reveal(
-  box: HTMLElement,
-  target: Element,
-  {
-    from = target,
-    inset = 0,
-    behavior = 'instant',
-  }: { from?: Element; inset?: number; behavior?: ScrollBehavior } = {},
-): void {
-  if (box.scrollHeight <= box.clientHeight) return
-  const origin = box.getBoundingClientRect().top - box.scrollTop
-  const y = (el: Element, edge: 'top' | 'bottom') => el.getBoundingClientRect()[edge] - origin
-  const viewTop = box.scrollTop + inset + EDGE
-  const viewBottom = box.scrollTop + box.clientHeight - EDGE
-  // Scroll down only as far as keeps the start of the span in view.
-  const show = (start: number, end: number) => {
-    if (start < viewTop) return start - inset - EDGE
-    if (end > viewBottom) return box.scrollTop + Math.min(end - viewBottom, start - viewTop)
-    return box.scrollTop
-  }
-  const start = y(target, 'top')
-  const end = y(target, 'bottom')
-  const context = Math.min(y(from, 'top'), start)
-  const top = end - context <= viewBottom - viewTop ? show(context, end) : show(start, end)
-  if (Math.abs(top - box.scrollTop) >= 1) box.scrollTo({ top, behavior })
-}
 
 const THEMES = ['system', 'light', 'dark'] as const
 type Theme = (typeof THEMES)[number]
@@ -151,14 +134,4 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-// Whether a key press belongs to the focused control rather than to a page shortcut.
-export function ownsKeys(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return (
-    target.isContentEditable ||
-    target.matches('input, select, textarea') ||
-    target.closest('[role="tablist"], [role="group"], [role="dialog"], dialog') !== null
-  )
 }

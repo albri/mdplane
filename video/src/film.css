@@ -1,0 +1,8 @@
+/* The site's motion runs on the clock. The film's runs on the frame, so the scenes set every
+   position themselves. */
+*,
+*::before,
+*::after {
+  animation: none !important;
+  transition: none !important;
+}

@@ -5,6 +5,8 @@ for (const [path, title, status] of [
   ['/demo', /Sample session|release-2-4/, 200],
   ['/privacy', /Privacy/, 200],
   ['/no-such-page', /Not found/, 404],
+  // What the Worker sends a browser when a request fails, asked for by its own address.
+  ['/500', /Something went wrong/, 200],
 ] as const) {
   test(`${path} is accessible`, async ({ page }) => {
     const response = await page.goto(path)

@@ -4,7 +4,7 @@
     width: min(560px, calc(100vw - 32px));
     max-height: calc(100dvh - 32px);
     padding: 0;
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: var(--radius-lg);
     background: var(--page);
     color: var(--ink);
@@ -12,6 +12,32 @@
   }
   dialog.try::backdrop {
     background: color-mix(in srgb, var(--shade) 50%, transparent);
+  }
+  /* It rises into place, and goes the same way. */
+  dialog.try,
+  dialog.try::backdrop {
+    opacity: 0;
+    transition:
+      opacity var(--t-move) var(--ease),
+      translate var(--t-move) var(--ease),
+      overlay var(--t-move) allow-discrete,
+      display var(--t-move) allow-discrete;
+  }
+  dialog.try {
+    translate: 0 12px;
+  }
+  dialog.try[open],
+  dialog.try[open]::backdrop {
+    opacity: 1;
+    translate: none;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  dialog.try[open] {
+    @starting-style {
+      translate: 0 12px;
+    }
   }
   .dlg {
     display: grid;
@@ -47,7 +73,7 @@
     font-size: var(--text-small);
   }
 
-  /* A numbered rail: done steps get a tick, the current one the accent. */
+  /* Ruled rows with plain numbers, as on the page behind. A tick takes a done step's number. */
   .steps {
     list-style: none;
     padding: 0;
@@ -55,14 +81,14 @@
     counter-reset: step;
   }
   .dlg-lead + .steps {
-    margin-top: 18px;
+    margin-top: 20px;
   }
   .step {
-    position: relative;
     display: grid;
-    grid-template-columns: 26px minmax(0, 1fr);
-    column-gap: 14px;
-    padding-bottom: 18px;
+    grid-template-columns: 2ch minmax(0, 1fr);
+    column-gap: 10px;
+    padding-block: 14px;
+    border-top: 1px solid var(--line);
     counter-increment: step;
   }
   .step:last-child {
@@ -71,35 +97,16 @@
   .step::before {
     content: counter(step);
     content: counter(step) / '';
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border: 1px solid var(--line-strong);
-    border-radius: 50%;
-    background: var(--page);
-    font: 500 0.75rem/1 var(--font-mono);
+    font: 400 var(--text-small) / 26px var(--font-mono);
     color: var(--ink-3);
   }
-  .step:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: 12.5px;
-    top: 32px;
-    bottom: 6px;
-    width: 1px;
-    background: var(--line);
-  }
   .step.is-current::before {
-    border-color: var(--action);
-    color: var(--action-ink);
+    color: var(--action);
   }
   .step.is-done::before {
     content: '✓';
     content: '✓' / '';
-    border-color: var(--ok);
-    background: var(--ok);
-    color: var(--page);
+    color: var(--ok);
   }
   .step h3 {
     font-size: 1rem;
@@ -121,22 +128,12 @@
   }
 
   .prompt {
+    border-radius: var(--radius-md);
     margin: 0;
     padding: 12px 14px;
-    border-left: 3px solid var(--action);
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
     background: var(--sunk);
     color: var(--ink);
     line-height: 1.55;
-  }
-  .masked {
-    font: 400 0.875em var(--font-mono);
-    color: var(--ink-2);
-    overflow-wrap: anywhere;
-  }
-  .masked b {
-    font-weight: 400;
-    color: var(--ink);
   }
 
   /* The links sit after the steps, not in them: keeping them is for later, not the next thing to do. */
@@ -161,10 +158,10 @@
     font-weight: 600;
   }
   .keys ul {
+    border-radius: var(--radius-md);
     list-style: none;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: var(--radius-md);
   }
   .keys li {
     display: grid;
@@ -189,14 +186,6 @@
     grid-row: 1 / span 2;
   }
 
-  .curl summary {
-    width: fit-content;
-    color: var(--ink-2);
-    cursor: pointer;
-  }
-  .curl summary:hover {
-    color: var(--ink);
-  }
   .curl[open] summary {
     margin-bottom: 8px;
   }
@@ -212,11 +201,11 @@
     font-size: var(--text-small);
   }
   .manual textarea {
+    border-radius: var(--radius-sm);
     width: 100%;
     padding: 8px 10px;
     resize: vertical;
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
     background: var(--sunk);
     font: 400 0.8125rem var(--font-mono);
   }

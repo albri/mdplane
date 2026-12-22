@@ -2,20 +2,24 @@
 @layer components {
   /* Buttons. */
   .btn {
+    border-radius: var(--radius-md);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
     height: 46px;
     padding: 0 20px;
-    border-radius: var(--radius-md);
     border: 1px solid transparent;
     font: 600 var(--text-small)/1 var(--font-sans);
     text-decoration: none;
     transition:
       background-color var(--t-quick) var(--ease),
       border-color var(--t-quick) var(--ease),
-      color var(--t-quick) var(--ease);
+      color var(--t-quick) var(--ease),
+      translate var(--t-quick) var(--ease);
+  }
+  .btn:active {
+    translate: 0 1px;
   }
   .btn-primary {
     background: var(--action);
@@ -49,12 +53,13 @@
     background: none;
     color: inherit;
     text-decoration: underline;
-    text-decoration-color: var(--link-line);
-    text-decoration-thickness: 2px;
+    text-decoration-color: var(--ink-3);
+    text-decoration-thickness: 1px;
     text-underline-offset: 0.2em;
   }
   .linkbtn:hover {
-    color: var(--action-ink);
+    color: var(--action);
+    text-decoration-color: currentcolor;
   }
   /* Entry types, coloured the same everywhere. */
   .ty {
@@ -65,7 +70,7 @@
     color: var(--ink);
   }
   .ty-claim {
-    color: var(--warn);
+    color: var(--action);
   }
   .ty-response {
     color: var(--ok);
@@ -77,16 +82,16 @@
     color: var(--ink-3);
   }
   .ty-write {
-    color: var(--action-ink);
+    color: var(--ink);
   }
   /* Code blocks on the landing page and in the dialog. */
   .code {
+    border-radius: var(--radius-md);
     margin: 0;
     padding: 16px 18px;
     overflow-x: auto;
     background: var(--sunk);
     border: 1px solid var(--line);
-    border-radius: var(--radius-md);
     font: 400 0.8125rem/1.65 var(--font-mono);
     color: var(--ink);
     white-space: pre;
@@ -99,8 +104,17 @@
     color: var(--code-c);
   }
 
+  /* A surface of its own on the page: a file, a table, a task's story. */
+  .panel {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--page);
+  }
+
   /* A square icon button. */
   .ic {
+    border-radius: var(--radius-sm);
     flex: none;
     display: grid;
     place-items: center;
@@ -108,88 +122,194 @@
     height: 34px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink);
   }
   .ic:hover {
     background: var(--sunk);
   }
-  .ic:is(:disabled, [aria-disabled='true']) {
-    color: var(--ink-3);
-    opacity: 0.45;
-    background: transparent;
-  }
 
-  /* A row of toggle buttons that share one border. */
-  .seg {
-    flex: none;
-    display: inline-flex;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    overflow: hidden;
+  /* Views to switch between, as text. The line under the one showing sits on the bar's own line. */
+  .tabs {
+    display: flex;
+    align-self: stretch;
+    gap: 20px;
   }
-  .seg button {
-    min-height: 28px;
-    padding: 3px 10px;
+  .tabs button {
+    position: relative;
+    padding: 0;
     border: 0;
-    background: transparent;
-    font-size: 0.8125rem;
+    background: none;
+    font-size: var(--text-small);
     font-weight: 500;
-    color: var(--ink-2);
+    color: var(--ink-3);
   }
-  .seg button + button {
-    border-left: 1px solid var(--line-strong);
-  }
-  .seg button:hover {
+  .tabs button:hover,
+  .tabs button[aria-pressed='true'] {
     color: var(--ink);
   }
-  .seg button[aria-pressed='true'] {
-    background: var(--ink);
-    color: var(--page);
+  .tabs button::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    border-bottom: 2px solid var(--action);
+    scale: 0 1;
+    transition: scale var(--t-move) var(--ease);
   }
-  .seg button:focus-visible {
-    outline-offset: -2px;
+  .tabs button[aria-pressed='true']::after {
+    scale: 1;
   }
 
-  /* A task's status: a dot and a word in its colour, at the size of the text around it. With no
-     fill, it reads the same on any surface, a highlighted row included. The dot is a border, so
-     forced colours keep it. */
-  .chip {
-    white-space: nowrap;
-    font-weight: 500;
-    color: var(--ink-2);
+  /* A menu that reads as text. */
+  .menu {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
   }
-  .chip::before {
-    content: '';
-    display: inline-block;
-    margin-right: 0.5em;
-    border: 0.275em solid;
-    border-radius: 50%;
-    vertical-align: 0.08em;
+  .menu select {
+    border-radius: 4px;
+    appearance: none;
+    /* As wide as the choice showing, where the browser can. */
+    field-sizing: content;
+    min-width: 0;
+    max-width: 100%;
+    padding: 4px 20px 4px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-overflow: ellipsis;
+    /* WebKit lets a menu's text overflow it, and on Linux even clipped text widens the page. Paint
+       containment keeps a long path inside. */
+    contain: paint;
   }
-  .chip[data-k='claimed'] {
-    color: var(--warn);
+  .menu select:hover {
+    color: var(--ink);
   }
-  .chip[data-k='done'] {
-    color: var(--ok);
+  .menu svg {
+    position: absolute;
+    right: 0;
+    pointer-events: none;
   }
-  .chip[data-k='cancelled'] {
+  .menu option {
+    background: var(--page);
+    color: var(--ink);
+  }
+
+  .search {
+    position: relative;
+    display: flex;
+    align-items: center;
     color: var(--ink-3);
   }
+  .search svg {
+    position: absolute;
+    left: 8px;
+    pointer-events: none;
+  }
+  .search input {
+    border-radius: var(--radius-sm);
+    width: 100%;
+    height: 32px;
+    padding: 0 8px 0 32px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-size: 0.875rem;
+  }
+  .search input:hover {
+    background: var(--sunk);
+  }
+  /* Inside the field: a phone's bar is no taller, and would clip it. */
+  .search input:focus-visible {
+    outline-color: var(--action);
+    outline-offset: -2px;
+  }
+  /* The browser's own button to clear it, without the browser's blue. */
+  .search input::-webkit-search-cancel-button {
+    filter: grayscale(1);
+  }
+  .search input::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
 
-  /* Keys in hints. */
-  kbd {
-    display: inline-block;
-    min-width: 1.6em;
-    padding: 0 4px;
-    border: 1px solid var(--line-strong);
-    border-bottom-width: 2px;
+  /* What stands on a band of blue takes light versions of the colours. */
+  .on-band {
+    --ink: #ffffff;
+    --ink-2: #dde5ff;
+    --ink-3: #c9d5ff;
+    --sunk: #ffffff1f;
+    --line: #ffffff33;
+    --line-strong: #ffffff80;
+    --action: #ffffff;
+    --action-hover: #e3eaff;
+    --on-action: #1b3fc6;
+    --mark-new: #a9bdff;
+    --paper: #ffffff;
+    --paper-side: #7f9cff;
+    --cast: #0b259680;
+    color: var(--ink);
+  }
+
+  /* A task's status, as a word in its colour, so it reads the same on any surface. */
+  .status {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .status[data-status='claimed'] {
+    color: var(--action);
+  }
+  .status[data-status='done'] {
+    color: var(--ok);
+  }
+
+  /* An agent, as its initials on its colour: the top of its cube in the drawings. */
+  .av {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
     border-radius: 4px;
-    font-size: 0.6875rem;
-    line-height: 1.5;
-    text-align: center;
+    background: var(--agent);
+    color: #ffffff;
+    font: 400 0.75rem/1 var(--font-mono);
+  }
+  [data-colour='0'] {
+    --agent: #0b7690;
+  }
+  [data-colour='1'] {
+    --agent: #7d4fe0;
+  }
+  [data-colour='2'] {
+    --agent: #c93d83;
+  }
+  [data-colour='3'] {
+    --agent: #c2510c;
+  }
+  [data-colour='4'] {
+    --agent: #0f7d57;
+  }
+  [data-colour='5'] {
+    --agent: #56607a;
+  }
+  .av.is-small {
+    width: 20px;
+    height: 20px;
+    border-radius: 3px;
+    font-size: 0.625rem;
+  }
+
+  /* A link with its key hidden. */
+  .masked {
+    font: 400 0.875em var(--font-mono);
     color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .masked b {
+    font-weight: 400;
+    color: var(--ink);
   }
 
   /* A markdown file as an agent reads it. */
@@ -215,6 +335,12 @@
     padding-left: calc(var(--hang, 2) * 1ch);
     text-indent: calc(var(--hang, 2) * -1ch);
   }
+  .src [data-hang='3'] {
+    --hang: 3;
+  }
+  .src [data-hang='4'] {
+    --hang: 4;
+  }
 
   /* Name and value pairs. */
   .kv {
@@ -234,14 +360,42 @@
     overflow-wrap: anywhere;
   }
 
+  /* ---------- something that opens in place ---------- */
+  .disclosure summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: fit-content;
+    cursor: pointer;
+  }
+  .disclosure summary::-webkit-details-marker {
+    display: none;
+  }
+  .disclosure summary:hover {
+    color: var(--action);
+  }
+  .disclosure summary::before {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: solid;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: -45deg;
+    transition: rotate var(--t-quick) var(--ease);
+  }
+  .disclosure[open] summary::before {
+    rotate: 45deg;
+  }
+
   /* Hidden until focused, then the first thing on the page. */
   .skip-link {
+    border-radius: var(--radius-md);
     position: fixed;
     top: 8px;
     left: 8px;
     z-index: 100;
     padding: 8px 14px;
-    border-radius: var(--radius-md);
     background: var(--ink);
     color: var(--page);
     font-weight: 600;

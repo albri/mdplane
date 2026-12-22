@@ -1,4 +1,4 @@
-// The recorded session the landing page replays. It is sealed with the contract's own hash
+// The recorded session the landing page plays and /demo shows. It is sealed with the contract's own hash
 // function, so the chain demo checks real hashes in the real format.
 import { type Entry, type EntryContent, GENESIS, hashEntry, sha256 } from '@mdplane/contract/core'
 import type { Session } from './model.ts'
@@ -20,6 +20,8 @@ Ship 2.4 on Thursday. Claim a task before you start, and post what you changed w
 - Repo: \`github.com/acme/api\`
 - Staging: \`staging.acme.dev\`
 `
+
+export const SAMPLE_FILE = 'queue.md'
 
 type Raw = [minutes: number, type: Entry['type'], author: string, ref: number | null, body: string]
 
@@ -102,13 +104,14 @@ const RAW: Raw[] = [
   ],
 ]
 
-export const SAMPLE_ID = 'wk_7Qm2x9Lp4Rt8'
+// A link to the sample would see all of it, so nothing in its log is redacted.
+export type Sample = Omit<Session, 'log'> & { log: Entry[] }
 
-export async function sampleSession(): Promise<Session> {
+export async function sampleSession(): Promise<Sample> {
   const start = new Date()
   start.setUTCHours(9, 0, 0, 0)
   const bodies = new Map<string, string>()
-  const entries: Entry[] = []
+  const log: Entry[] = []
   let prev = GENESIS
   let version = 0
   for (const [i, [minutes, type, author, ref, text]] of RAW.entries()) {
@@ -119,7 +122,7 @@ export async function sampleSession(): Promise<Session> {
     const content: EntryContent = {
       seq: i + 1,
       at: new Date(start.getTime() + minutes * 60_000).toISOString(),
-      path: 'queue.md',
+      path: SAMPLE_FILE,
       type,
       author,
       ref,
@@ -129,19 +132,17 @@ export async function sampleSession(): Promise<Session> {
     }
     // oxlint-disable-next-line no-await-in-loop -- each hash needs the previous one
     const hash = await hashEntry(prev, content)
-    entries.push({ ...content, prev, hash })
+    log.push({ ...content, prev, hash })
     prev = hash
   }
   return {
-    workspaceId: SAMPLE_ID,
+    workspaceId: 'wk_7Qm2x9Lp4Rt8',
     name: 'release-2-4',
-    path: 'queue.md',
     tier: 'r',
     host: 'mdplane.dev',
-    entries,
-    log: entries,
+    log,
     bodies,
-    mode: 'replay',
+    mode: 'recorded',
     expiresAt: null,
     timeZone: 'UTC',
   }

@@ -1,36 +1,25 @@
-// The landing page's light tokens and fonts (apps/site/src/styles/tokens.css), at film scale.
-import monoUrl from '@fontsource/fragment-mono/files/fragment-mono-latin-400-normal.woff2'
-import sansUrl from '@fontsource-variable/schibsted-grotesk/files/schibsted-grotesk-latin-wght-normal.woff2'
-import { loadFont } from '@remotion/fonts'
+// The site's own styles, so the film's colours, type, drawings and reader are the ones that ship.
+import { continueRender, delayRender } from 'remotion'
+import '../../apps/site/src/styles/main.css'
+import './film.css'
 
 export const FPS = 60
 export const W = 1920
 export const H = 1080
+// The left edge of every statement.
+export const X = 120
 
-export const c = {
-  page: '#ffffff',
-  sunk: '#f4f6f9',
-  sunk2: '#e8ecf2',
-  line: '#e1e5ec',
-  lineStrong: '#c8cfda',
-  ink: '#0b1222',
-  ink2: '#475165',
-  ink3: '#5f687a',
-  action: '#9c3b17',
-  actionTint: '#fbeee8',
-  ok: '#10795a',
-  warn: '#9a5b00',
-  bad: '#b42318',
-}
+// Two of the site's grounds (--band and --deep), as colours that can be mixed.
+export const BLUE = '#2350ee'
+export const DEEP = '#0b1a52'
 
-export const font = {
-  sans: "'Schibsted Grotesk', system-ui, sans-serif",
-  mono: "'Fragment Mono', ui-monospace, monospace",
-}
+export const SANS = 'var(--font-sans)'
+export const MONO = 'var(--font-mono)'
 
-// The page's left edge and width, shared by every shot.
-export const X = 160
-export const WIDTH = W - 2 * X
+document.documentElement.dataset.theme = 'light'
 
-void loadFont({ family: 'Schibsted Grotesk', url: sansUrl, weight: '400 900', format: 'woff2' })
-void loadFont({ family: 'Fragment Mono', url: monoUrl, weight: '400', format: 'woff2' })
+// No frame is drawn until both fonts are in.
+const fonts = delayRender('Loading the fonts')
+void Promise.all(
+  ["400 1em 'Schibsted Grotesk'", "1em 'Fragment Mono'"].map((font) => document.fonts.load(font)),
+).then(() => continueRender(fonts))

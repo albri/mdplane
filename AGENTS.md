@@ -12,8 +12,9 @@ what keeps appends ordered and claims safe without locks.
   The types, Zod schemas and agent instructions in `src/generated/` are
   generated from it. `src/chain.ts` implements the hash chain, `src/tasks.ts`
   derives task status and `src/render.ts` renders the markdown views; the
-  Worker and the reader share all three. Browser code imports
-  `@mdplane/contract/core`, which leaves out Zod.
+  Worker and the site share all three. Browser code imports
+  `@mdplane/contract/core`, which leaves out Zod, and `@mdplane/contract/render`
+  only where it shows markdown as an agent reads it.
 - `apps/worker`: the Worker. `src/index.ts` routes and validates requests,
   and `src/workspace.ts` is the Durable Object that owns a workspace's state.
   `worker-configuration.d.ts` is generated from `wrangler.jsonc` by
@@ -21,13 +22,18 @@ what keeps appends ordered and claims safe without locks.
 - `apps/site`: the landing page, `/demo` and the reader. Pages are templates
   in `src/pages/`; `{{> name}}` includes a partial and `{{file}}` becomes the
   hashed URL of a built file. Styles are in `src/styles/`, one cascade layer
-  per concern. `src/reader.ts` is the reader component, rendered with
-  lit-html. `pnpm build` bundles everything into `dist/`, which the Worker
-  serves as static assets, with `public/` copied as it is. A browser opening a
-  link gets `reader.html`, which reads the key from its own URL.
-- `video`: the film at the top of the README, made with Remotion from the
-  site's tokens and sample session. `pnpm --filter @mdplane/video render`
-  re-renders it; `video/README.md` explains the rest.
+  per concern. `src/reader/` is the reader component, rendered with
+  lit-html: a board, a feed of messages and each file's brief, all drawn from
+  the log by `src/model.ts`. `src/figures.ts` draws the site's isometric
+  figures as SVG with `src/iso.ts`, and the build writes them into the pages as
+  `{{> figure-name}}`. `pnpm build` bundles everything into `dist/`,
+  which the Worker serves as static assets, with `public/` copied as it is. A
+  browser opening a link gets `reader.html`, which reads the key from its own
+  URL, and `404.html` or `500.html` when the request fails.
+- `video`: the film at the top of the README, the README's drawings and the
+  share card, made with Remotion from the site's own styles, figures, reader
+  and sample session. `pnpm --filter @mdplane/video render` re-renders them
+  all; `video/README.md` explains the rest.
 
 ## Commands
 

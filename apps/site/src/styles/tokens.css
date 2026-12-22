@@ -1,28 +1,32 @@
-/* Layout: a left-aligned editorial column on a 1240px wrap. Sections alternate page and sunk, and
-   1px hairlines carry the structure.
+/* Layout: a left-aligned editorial column on a 1240px wrap, set out like a drawing: ruled margins,
+   hatching where a section starts, and an isometric grid under each figure. Depth belongs to the
+   figures. The interface itself stays flat: hairlines, small radii and one soft shadow.
    Type: Schibsted Grotesk for words; Fragment Mono for paths, URLs, hashes and log metadata.
-   Colour: cool neutrals, with rust for actions. Each colour is a light-dark() pair, so the
-   theme follows color-scheme: the system's, or the one picked with the theme button. */
+   Colour: ink on cool neutrals, with blue for actions, the brief and work in progress. Green is
+   done, amber needs a look and red is wrong. Each colour is a light-dark() pair, so the theme
+   follows color-scheme: the system's, or the one picked with the theme button. */
 @layer tokens {
   :root {
     color-scheme: light dark;
 
     --page: light-dark(#ffffff, #0b1020);
-    --sunk: light-dark(#f4f6f9, #121a2d);
-    --sunk-2: light-dark(#e8ecf2, #1a2339);
-    --line: light-dark(#e1e5ec, #232d45);
-    --line-strong: light-dark(#c8cfda, #35415f);
+    --sunk: light-dark(#f3f6fe, #121a31);
+    --line: light-dark(#dfe5f2, #232e4b);
+    --line-strong: light-dark(#c3cde2, #364369);
     --ink: light-dark(#0b1222, #edf0f7);
     --ink-2: light-dark(#475165, #bac1d0);
     --ink-3: light-dark(#5f687a, #a0a7b8);
-    --action: light-dark(#9c3b17, #b84d26);
-    --action-hover: light-dark(#b2481f, #c4532a);
-    --on-action: #ffffff;
-    --action-ink: light-dark(#9c3b17, #f2a585);
-    --action-tint: light-dark(#fbeee8, #2a1812);
-    --link-line: light-dark(#d0764f, #d98a66);
-    --focus: light-dark(#9c3b17, #f2a585);
-    --ok: light-dark(#10795a, #59cda6);
+    --action: light-dark(#2350ee, #8ba6ff);
+    --action-hover: light-dark(#1a3fc9, #a9bdff);
+    --on-action: light-dark(#ffffff, #0b1020);
+    --band: light-dark(#2350ee, #1d3fc0);
+    --deep: light-dark(#0b1a52, #0f1c4d);
+    --paper: light-dark(#e6ecff, #c5d1fa);
+    --paper-side: light-dark(#4c6ff0, #2c48b8);
+    --cast: light-dark(#0b259626, #00000055);
+    --rule: light-dark(#2350ee24, #8ba6ff2b);
+    --hatch: light-dark(#2350ee33, #8ba6ff38);
+    --ok: light-dark(#0b7a53, #59cda6);
     --warn: light-dark(#9a5b00, #f0a35e);
     --bad: light-dark(#b42318, #ff8f8f);
     --code-s: light-dark(#016f82, #8ed1e2);
@@ -33,8 +37,8 @@
       'Schibsted Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial,
       sans-serif;
     --font-mono: 'Fragment Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --text-display: clamp(2.75rem, 1.5rem + 4.4vw, 5rem);
-    --text-title: clamp(2.125rem, 1.45rem + 2.4vw, 3.25rem);
+    --text-display: clamp(2.5rem, 1.5rem + 3.4vw, 4.25rem);
+    --text-title: clamp(1.875rem, 1.4rem + 1.7vw, 2.75rem);
     --text-lead: clamp(1.1875rem, 1.05rem + 0.45vw, 1.375rem);
     --text-body: 1.0625rem;
     --text-small: 0.9375rem;
@@ -42,9 +46,9 @@
 
     --radius-sm: 6px;
     --radius-md: 8px;
-    --radius-lg: 14px;
+    --radius-lg: 12px;
     --gutter: clamp(16px, 4vw, 40px);
-    --head-h: 61px;
+    --head-h: 60px;
 
     --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
     --t-quick: 160ms;

@@ -102,7 +102,7 @@ describe('bodies', () => {
 
   test('retries a failure twice, then offers to try again', async () => {
     const bodies = new Bodies(BASE, () => undefined)
-    const loaded = bodies.load(write(1))
+    bodies.want(write(1))
     await settle()
     await answer(requests[0], 503)
     // Asking again during the wait doesn't hurry the retry.
@@ -113,7 +113,6 @@ describe('bodies', () => {
     await answer(requests[1], 503)
     await vi.advanceTimersByTimeAsync(2_000)
     await answer(requests[2], 503)
-    await loaded
     expect(bodies.problem(write(1))).toEqual({
       message: "Couldn't load this version.",
       retry: true,

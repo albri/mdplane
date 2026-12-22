@@ -217,8 +217,8 @@ function block(node: Block, level: number): TemplateResult {
   }
 }
 
-// Parsed bodies by content hash. A reader redraws on every step through the history, and the
-// body it shows changes far less often than that.
+// Parsed bodies by content hash. A reader redraws with every entry that arrives, and the bodies it
+// shows change far less often than that.
 const parsed = new Map<string, Block[]>()
 const PARSED_MAX = 32
 

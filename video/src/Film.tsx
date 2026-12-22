@@ -1,98 +1,77 @@
-import type { ReactNode } from 'react'
-import { AbsoluteFill, interpolateColors, Sequence } from 'remotion'
-import { ramp, travel, useT, Words } from './motion.tsx'
-import { Lockup, Route } from './route.tsx'
-import { Claims } from './scenes/claims.tsx'
-import { Close } from './scenes/close.tsx'
-import { Job } from './scenes/job.tsx'
-import { Link } from './scenes/link.tsx'
-import { Hero, Why } from './scenes/open.tsx'
-import { Watch } from './scenes/watch.tsx'
-import type { FilmSession } from './session.ts'
-import { c, font, FPS, X } from './theme.ts'
+import { useEffect, useState } from 'react'
+import { AbsoluteFill, continueRender, delayRender, interpolateColors } from 'remotion'
+import { Grid } from './iso.tsx'
+import { fade, ramp, travel, useT } from './motion.tsx'
+import { Board } from './scenes/board.tsx'
+import { History } from './scenes/history.tsx'
+import { cameraAt, World } from './scenes/world.tsx'
+import { type FilmSession, filmSession } from './session.ts'
+import { BLUE, DEEP, MONO, SANS } from './theme.ts'
 
-// When each shot starts, in seconds. Each shot's own beats are at the top of its scene.
-// Every statement and line of text holds for at least 1s plus 0.25s a word once it has arrived,
-// and nothing else moves while a statement arrives.
-export const AT = {
-  why: 8.6,
-  route: 19.5,
-  job: 27.7,
-  link: 44.8,
-  claims: 65.6,
-  watch: 98.2,
-  close: 129.2,
-}
-export const DURATION = 136.4
-// Each shot starts this much before the last one ends, so one leaves as the next arrives.
-const LEAD = 0.3
+export const DURATION = 91
 
-const Shot = ({ from, to, children }: { from: number; to: number; children: ReactNode }) => (
-  <Sequence
-    from={Math.round(Math.max(0, from - LEAD) * FPS)}
-    durationInFrames={Math.round((to - Math.max(0, from - LEAD)) * FPS)}
-  >
-    {children}
-  </Sequence>
-)
+// The landing page's title (apps/site/src/pages/index.html), which the share card states too.
+export const TITLE = 'A shared worklog any agent can join with one URL'
+export const ADDRESS = 'mdplane.dev'
 
-function HowItWorks() {
+function Close() {
+  const t = useT()
   return (
-    <Words
-      text="How it works"
-      at={0.2}
-      exit={6.9}
-      size={46}
-      style={{ left: X, top: 370, letterSpacing: '-0.02em' }}
-    />
+    <div
+      style={{
+        position: 'absolute',
+        inset: '690px 0 auto',
+        display: 'grid',
+        justifyItems: 'center',
+        gap: 20,
+        lineHeight: 1.3,
+        color: '#ffffff',
+      }}
+    >
+      <div
+        style={{
+          fontFamily: SANS,
+          fontWeight: 600,
+          fontSize: 46,
+          letterSpacing: '-0.025em',
+          opacity: fade(t, 86.2, undefined, 0.6),
+        }}
+      >
+        {TITLE}
+      </div>
+      <div style={{ fontFamily: MONO, fontSize: 32, opacity: fade(t, 86.9, undefined, 0.6) }}>
+        {ADDRESS}
+      </div>
+    </div>
   )
 }
 
-export type FilmProps = { session: FilmSession }
+// The session, sealed once for each page that renders the film.
+function useSession(): FilmSession | null {
+  const [session, setSession] = useState<FilmSession | null>(null)
+  const [handle] = useState(() => delayRender('Sealing the session'))
+  useEffect(() => {
+    void filmSession().then((sealed) => {
+      setSession(sealed)
+      continueRender(handle)
+    })
+  }, [handle])
+  return session
+}
 
-export function Film({ session }: FilmProps) {
+// The scenes keep the film's own time, which storyboard.md lists.
+export function Film() {
   const t = useT()
-  // The page turns to the landing page's sunk grey for the reader, as its stage section does.
-  const sunk = ramp(t, AT.watch - 0.8, 0.6, travel) - ramp(t, AT.close, 0.6, travel)
+  const session = useSession()
+  // The ground goes dark for the history, as it does under the hood on the landing page.
+  const deep = ramp(t, 73, 0.7, travel) - ramp(t, 82.5, 0.7, travel)
   return (
-    <AbsoluteFill
-      style={{
-        background: interpolateColors(sunk, [0, 1], [c.page, c.sunk]),
-        fontFamily: font.sans,
-      }}
-    >
-      <Shot from={0} to={AT.why}>
-        <Hero />
-      </Shot>
-      <Shot from={AT.why} to={AT.route}>
-        <Why />
-      </Shot>
-      <Shot from={AT.route} to={AT.job}>
-        <HowItWorks />
-      </Shot>
-      <Shot from={AT.job} to={AT.link}>
-        <Job entries={session.entries} body={session.brief} />
-      </Shot>
-      <Shot from={AT.link} to={AT.claims}>
-        <Link />
-      </Shot>
-      <Shot from={AT.claims} to={AT.watch}>
-        <Claims />
-      </Shot>
-      <Shot from={AT.watch} to={AT.close}>
-        <Watch session={session} />
-      </Shot>
-      <Shot from={AT.close} to={DURATION}>
-        <Close />
-      </Shot>
-      <Route
-        drawAt={[0.9, 1.8, 2.7, 3.6].map((s) => AT.route + s)}
-        dockAt={AT.route + 7}
-        // A stop fills while the shot before it leaves, so it never moves under a new statement.
-        reachAt={[AT.route + 7, AT.link - 0.7, AT.claims - 0.7, AT.watch - 0.7]}
-        leaveAt={AT.close}
-      />
-      <Lockup dockAt={1.6} undockAt={AT.close + 0.3} />
+    <AbsoluteFill style={{ background: interpolateColors(deep, [0, 1], [BLUE, DEEP]) }}>
+      <Grid camera={cameraAt(t)} />
+      <World />
+      {session && t > 45 && t < 73.4 ? <Board session={session} /> : null}
+      {session && t > 73.4 && t < 83 ? <History session={session} /> : null}
+      <Close />
     </AbsoluteFill>
   )
 }

@@ -1,7 +1,7 @@
 // Builds the site into dist/, which the Worker serves as static assets. Scripts, styles and fonts
 // are bundled into dist/assets/ under content-hashed names, so they can be cached for good. Pages
-// are filled in from src/pages: `{{> name}}` includes partials/name.html, and `{{file}}` becomes
-// the hashed URL of that output, such as `{{main.css}}` or `{{landing.js}}`.
+// are filled in from src/pages: `{{> name}}` includes partials/name.html or something drawn here,
+// and `{{file}}` becomes the hashed URL of that output, such as `{{main.css}}` or `{{landing.js}}`.
 import {
   cpSync,
   mkdirSync,
@@ -15,6 +15,16 @@ import {
 import { basename, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, type BuildOptions, type Metafile } from 'esbuild'
+import {
+  agentInstructions,
+  entryLine,
+  fileView,
+  highlight,
+  opening,
+  reflow,
+} from './src/agent-view.ts'
+import { figures } from './src/figures.ts'
+import { sampleSession } from './src/sample.ts'
 
 const root = new URL('.', import.meta.url)
 const dist = new URL('dist/', root)
@@ -79,9 +89,24 @@ const preloads = (src: string) =>
 
 const read = (path: string) => readFileSync(new URL(path, pages), 'utf8')
 
+// What the landing page shows that never changes, so no script has to draw it.
+const sample = await sampleSession()
+// One entry of each kind, in the order they were posted.
+const ENTRIES = { task: 5, claim: 16, comment: 17, response: 19, cancel: 20 }
+const [greeting, instructions] = opening(reflow(agentInstructions(sample)), 3)
+const drawn = new Map([
+  ...Object.entries(figures).map(([name, svg]) => [`figure-${name}`, svg] as const),
+  ['agent-file', highlight(fileView(sample))],
+  ['agent-greeting', highlight(greeting)],
+  ['agent-instructions', highlight(instructions)],
+  ...Object.entries(ENTRIES).map(
+    ([type, seq]) => [`entry-${type}`, entryLine(sample, seq)] as const,
+  ),
+])
+
 function include(html: string): string {
-  return html.replace(/^([ \t]*)\{\{> ([\w-]+)\}\}$/gm, (_, indent: string, name: string) =>
-    include(read(`partials/${name}.html`))
+  return html.replace(/(^[ \t]*)?\{\{> ([\w-]+)\}\}/gm, (_, indent = '', name: string) =>
+    (drawn.get(name) ?? include(read(`partials/${name}.html`)))
       .trimEnd()
       .replace(/^(?=.)/gm, indent),
   )

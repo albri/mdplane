@@ -1,13 +1,16 @@
 <body class="app">
-  <a class="skip-link" href="#main">Skip to the reader</a>
-  <header class="app-bar">
-    {{> brand}}
-    <h1 class="app-title" id="app-title">Loading…</h1>
-    <div class="app-tools" id="app-tools"></div>
-    {{> theme}}
-  </header>
-  <main class="app-main" id="main">
-    <p class="app-status" id="app-status" role="status" hidden></p>
-    <div class="reader is-full" id="reader"></div>
-  </main>
+  <a class="skip-link" href="#main">Skip to the tasks</a>
+  <div class="reader" id="reader">
+    <div class="rd-frame">
+      <header class="rd-side">
+        <div class="rd-name">
+          {{> brand}}
+          <h1 class="visually-hidden">mdplane</h1>
+        </div>
+        <!-- The reader moves this into its details. -->
+        <div hidden>{{> theme}}</div>
+      </header>
+      <main class="rd-main" id="main"></main>
+    </div>
+  </div>
 </body>

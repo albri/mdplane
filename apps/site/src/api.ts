@@ -55,8 +55,6 @@ export const isPaused = (error: unknown): error is ApiError =>
 
 const JSON_ACCEPT = { Accept: 'application/json' }
 
-export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
-
 const MORE_BACKLOG = 4000
 
 export const getWorkspace = (base: string) => send<Workspace>(base, { headers: JSON_ACCEPT })
@@ -107,8 +105,8 @@ export const readFile = (base: string, path: string, at?: number) =>
     headers: JSON_ACCEPT,
   })
 
-// Bodies a reader fetches at once. Each link may make 300 requests a minute, and a reader
-// scrubbing through hundreds of versions shouldn't spend them all on ones it has passed.
+// Bodies a reader fetches at once. Each link may make 300 requests a minute, and a reader going
+// through hundreds of versions shouldn't spend them all on ones it has passed.
 const BODY_CONCURRENCY = 4
 // Bodies waiting their turn. The newest request goes first and the oldest is dropped, since a
 // reader that has moved on will ask again if it comes back.
@@ -129,7 +127,6 @@ export class Bodies implements BodySource {
   private readonly waiting = new Set<string>()
   private readonly attempts = new Map<string, number>()
   private readonly failed = new Map<string, string>()
-  private readonly settled = new Map<string, Array<() => void>>()
   // While the link is rate limited, nothing is fetched until this time.
   private waitUntil = 0
   private timer: number | undefined
@@ -149,28 +146,6 @@ export class Bodies implements BodySource {
       ...this.queue.filter((p) => p.write.contentHash !== hash),
     ].slice(0, BODY_QUEUE)
     this.pump()
-  }
-
-  // Fetches a file's current body before its write entry is known, for the file a reader opens
-  // on. If it fails, the write's own request tries again later.
-  async latest(path: string): Promise<void> {
-    try {
-      const view = await readFile(this.base, path)
-      if (view.contentHash) this.cache.set(view.contentHash, view.body)
-    } catch {
-      // Nothing to keep.
-    }
-  }
-
-  // Resolves once the body is here or has failed, so a caller can wait for it without failing.
-  load(write: Entry): Promise<void> {
-    const hash = write.contentHash
-    if (!hash || this.cache.has(hash) || this.failed.has(hash)) return Promise.resolve()
-    const done = new Promise<void>((resolve) => {
-      this.settled.set(hash, [...(this.settled.get(hash) ?? []), resolve])
-    })
-    this.want(write)
-    return done
   }
 
   retry(write: Entry): void {
@@ -221,7 +196,6 @@ export class Bodies implements BodySource {
     try {
       const view = await readFile(this.base, write.path, write.seq)
       this.cache.set(hash, view.body)
-      this.settle(hash)
     } catch (error) {
       if (this.stopped) return
       if (isRateLimited(error)) {
@@ -246,7 +220,6 @@ export class Bodies implements BodySource {
             ? "This link can't load this version any more."
             : "Couldn't load this version.",
         )
-        this.settle(hash)
       }
     } finally {
       this.loading.delete(hash)
@@ -255,11 +228,6 @@ export class Bodies implements BodySource {
         this.pump()
       }
     }
-  }
-
-  private settle(hash: string): void {
-    for (const resolve of this.settled.get(hash) ?? []) resolve()
-    this.settled.delete(hash)
   }
 }
 

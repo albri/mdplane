@@ -72,6 +72,32 @@ describe('a link that fails to authorise', () => {
   })
 })
 
+function fail(): never {
+  throw new Error('storage.internal refused the read')
+}
+
+describe('a request that fails', () => {
+  test('gives a browser a page and a script problem JSON, and neither says why', async () => {
+    const real = env.WORKSPACES
+    Object.assign(env, { WORKSPACES: { getByName: fail } })
+    try {
+      const page = await call(`/r/${MADE_UP}`, { headers: { Accept: 'text/html' } })
+      expect(page.status).toBe(500)
+      expect(page.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
+      expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'self'")
+      const html = await page.text()
+      expect(html).toContain('Something went wrong')
+      expect(html).not.toContain('refused')
+
+      const script = await call(`/r/${MADE_UP}`, { headers: { Accept: 'application/json' } })
+      expect(script.status).toBe(500)
+      expect(await json(script)).toMatchObject({ code: 'internal_error' })
+    } finally {
+      Object.assign(env, { WORKSPACES: real })
+    }
+  })
+})
+
 describe('tiers', () => {
   test('each link can only make the requests its tier allows', async () => {
     const ws = await createWorkspace()

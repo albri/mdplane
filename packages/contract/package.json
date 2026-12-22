@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./core": "./src/core.ts"
+    "./core": "./src/core.ts",
+    "./render": "./src/render.ts"
   },
   "scripts": {
     "generate": "openapi-ts && node scripts/generate-instructions.ts",

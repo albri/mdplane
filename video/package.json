@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "studio": "remotion studio",
-    "render": "remotion render mdplane mdplane.mp4 && remotion still poster poster.webp && pnpm card",
+    "studio": "pnpm sounds && remotion studio",
+    "render": "pnpm film && pnpm pictures && pnpm card",
+    "film": "pnpm sounds && remotion render mdplane mdplane.mp4",
+    "sounds": "node scripts/sounds.ts",
+    "pictures": "remotion still poster poster.webp && remotion still how-it-works how-it-works.webp && remotion still how-it-is-built how-it-is-built.webp",
     "card": "remotion still card ../apps/site/public/card.png --scale=0.625",
     "stills": "node scripts/stills.ts"
   },
@@ -15,11 +18,8 @@
     "remotion": "4.0.533"
   },
   "devDependencies": {
-    "@fontsource-variable/schibsted-grotesk": "^5.3.0",
-    "@fontsource/fragment-mono": "^5.3.0",
     "@remotion/bundler": "4.0.533",
     "@remotion/cli": "4.0.533",
-    "@remotion/fonts": "4.0.533",
     "@remotion/renderer": "4.0.533",
     "@types/node": "^22.19.0",
     "@types/react": "^19.2.0"

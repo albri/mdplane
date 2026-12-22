@@ -1,5 +1,5 @@
 // How a task's status follows from the entries that refer to it. The server uses this to accept
-// or refuse appends, and the reader uses it to replay a file, so both agree on every state.
+// or refuse appends, and the reader uses it to draw the board, so both agree on every state.
 import type { Entry, TaskView } from './generated/types.gen.ts'
 
 export const LEASE_MS = 10 * 60 * 1000

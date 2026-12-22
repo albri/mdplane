@@ -1,14 +1,11 @@
-// The reader's view of one file at any point in its history, built from the same log entries and
-// task rules the server uses.
+// A workspace as the reader shows it: its files, their tasks, and who is working. It grows one log
+// item at a time. Task states come from the contract's own rules, so the reader and the server
+// agree on every one.
 import {
   deriveTasks,
   type Entry,
-  type FileView,
   LEASE_MS,
   type LogItem,
-  pickEntries,
-  pickTasks,
-  renderFile,
   type TaskView,
   type Tier,
 } from '@mdplane/contract/core'
@@ -29,165 +26,200 @@ export type BodySource = {
 export type Session = {
   workspaceId: string
   name: string | null
-  path: string
   tier: Tier
   host: string
-  // This file's entries, oldest first.
-  entries: Entry[]
-  // Everything the link can see, so the whole chain can be checked.
+  // Everything the link can see, oldest first, so the whole chain can be checked.
   log: LogItem[]
   // File bodies by content hash. A write entry carries only the hash.
   bodies: Map<string, string>
   source?: BodySource
-  mode: 'replay' | 'live'
+  mode: 'recorded' | 'live'
   expiresAt: string | null
   timeZone?: string
 }
 
-export type Thread = {
-  task: TaskView
-  entry: Entry
-  kids: Entry[]
-  // The claim whose lease ran out, when nobody has claimed or finished the task since.
-  lapsed: Entry | null
+export type Task = TaskView & {
+  path: string
+  // Everything said about the task, starting with the entry that added it.
+  thread: Entry[]
+  // The entry that put the task where it is: the one that added it, the claim that took it, or the
+  // response or cancel that closed it.
+  turn: Entry
+  // The newest entry that says something. A renewal only keeps the lease.
+  latest: Entry
 }
 
-export type State = {
-  pos: number
-  list: Entry[]
-  // The entries since the file was last deleted, which are the ones its tasks come from.
-  life: Entry[]
-  now: number
-  write: Entry | null
-  body: string | null
-  // The delete that emptied the file, while nothing has been written since.
-  deletion: Entry | null
-  threads: Thread[]
-  // Comments that aren't about a task.
-  notes: Entry[]
+export type Agent = { name: string; latest: Entry; task: Task | null }
+
+// What a reader shows: everything when empty, a folder when it ends in a slash, or else one file.
+export const inScope = (scope: string, path: string) =>
+  scope === '' || (scope.endsWith('/') ? path.startsWith(scope) : path === scope)
+
+// A path's folder with its trailing slash, or nothing for a file at the top.
+export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
+
+// Whether an agent held the task and let its lease run out, so it's free to take again.
+export const lapsed = (task: Task) => task.status === 'open' && task.turn.type === 'claim'
+
+// A task's first line, which is what its card and its thread are headed with.
+export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''
+
+export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
+
+const leaseEnd = (claim: Entry) => Date.parse(claim.at) + LEASE_MS
+
+// Writes and deletes are signed by the link that made them, so their author isn't an agent.
+const byAgent = (entry: Entry) => entry.type !== 'write' && entry.type !== 'delete'
+
+type File = {
+  // Since the file was last deleted, which starts it over.
+  entries: Entry[]
+  threads: Map<number, Entry[]>
+  // The file's tasks, until its next entry or until a lease runs out.
+  tasks: Task[] | null
+  staleAt: number
 }
 
-export function stateAt(session: Session, pos: number, live = false): State {
-  const list = session.entries.slice(0, pos)
-  const last = list.at(-1)
-  // Replaying, time stands at the entry being shown; at the head of a live file it is now.
-  const now = live || !last ? Date.now() : Date.parse(last.at)
-  const deleted = list.findLastIndex((e) => e.type === 'delete')
-  const life = list.slice(deleted + 1)
-  const write = life.findLast((e) => e.type === 'write') ?? null
-  const deletion = write ? null : (list[deleted] ?? null)
-  const tasks = new Map(deriveTasks(life, now, LEASE_MS).map((task) => [task.seq, task]))
-  // A task's entries come after its own, so one pass in order gathers every thread.
-  const byTask = new Map<number, Thread>()
-  const notes: Entry[] = []
-  for (const e of life) {
-    if (e.type === 'task') {
-      const task = tasks.get(e.seq)
-      if (task) byTask.set(e.seq, { task, entry: e, kids: [], lapsed: null })
-    } else if (e.ref !== null) {
-      byTask.get(e.ref)?.kids.push(e)
-    } else if (e.type === 'comment') {
-      notes.push(e)
+export class Model {
+  readonly entries: Entry[] = []
+  // Claims by whoever already held the task. They keep the lease and say nothing new.
+  readonly renewals = new Set<number>()
+  // Every task's own entry, even once its file has been deleted.
+  readonly added = new Map<number, Entry>()
+  private readonly live: boolean
+  private readonly files = new Map<string, File>()
+  private readonly authors = new Map<string, { latest: Entry; order: number }>()
+
+  constructor(log: LogItem[], { live = false } = {}) {
+    this.live = live
+    for (const item of log) this.add(item)
+  }
+
+  // Time in a recorded session stands at its last entry.
+  get now(): number {
+    const last = this.entries.at(-1)
+    return this.live || !last ? Date.now() : Date.parse(last.at)
+  }
+
+  // Takes the log's next item. One outside the link's folder has nothing to show.
+  add(item: LogItem): void {
+    if (!isEntry(item)) return
+    this.entries.push(item)
+    if (byAgent(item)) {
+      const order = this.orderOf(item.author)
+      this.authors.set(item.author, { latest: item, order })
     }
+    if (item.type === 'delete') {
+      this.files.delete(item.path)
+      return
+    }
+    let file = this.files.get(item.path)
+    if (!file) {
+      file = { entries: [], threads: new Map(), tasks: null, staleAt: 0 }
+      this.files.set(item.path, file)
+    }
+    if (item.type === 'task') {
+      this.added.set(item.seq, item)
+      file.threads.set(item.seq, [item])
+    } else if (item.ref !== null) {
+      const thread = file.threads.get(item.ref)
+      if (item.type === 'claim' && thread && renews(item, thread)) this.renewals.add(item.seq)
+      thread?.push(item)
+    }
+    file.entries.push(item)
+    file.tasks = null
   }
-  for (const thread of byTask.values()) {
-    if (thread.task.status !== 'open') continue
-    const lastClaim = thread.kids.findLast((k) => k.type === 'claim')
-    thread.lapsed = lastClaim ?? null
+
+  get paths(): string[] {
+    return [...this.files.keys()].toSorted()
   }
-  return {
-    pos,
-    list,
-    life,
-    now,
-    write,
-    body: write?.contentHash ? (session.bodies.get(write.contentHash) ?? null) : null,
-    deletion,
-    threads: [...byTask.values()],
-    notes,
+
+  // Every version of a file's brief since it was last deleted, oldest first.
+  versions(path: string): Entry[] {
+    return this.files.get(path)?.entries.filter((e) => e.type === 'write') ?? []
+  }
+
+  tasks(scope = ''): Task[] {
+    return [...this.files].flatMap(([path, file]) =>
+      inScope(scope, path) ? this.derive(path, file) : [],
+    )
+  }
+
+  // Whether a task is still there to open, which it isn't once its file has been deleted.
+  has(seq: number): boolean {
+    return this.files.get(this.added.get(seq)?.path ?? '')?.threads.has(seq) ?? false
+  }
+
+  task(seq: number): Task | null {
+    const path = this.added.get(seq)?.path ?? ''
+    const file = this.files.get(path)
+    return (file && this.derive(path, file).find((task) => task.seq === seq)) ?? null
+  }
+
+  // Everyone who has posted, in the order they arrived, with the task each one holds.
+  agents(): Agent[] {
+    const held = new Map<string, Task>()
+    for (const task of this.tasks()) if (task.holder) held.set(task.holder, task)
+    return Array.from(this.authors, ([name, { latest }]) => ({
+      name,
+      latest,
+      task: held.get(name) ?? null,
+    }))
+  }
+
+  // Where an agent comes among everyone who has posted. The log only grows, so it never changes.
+  orderOf(name: string): number {
+    return this.authors.get(name)?.order ?? this.authors.size
+  }
+
+  private derive(path: string, file: File): Task[] {
+    const { now } = this
+    if (file.tasks && now < file.staleAt) return file.tasks
+    file.staleAt = Infinity
+    file.tasks = deriveTasks(file.entries, now, LEASE_MS).flatMap((view) => {
+      const thread = file.threads.get(view.seq)
+      const added = thread?.[0]
+      if (!thread || !added) return []
+      if (view.leaseExpiresAt) {
+        file.staleAt = Math.min(file.staleAt, Date.parse(view.leaseExpiresAt))
+      }
+      const news = (e: Entry) => !this.renewals.has(e.seq)
+      const turn = thread.findLast((e) => e.type !== 'comment' && news(e)) ?? added
+      return [{ ...view, path, thread, turn, latest: thread.findLast(news) ?? added }]
+    })
+    return file.tasks
   }
 }
 
-export type Counts = Record<TaskView['status'], number>
-
-export function countTasks(threads: Thread[]): Counts {
-  const counts: Counts = { done: 0, claimed: 0, open: 0, cancelled: 0 }
-  for (const { task } of threads) counts[task.status] += 1
-  return counts
+// Whether a claim renews the lease: it comes from whoever holds it, before the lease runs out. Any
+// other claim takes the task afresh, even from an author who held it before.
+function renews(claim: Entry, thread: Entry[]): boolean {
+  const last = thread.findLast((e) => e.type === 'claim')
+  return last?.author === claim.author && Date.parse(claim.at) < leaseEnd(last)
 }
 
-// A sentence, so on a narrow screen it wraps between words like any other.
-export function summary(threads: Thread[]): string {
-  if (threads.length === 0) return 'Nothing yet'
-  const c = countTasks(threads)
-  const parts = [`${c.done} of ${threads.length} done`]
-  if (c.claimed) parts.push(`${c.claimed} in progress`)
-  if (c.open) parts.push(`${c.open} open`)
-  if (c.cancelled) parts.push(`${c.cancelled} cancelled`)
-  return parts.join(', ')
+// When the last claim on a task runs out, or ran out.
+export function leaseEndOf(task: Task): number | null {
+  const claim = task.thread.findLast((e) => e.type === 'claim')
+  return claim ? leaseEnd(claim) : null
 }
 
-// The number keeps to its unit, with a non-breaking space, wherever the sentence wraps.
-export function minutesLeft(until: number, now: number): string {
-  const m = Math.ceil((until - now) / 60_000)
-  return m <= 1 ? 'under a minute left' : `${m}\u00a0min left`
-}
-
-const headOf = (log: LogItem[]) => {
-  const last = log.at(-1)
-  return { seq: last?.seq ?? 0, hash: last?.hash ?? '0'.repeat(64) }
-}
-
-// What an agent gets from `GET $URL/files/{path}` at this point, rendered by the server's code
-// and cut to the same limits.
-export function agentView(session: Session, state: State): string {
-  const { life } = state
-  const all = state.threads.map((t) => t.task)
-  const tasks = pickTasks(all)
-  const entries = pickEntries(life)
-  const view: FileView = {
-    path: session.path,
-    at: state.list.at(-1)?.seq ?? 0,
-    head: headOf(session.log),
-    version: state.write?.version ?? 1,
-    contentHash: state.write?.contentHash ?? '',
-    body: state.body ?? '',
-    since: state.list.findLast((e) => e.type === 'delete')?.seq ?? 0,
-    tasks,
-    entries,
-    omitted: { tasks: all.length - tasks.length, entries: life.length - entries.length },
-  }
-  return renderFile(view)
-}
-
-export const leaseEnd = (claim: Entry) => Date.parse(claim.at) + LEASE_MS
-
-// Whether the claim at `i` in a task's thread renews the lease: it comes from whoever holds it,
-// before the lease runs out. Any other claim takes the task afresh, with a new token, even from
-// an author who held it before.
-export function renews(kids: Entry[], i: number): boolean {
-  const kid = kids[i]
-  if (kid?.type !== 'claim') return false
-  const last = kids.slice(0, i).findLast((k) => k.type === 'claim')
-  return last?.author === kid.author && Date.parse(kid.at) < leaseEnd(last)
-}
-
-// One entry as a sentence, for screen readers and titles.
+// One entry as a sentence, for screen readers.
 export function describe(entry: Entry): string {
   const { author, ref } = entry
   switch (entry.type) {
     case 'write':
-      return `${author} wrote version ${entry.version ?? 1} of the body`
+      return `The brief of ${entry.path} is at version ${entry.version ?? 1}`
     case 'delete':
-      return `${author} deleted the file`
+      return `${entry.path} was deleted`
     case 'task':
       return `${author} added task #${entry.seq}`
     case 'claim':
-      return `${author} claimed task #${ref}`
+      return `${author} started task #${ref}`
     case 'comment':
-      return ref === null ? `${author} commented` : `${author} commented on task #${ref}`
+      return ref === null ? `${author} posted` : `${author} posted on task #${ref}`
     case 'response':
-      return `${author} responded to task #${ref}`
+      return `${author} finished task #${ref}`
     case 'cancel':
       return `${author} cancelled task #${ref}`
   }

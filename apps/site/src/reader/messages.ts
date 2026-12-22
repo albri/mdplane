@@ -1,0 +1,158 @@
+// Rows of messages, for the messages view and for a task's thread.
+import type { Entry } from '@mdplane/contract/core'
+import { html, nothing, type TemplateResult } from 'lit-html'
+import { classMap } from 'lit-html/directives/class-map.js'
+import { repeat } from 'lit-html/directives/repeat.js'
+import { titleOf } from '../model.ts'
+import type { Row } from './feed.ts'
+import { count } from './format.ts'
+import { avatar, type Show } from './parts.ts'
+import type { Scroller } from './scroller.ts'
+
+// A message longer than either is cut to its first lines, with a button for the rest.
+const LONG = { characters: 700, lines: 10 }
+// Tasks named when several were added together. The rest are counted.
+const NAMED = 6
+
+// The words before a message that say what it did to its task.
+const DID: Partial<Record<Entry['type'], string>> = {
+  claim: 'Started',
+  response: 'Finished',
+  cancel: 'Cancelled',
+}
+
+// A task's title as a way to open it. A deleted file's tasks can't be opened.
+function taskLink(seq: number, show: Show, extra = ''): TemplateResult {
+  const title = `${titleOf(show.model.added.get(seq)?.body ?? null)}${extra}`
+  return show.model.has(seq)
+    ? html`<button type="button" class="task-link" @click=${() => show.open(seq)}>${title}</button>`
+    : html`<span class="task-link">${title}</span>`
+}
+
+function text(entry: Entry, show: Show): TemplateResult | typeof nothing {
+  const body = entry.body?.trimEnd()
+  if (!body) return nothing
+  const lines = body.split('\n').length
+  const cut = (body.length > LONG.characters || lines > LONG.lines) && !show.expanded.has(entry.seq)
+  // Kept on one line: the text keeps its own spaces and line breaks, so any added here would show.
+  return html`<p class=${classMap({ 'msg-text': true, 'is-cut': cut })}>${body}</p>
+    ${
+      cut
+        ? html`<button type="button" class="linkbtn" @click=${() => show.expand(entry.seq)}>
+            Show all${lines > LONG.lines ? ` ${count(lines)} lines` : ''}
+          </button>`
+        : nothing
+    }`
+}
+
+// The task a message is about, and the file, unless what's in view already says so.
+function subject(entry: Entry, show: Show): TemplateResult | typeof nothing {
+  const place = show.place(entry.path)
+  if (entry.ref === null) return place ? html`<p class="msg-about">${place}</p>` : nothing
+  return html`<p class="msg-about">${taskLink(entry.ref, show, place && `, ${place}`)}</p>`
+}
+
+function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): TemplateResult {
+  const did = DID[entry.type]
+  return html`<li class=${classMap({ msg: true, 'is-joined': joined })} data-seq=${entry.seq}>
+    ${
+      joined
+        ? html`<span class="visually-hidden">${entry.author}, ${show.time(entry.at)}</span>`
+        : html`${avatar(entry.author, show.model.orderOf(entry.author))}
+            <p class="msg-who">
+              <b>${entry.author}</b> <time datetime=${entry.at}>${show.time(entry.at)}</time>
+            </p>
+            ${inThread ? nothing : subject(entry, show)}`
+    }
+    <div class="msg-body">
+      ${did ? html`<span class="did" data-type=${entry.type}>${did}</span>` : nothing}
+      ${text(entry, show)}
+    </div>
+  </li>`
+}
+
+function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult {
+  const [first] = entries
+  if (!first) return html``
+  const place = show.place(first.path)
+  const line = (what: unknown) =>
+    html`<p class="aside-line">
+      <b>${first.author}</b> ${what} <time datetime=${first.at}>${show.time(first.at)}</time>
+    </p>`
+  if (inThread) {
+    // The heading above the thread has the task's first line, so this has the rest.
+    const rest = (first.body ?? '').trim().slice(titleOf(first.body).length).trim()
+    return html`<li class="aside">
+      ${line('added this task')} ${rest ? text({ ...first, body: rest }, show) : nothing}
+    </li>`
+  }
+  if (entries.length === 1) {
+    return html`<li class="aside" data-seq=${first.seq}>
+      ${line(html`<span>added</span> ${taskLink(first.seq, show)}`)}
+    </li>`
+  }
+  return html`<li class="aside" data-seq=${first.seq}>
+    ${line(`added ${count(entries.length)} tasks${place && ` to ${place}`}`)}
+    <ul>
+      ${entries.slice(0, NAMED).map(
+        // The first brings the whole row in, and each one after it only its own line.
+        ({ seq }) =>
+          html`<li data-seq=${seq === first.seq ? nothing : seq}>${taskLink(seq, show)}</li>`,
+      )}
+      ${entries.length > NAMED ? html`<li>and ${count(entries.length - NAMED)} more</li>` : nothing}
+    </ul>
+  </li>`
+}
+
+function row(item: Row, show: Show, inThread: boolean): TemplateResult {
+  switch (item.kind) {
+    case 'day':
+      return html`<li class="mark">${show.day(item.at)}</li>`
+    case 'new':
+      return html`<li class="mark is-new">New since your last visit</li>`
+    case 'renewed':
+      return html`<li class="aside"><p>Still working at ${show.time(item.at)}</p></li>`
+    case 'added':
+      return added(item.entries, show, inThread)
+    case 'message':
+      return message(item.entry, item.joined, show, inThread)
+    case 'file': {
+      const { seq, type, version, path, at } = item.entry
+      const what =
+        type === 'delete'
+          ? 'was deleted'
+          : version === 1
+            ? 'was created'
+            : `brief updated to version ${version}`
+      return html`<li class="aside" data-seq=${seq}>
+        <p class="aside-line">
+          <b>${path}</b> <span>${what}</span> <time datetime=${at}>${show.time(at)}</time>
+        </p>
+      </li>`
+    }
+  }
+}
+
+export function messages(
+  rows: Row[],
+  scroller: Scroller,
+  show: Show,
+  { label, inThread = false }: { label: string; inThread?: boolean },
+): TemplateResult {
+  return html`<div
+    class="feed"
+    tabindex="0"
+    role="region"
+    aria-label=${label}
+    @scroll=${scroller.onScroll}
+  >
+    <ol class="rows">
+      ${repeat(
+        scroller.visible(rows),
+        (item) => item.key,
+        (item) => row(item, show, inThread),
+      )}
+    </ol>
+    ${rows.length === 0 ? html`<p class="none">No messages match.</p>` : nothing}
+  </div>`
+}

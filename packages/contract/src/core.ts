@@ -1,6 +1,5 @@
-// Everything except the Zod schemas, for code that ships to browsers and wants to stay small.
+// What browser code needs of the contract: no Zod schemas, and none of the text agents read, which
+// is in render.ts. Each would weigh on every page that imports this.
 export * from './chain.ts'
 export type * from './generated/types.gen.ts'
-export { instructions, start } from './generated/instructions.gen.ts'
-export * from './render.ts'
 export * from './tasks.ts'

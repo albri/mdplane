@@ -1,0 +1,165 @@
+// How the reader stands: whether it's live, and whether the history checks out. It's one quiet
+// button until something is wrong, and it opens on the details.
+import { html, nothing, type TemplateResult } from 'lit-html'
+import { classMap } from 'lit-html/directives/class-map.js'
+import type { LiveStatus, Session } from '../model.ts'
+import { notifications } from '../notify.ts'
+import { count, plural } from './format.ts'
+import type { Verdict } from './history-check.ts'
+
+// The most entries a workspace holds, and how many are close enough to it to say so.
+const FULL = 10_000
+const NEARLY = 8000
+
+const TIERS = {
+  r: 'Read: view, search and watch',
+  a: 'Append: read and add to the log',
+  w: 'Write: everything, including briefs and links',
+} as const
+
+export const LIVE = {
+  connecting: 'Connecting…',
+  live: 'Live',
+  reconnecting: 'Reconnecting…',
+  ended: 'Ended',
+} as const
+
+type Bad = Extract<Verdict, { at: number }>
+
+const isBad = (verdict: Verdict): verdict is Bad =>
+  verdict.state === 'broken' || verdict.state === 'changed'
+
+const heading = ({ state, at }: Bad) => `History ${state} at #${at}`
+
+// What the check found, as a sentence.
+export function finding(verdict: Verdict, entries: number): string {
+  switch (verdict.state) {
+    case 'checking':
+      return 'Checking the history…'
+    case 'unsupported':
+      return "This browser can't check the history."
+    case 'ok':
+      return `${entries === 1 ? 'The entry matches its hash' : `All ${count(entries)} entries match their hashes`}. Checked in your browser.`
+    case 'broken':
+      return `Entry #${verdict.at} doesn't match its hash, so it or an entry before it was edited.`
+    case 'changed':
+      return `Entry #${verdict.at} isn't the one this browser checked on an earlier visit, so the history was rewritten from there.`
+  }
+}
+
+function note(verdict: Verdict, entries: number): string {
+  if (verdict.state === 'checking') return 'Checking…'
+  if (isBad(verdict)) return heading(verdict)
+  if (entries >= NEARLY) return `${count(entries)} of ${count(FULL)} entries`
+  return `${plural(entries, 'entry', 'entries')}${verdict.state === 'ok' ? ' checked' : ''}`
+}
+
+export function standing(
+  session: Session,
+  status: LiveStatus,
+  verdict: Verdict,
+  { id, open, toggle }: { id: string; open: boolean; toggle: () => void },
+): TemplateResult {
+  const entries = session.log.length
+  const live = session.mode === 'live'
+  return html`<button
+    type="button"
+    class=${classMap({ standing: true, 'is-bad': isBad(verdict), 'is-full': entries >= NEARLY })}
+    aria-expanded=${String(open)}
+    aria-controls=${open ? `${id}-details` : nothing}
+    @click=${toggle}
+  >
+    <span class="live" data-status=${live ? status : 'recorded'}
+      >${live ? LIVE[status] : 'Recorded'}</span
+    >
+    <span class="standing-note">${note(verdict, entries)}</span>
+  </button>`
+}
+
+// A link as the page shows it: where it points, with the key hidden.
+export const maskedLink = (host: string, tier: string, workspaceId: string): TemplateResult =>
+  html`<span class="masked"
+    >${host}/${tier}/<b>${workspaceId}</b><span aria-hidden="true">.••••</span
+    ><span class="visually-hidden">, key hidden</span></span
+  >`
+
+// Whether the page may call someone back to it, which only a live workspace has reason to.
+function notificationsRow(change: () => void): TemplateResult | typeof nothing {
+  const state = notifications()
+  if (!state) return nothing
+  return html`<div>
+    <dt>Notifications</dt>
+    <dd>
+      ${
+        state === 'blocked'
+          ? 'This browser blocks them for mdplane. Its settings for this site can allow them.'
+          : html`When the work is done or a claim runs out, if you're in another window.
+              <button type="button" class="linkbtn" @click=${change}>
+                ${state === 'on' ? 'Turn off' : 'Turn on'}
+              </button>`
+      }
+    </dd>
+  </div>`
+}
+
+export function details(
+  session: Session,
+  verdict: Verdict,
+  {
+    id,
+    date,
+    theme,
+    notify,
+  }: { id: string; date: (at: string) => string; theme: unknown; notify: () => void },
+): TemplateResult {
+  const last = session.log.at(-1)
+  return html`<div class="details" id=${`${id}-details`}>
+    <dl class="kv">
+      <div>
+        <dt>History</dt>
+        <dd class=${isBad(verdict) ? 'is-bad' : nothing}>
+          ${last ? finding(verdict, session.log.length) : 'No entries yet.'}
+        </dd>
+      </div>
+      ${
+        last
+          ? html`<div>
+              <dt>Latest hash</dt>
+              <dd class="mono">${last.hash.slice(0, 16)}</dd>
+            </div>`
+          : nothing
+      }
+      <div>
+        <dt>Your link</dt>
+        <dd>
+          ${TIERS[session.tier]}<br />${maskedLink(session.host, session.tier, session.workspaceId)}
+        </dd>
+      </div>
+      ${
+        session.expiresAt
+          ? html`<div>
+              <dt>Deletes itself</dt>
+              <dd>${date(session.expiresAt)}</dd>
+            </div>`
+          : nothing
+      }
+      ${session.mode === 'live' ? notificationsRow(notify) : nothing}
+      ${
+        theme
+          ? html`<div>
+              <dt>Colour theme</dt>
+              <dd>${theme}</dd>
+            </div>`
+          : nothing
+      }
+    </dl>
+  </div>`
+}
+
+// A history that doesn't check out is the one thing the reader shouts about.
+export const alarm = (verdict: Verdict): TemplateResult | typeof nothing =>
+  isBad(verdict)
+    ? html`<p class="alarm" role="alert">
+        <strong>${heading(verdict)}.</strong> ${finding(verdict, 0)}
+      </p>`
+    : nothing

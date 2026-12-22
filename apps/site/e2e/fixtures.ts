@@ -1,5 +1,5 @@
 import { AxeBuilder } from '@axe-core/playwright'
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type Locator, type Page } from '@playwright/test'
 
 // Every test fails on a console error, which includes any content security policy or Trusted
 // Types violation, and on an uncaught exception. A page's own status, like the 404 page's, is
@@ -29,6 +29,15 @@ export const test = base.extend<{ errors: string[]; failing: RegExp[] }>({
 export { expect }
 
 export async function expectAccessible(page: Page): Promise<void> {
+  // Something still fading in or out has less contrast than it's drawn with.
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((animation) => animation instanceof CSSTransition)
+        .map((transition) => transition.finished),
+    ),
+  )
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze()
@@ -37,8 +46,37 @@ export async function expectAccessible(page: Page): Promise<void> {
   )
 }
 
-// On a phone the reader shows its panels one at a time.
-export async function showPanel(page: Page, name: 'File' | 'History'): Promise<void> {
-  const toggle = page.getByRole('group', { name: 'Show' }).getByRole('button', { name })
-  if (await toggle.isVisible()) await toggle.click()
+export type View = 'Board' | 'Messages' | 'Brief'
+
+// The reader's parts, found as someone using it finds them.
+export const reader = (root: Page | Locator) => ({
+  // Whether it's live.
+  status: root.locator('.live'),
+  // What the history check found, in a few words.
+  checked: root.locator('.standing-note'),
+  // The button both are on, which opens the details.
+  standing: root.locator('.standing'),
+  said: root.locator('.reader > [role="status"], :scope > [role="status"]'),
+  column: (name: 'open' | 'claimed' | 'done') => root.locator(`.col[data-column="${name}"]`),
+  card: (task: number) => root.locator(`.card[data-task="${task}"]`),
+  thread: root.locator('.thread'),
+  messages: root.getByRole('region', { name: 'Messages' }),
+  show: (view: View) =>
+    root.getByRole('group', { name: 'View' }).getByRole('button', { name: view }).click(),
+})
+
+// Picks a file from the sidebar, or from the menu that takes its place on a phone.
+export async function pickFile(page: Page, path: string): Promise<void> {
+  const menu = page.getByRole('combobox', { name: 'File' })
+  if (await menu.isVisible()) await menu.selectOption(path)
+  else {
+    await page
+      .getByRole('navigation', { name: 'Files and agents' })
+      .getByRole('button', { name: path })
+      .click()
+  }
 }
+
+// How far an element's content runs past its sides.
+export const sideways = (target: Locator) =>
+  target.evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth))

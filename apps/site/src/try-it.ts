@@ -1,5 +1,5 @@
-// "Try it with your agent": a real workspace made from the landing page, a prompt that hands its
-// write link to an agent, and the page's reader following the workspace live. The agent sets the
+// "Try it with your agent": a real workspace made from the landing page, and a prompt that hands its
+// write link to an agent, while the reader on the page follows the workspace. The agent sets the
 // job; the page writes in the workspace only if you run its scripted agent instead. Links are
 // never shown in full; the buttons copy them. The dialog keeps the workspace for as long as the
 // page is open, so a link pushed off the clipboard can be copied again.
@@ -7,15 +7,9 @@ import type { CreateWorkspaceResponse } from '@mdplane/contract/core'
 import { html, nothing, render, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import { append, createFile, createWorkspace, isPaused, isRateLimited, parseLink } from './api.ts'
-import { $, $as, $$, copyText, dateTime, scrollBehavior } from './dom.ts'
-import { watch, type Watch } from './live.ts'
-import type { Session } from './model.ts'
-import type { Reader } from './reader.ts'
-
-const SAMPLE_TITLE = 'One session, start to finish'
-const SAMPLE_TEXT =
-  'A lead agent and four others work through the 2.4 release checklist. Drag the timeline to see any moment.'
-const WAITING = 'Waiting for your agent to write the brief…'
+import { $, $as, $$, copyText, dateTime } from './dom.ts'
+import { maskedLink } from './reader/standing.ts'
+import type { Stage } from './stage.ts'
 
 // What each link can do, in the words of the permissions table on the page.
 const LINKS = [
@@ -50,30 +44,19 @@ const linksText = (workspace: CreateWorkspaceResponse) =>
     ...LINKS.map(({ tier, name, can }) => `\n${name}: ${workspace.links[tier]}\n${can}`),
   ].join('\n')
 
-// A link as the page shows it: where it points, with the key hidden.
-function masked(link: string): TemplateResult {
-  const { host } = new URL(link)
+function masked(link: string): TemplateResult | typeof nothing {
   const info = parseLink(link)
-  return html`<span class="masked"
-    >${host}/${info?.tier}/<b>${info?.workspaceId}</b><span aria-hidden="true">.••••</span></span
-  >`
+  return info ? maskedLink(new URL(link).host, info.tier, info.workspaceId) : nothing
 }
 
-export function initTryIt(hero: Reader, sample: Session): void {
+export function initTryIt(stage: Stage): void {
   const dialog = $as(HTMLDialogElement, '#try')
   const body = $('#try-body')
-  const stageTitle = $('#stage-h')
-  const stageText = $('#stage-text')
-  const stageReader = $as(HTMLAnchorElement, '#stage-reader')
-  const heroFrame = $('#hero-reader')
-  const backButton = $as(HTMLButtonElement, '#back-sample')
-  const linksButton = $as(HTMLButtonElement, '#open-links')
   let phase: Phase = { name: 'start' }
   let copied: string | null = null
   // Shown when the browser won't copy, so the text can be copied by hand.
   let manual: string | null = null
   let announcement = ''
-  let following: Watch | null = null
 
   const draw = () => render(template(), body)
   const set = (next: Phase, say = '') => {
@@ -122,50 +105,19 @@ export function initTryIt(hero: Reader, sample: Session): void {
     }
   }
 
-  async function follow(workspace: CreateWorkspaceResponse, scripted: boolean): Promise<void> {
-    const read = parseLink(workspace.links.read)
-    if (!read) return
+  async function watchHere(workspace: CreateWorkspaceResponse, scripted: boolean): Promise<void> {
     dialog.close()
-    following?.stop()
-    following = null
-    hero.touched = true
-    const working = scripted
-      ? 'A scripted agent is setting a job and working through it.'
-      : "Your agent's entries appear here as it works."
-    // The heading changes before focus moves to the stage, so focus announces the new one.
-    stageTitle.textContent = 'Your workspace, live'
-    stageText.textContent = 'Connecting to your workspace…'
-    backButton.hidden = false
-    linksButton.hidden = false
-    const stage = $('#stage')
-    stage.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
-    stage.focus({ preventScroll: true })
+    const connected = await stage.follow(
+      workspace.links.read,
+      scripted
+        ? 'A scripted agent is setting a job and working through it.'
+        : "Your agent's work appears here as it happens.",
+    )
+    if (!scripted || !connected) return
     try {
-      following = await watch(read, hero, {
-        // Until the agent writes its first file there is nothing to show, not even an empty file.
-        onFiles: () => {
-          heroFrame.hidden = false
-          stageText.textContent = working
-        },
-        onStatus: (status) => {
-          if (status === 'ended')
-            stageText.textContent = 'This workspace has expired or its link was revoked.'
-        },
-      })
+      await runScriptedAgent(workspace.links.write)
     } catch {
-      stageText.textContent =
-        "Couldn't connect to your workspace. Check your connection and try again."
-      return
-    }
-    const empty = following.files().length === 0
-    heroFrame.hidden = empty
-    stageText.textContent = empty ? WAITING : working
-    stageReader.href = workspace.links.read
-    if (scripted) {
-      runScriptedAgent(workspace.links.write).catch(() => {
-        stageText.textContent =
-          'The scripted agent stopped: a request failed. Try it again from Your links.'
-      })
+      stage.say('The scripted agent stopped: a request failed. Try it again from Your links.')
     }
   }
 
@@ -260,7 +212,7 @@ export function initTryIt(hero: Reader, sample: Session): void {
                     ? html`<p class="dlg-error" role="alert">${phase.error}</p>`
                     : nothing
                 }
-                <details class="curl">
+                <details class="curl disclosure">
                   <summary>Or with curl</summary>
                   <pre class="code" tabindex="0">curl -X POST ${location.origin}/workspaces</pre>
                 </details>`,
@@ -284,21 +236,21 @@ export function initTryIt(hero: Reader, sample: Session): void {
           'Watch it work',
           workspace
             ? html`<p>
-                  Its entries appear in the reader on this page. No agent to hand? A scripted one
-                  sets a job and makes the same requests from your browser.
+                  Its work appears in the reader on this page. No agent to hand? A scripted one sets
+                  a job and makes the same requests from your browser.
                 </p>
                 <div class="dlg-actions">
                   <button
                     type="button"
                     class="btn btn-quiet btn-sm"
-                    @click=${() => void follow(workspace, false)}
+                    @click=${() => void watchHere(workspace, false)}
                   >
                     Watch here
                   </button>
                   <button
                     type="button"
                     class="btn btn-quiet btn-sm"
-                    @click=${() => void follow(workspace, true)}
+                    @click=${() => void watchHere(workspace, true)}
                   >
                     Run a scripted agent
                   </button>
@@ -323,22 +275,9 @@ export function initTryIt(hero: Reader, sample: Session): void {
     button.addEventListener('click', () => {
       if (phase.name === 'start') set({ name: 'start' })
       dialog.showModal()
-      if (button === linksButton) $('#try-copy-all', body).focus()
+      if (button.id === 'stage-links') $('#try-copy-all', body).focus()
     })
   }
-
-  backButton.addEventListener('click', () => {
-    following?.stop()
-    following = null
-    hero.load(sample)
-    heroFrame.hidden = false
-    stageTitle.textContent = SAMPLE_TITLE
-    stageText.textContent = SAMPLE_TEXT
-    stageReader.href = '/demo'
-    backButton.hidden = true
-    linksButton.hidden = true
-    stageReader.focus()
-  })
 
   draw()
 }
