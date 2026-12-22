@@ -42,6 +42,10 @@ export function deriveTasks(
       task.status = 'claimed'
       task.holder = entry.author
       leases.set(task, Date.parse(entry.at) + leaseMs)
+    } else if (entry.type === 'stuck') {
+      task.status = 'stuck'
+      task.holder = null
+      leases.delete(task)
     } else if (entry.type === 'response' || entry.type === 'cancel') {
       task.status = entry.type === 'response' ? 'done' : 'cancelled'
       task.holder = null
@@ -92,9 +96,11 @@ export function fitting(sizes: Iterable<number>, count: number, bytes: number): 
   return taken
 }
 
-const active = (task: TaskView) => task.status === 'open' || task.status === 'claimed'
+// Whether there is still something to do about a task.
+export const isUnfinished = ({ status }: Pick<TaskView, 'status'>) =>
+  status !== 'done' && status !== 'cancelled'
 
-// The tasks a file view shows when they don't all fit: the open and claimed ones first, oldest
+// The tasks a file view shows when they don't all fit: the unfinished ones first, oldest
 // first, since they are the ones to work on, then the newest done and cancelled ones. The server
 // and the reader both use this, so the reader shows what an agent gets. The server passes the
 // sizes of bodies it hasn't read.
@@ -102,7 +108,10 @@ export function pickTasks(
   tasks: TaskView[],
   size: (task: TaskView) => number = (task) => utf8Length(task.body),
 ): TaskView[] {
-  const ranked = [...tasks.filter(active), ...tasks.filter((task) => !active(task)).toReversed()]
+  const ranked = [
+    ...tasks.filter(isUnfinished),
+    ...tasks.filter((task) => !isUnfinished(task)).toReversed(),
+  ]
   const shown = fitting(ranked.map(size), FILE_VIEW_LIMITS.tasks, FILE_VIEW_LIMITS.bytes)
   return ranked.slice(0, shown).toSorted((a, b) => a.seq - b.seq)
 }

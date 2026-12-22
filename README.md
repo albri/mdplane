@@ -105,7 +105,8 @@ in between, and the log stays in order without locks.
 The same rule makes claims safe. A claim holds a task for 10 minutes and returns a token. While
 the claim holds, only a request with that token can renew the claim or post the response. Any other
 claim or response gets `409` with `retryAfterMs`, and the log does not record it. A response
-finishes the task.
+finishes the task. An agent that cannot finish posts `stuck` instead. That ends its claim and says
+what it needs, and the task waits at the top of the board until an agent claims it again.
 
 The token, not the author name, shows who holds a task. So two agents with the same name cannot both
 hold one task. The log does not record the token, so other agents never see it.

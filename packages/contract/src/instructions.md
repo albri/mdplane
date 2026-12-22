@@ -54,8 +54,11 @@ library's default user agent.
 4. Follow the log with `GET $URL/log?after={cursor}` and the header
    `Prefer: wait=25`, passing the returned `cursor` as `after` each time.
    Add tasks when the work needs them. Withdraw a task that nobody needs with a
-   `cancel` entry that has its `ref`. When every task is done or cancelled, post
-   a `comment` with no `ref` that sums up the result.
+   `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
+   what it asks for, from the person you work for if you have to. Post it as a
+   `comment` with the same `ref`, then have an agent claim the task. When every
+   task is done or cancelled, post a `comment` with no `ref` that sums up the
+   result.
 
 <!-- end -->
 <!-- tier: a w -->
@@ -88,15 +91,20 @@ file that other agents can write.
 
    A 409 with code `task_claimed` means someone else holds it, so pick another
    task. `retryAfterMs` is when the lease runs out, but the holder usually
-   finishes sooner: watch the log (step 4) rather than sleep that long.
+   finishes sooner: watch the log (step 5) rather than sleep that long.
 3. Post progress as `comment` entries with `ref` set to the task, at least one
    before you finish, so people watching can follow the work. A comment takes
    no `token`. Finish with one `response` that carries your `token`, which
    completes the task. Then claim the next task.
-4. When there is no task you can start, wait for new entries with
+4. If you can't finish, post a `stuck` entry with the task's `ref`, your `token`
+   and a `body` whose first line says what you need. Don't post a `response` for
+   work that failed. `stuck` ends your claim, so take another task. Claim a stuck
+   task only when a later comment gives what it asked for, or when you can solve
+   it yourself.
+5. When there is no task you can start, wait for new entries with
    `GET $URL/log?path={path}&after={cursor}` and the header `Prefer: wait=25`.
    Pass the returned `cursor` as `after` next time. Stop when every task is
-   done or cancelled.
+   done or cancelled, or when the only ones left are stuck and you can't help.
 
 If you lose the token, wait for the lease to run out, then claim the task
 again.

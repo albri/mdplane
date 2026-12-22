@@ -66,6 +66,27 @@ describe('what is worth coming back for', () => {
     expect(between(log, 2, 4)).toBeNull()
   })
 
+  test('is an agent that is stuck, until someone takes the task up again', () => {
+    const log = entries([
+      [0, 'task', LEAD, { body: 'Deploy billing' }],
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'stuck', CODEX, { ref: 1, body: 'It needs approval.\nI asked at 09:02.' }],
+      [3, 'stuck', CLAUDE, { ref: 2 }],
+      [4, 'cancel', LEAD, { ref: 2 }],
+      [5, 'claim', CLAUDE, { ref: 1 }],
+    ])
+    expect(between(log, 3, 4)).toEqual({
+      seq: 4,
+      text: 'codex@ci is stuck on “Deploy billing”: It needs approval.',
+    })
+    expect(between(log, 3, 5)?.text).toBe('2 tasks are stuck.')
+    // Nothing is left that an agent can do, so the job has stopped without being done.
+    expect(between(log, 5, 6)?.text).toBe('The rest is done, but 1 task is still stuck.')
+    expect(between(log, 6, 7)).toBeNull()
+    expect(between(log, 3, 7)).toBeNull()
+  })
+
   test('is one thing when several claims run out together', () => {
     const log = entries([
       [0, 'task', LEAD],

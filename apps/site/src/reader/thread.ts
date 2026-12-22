@@ -13,6 +13,8 @@ function standing(task: Task, time: Show['time']): string {
   switch (status) {
     case 'claimed':
       return `${turn.author} has it until ${until}`
+    case 'stuck':
+      return `${turn.author} needs help since ${time(turn.at)}`
     case 'done':
       return `finished by ${turn.author} at ${time(turn.at)}`
     case 'cancelled':

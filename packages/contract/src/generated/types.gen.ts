@@ -132,7 +132,7 @@ export type FileView = {
     since: number;
     /**
      * The file's tasks, oldest first. When they don't all fit in 100
-     * tasks and 128 KiB of bodies, the open and claimed ones come
+     * tasks and 128 KiB of bodies, the unfinished ones come
      * first, oldest first, then the newest done and cancelled ones.
      *
      */
@@ -162,7 +162,12 @@ export type TaskView = {
     author: Author;
     body: string;
     createdAt: string;
-    status: 'open' | 'claimed' | 'done' | 'cancelled';
+    /**
+     * A `stuck` task waits for what its newest `stuck` entry asks for.
+     * Nobody holds it, and a claim takes it up again.
+     *
+     */
+    status: 'open' | 'claimed' | 'stuck' | 'done' | 'cancelled';
     /**
      * Who holds the lease while the task is claimed.
      */
@@ -181,6 +186,8 @@ export type AppendRequest = ({
 } & ClaimAppend) | ({
     type: 'comment';
 } & CommentAppend) | ({
+    type: 'stuck';
+} & StuckAppend) | ({
     type: 'response';
 } & ResponseAppend) | ({
     type: 'cancel';
@@ -211,6 +218,18 @@ export type CommentAppend = {
     author: Author;
     ref?: Seq;
     body: EntryBody;
+};
+
+export type StuckAppend = {
+    path: FilePath;
+    type: 'stuck';
+    author: Author;
+    ref: Seq;
+    body: EntryBody;
+    /**
+     * The token from your claim, needed while the task is claimed.
+     */
+    token?: ClaimToken;
 };
 
 export type ResponseAppend = {
@@ -247,7 +266,7 @@ export type Lease = {
     token: ClaimToken;
 };
 
-export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'response' | 'cancel';
+export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'stuck' | 'response' | 'cancel';
 
 /**
  * One change to the workspace. `write` entries carry the new body's

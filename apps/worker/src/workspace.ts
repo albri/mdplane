@@ -14,6 +14,7 @@ import {
   type FileView,
   GENESIS,
   type Head,
+  isUnfinished,
   type Lease,
   type Link,
   type LiveClose,
@@ -49,7 +50,7 @@ export type Result<T> =
 
 export type NewLink = { id: string; tier: Tier; folder: string | null; secretHash: string }
 export type LogQuery = { path?: string | undefined; after: number; limit: number }
-// `tasks` holds each file's open and claimed tasks, with only as much of each body as the summary
+// `tasks` holds each file's unfinished tasks, with only as much of each body as the summary
 // shows, and `counts` tallies all of them. Both are empty when the overview is asked for without
 // tasks.
 export type Overview = {
@@ -450,7 +451,8 @@ export class Workspace extends DurableObject<Env> {
       .exec<TaskSource>(
         `SELECT seq, at, type, author, ref, ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
          FROM entries
-         WHERE path = ? AND seq > ? AND seq <= ? AND type IN ('task', 'claim', 'response', 'cancel')
+         WHERE path = ? AND seq > ? AND seq <= ?
+           AND type IN ('task', 'claim', 'stuck', 'response', 'cancel')
          ORDER BY seq`,
         ...(bodyChars > 0 ? [bodyChars] : []),
         path,
@@ -477,7 +479,7 @@ export class Workspace extends DurableObject<Env> {
       if (!state) continue
       const all = this.tasks(file.path, state.since, head.seq, Date.now(), SUMMARY_CHARS)
       counts[file.path] = tallyTasks(all)
-      tasks[file.path] = all.filter((task) => task.status === 'open' || task.status === 'claimed')
+      tasks[file.path] = all.filter(isUnfinished)
     }
     return ok({ workspace, tasks, counts })
   }
@@ -693,12 +695,11 @@ export class Workspace extends DurableObject<Env> {
       if (!task) {
         return fail(422, 'invalid_ref', `Entry ${ref} is not a task in ${request.path}.`)
       }
-      const closed = task.status === 'done' || task.status === 'cancelled'
-      if (closed && request.type !== 'comment') {
+      if (!isUnfinished(task) && request.type !== 'comment') {
         return fail(409, 'task_closed', `Task ${ref} is ${task.status}.`)
       }
       // Only the token proves who holds a lease. Authors are labels, and two agents can share one.
-      const guarded = request.type === 'claim' || request.type === 'response'
+      const guarded = request.type !== 'comment' && request.type !== 'cancel'
       if (task.status === 'claimed' && guarded) {
         const held = this.leaseToken(ref)
         const offered = 'token' in request ? request.token : undefined
@@ -750,7 +751,9 @@ export class Workspace extends DurableObject<Env> {
       }
       this.lookBy(Date.parse(lease.expiresAt))
     }
-    if (request.type === 'response' || request.type === 'cancel') this.lookBy(now + SETTLE_MS)
+    if (request.type === 'stuck' || request.type === 'response' || request.type === 'cancel') {
+      this.lookBy(now + SETTLE_MS)
+    }
     if (key) {
       const saved: SavedAnswer = { seq: entry.seq, lease }
       this.sql.exec(

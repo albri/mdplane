@@ -1,11 +1,12 @@
 // What is worth calling someone back for. The server uses this for push notifications and the
 // reader for the ones a page makes itself, so both say the same thing.
 import type { Entry, TaskView } from './generated/types.gen.ts'
+import { isUnfinished } from './tasks.ts'
 
 // A task with the entry that put it where it is: the one that added it, the claim that took it, or
-// the response or cancel that closed it.
+// the stuck, response or cancel that ended that claim.
 export type Turned = Pick<TaskView, 'seq' | 'status' | 'body'> & {
-  turn: Pick<Entry, 'seq' | 'author'>
+  turn: Pick<Entry, 'seq' | 'author' | 'body'>
 }
 export type News = { seq: number; text: string }
 
@@ -16,17 +17,33 @@ export type PushMessage = { id: string; name: string; text: string }
 // A task's first line, which is what its card and its thread are headed with.
 export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''
 
-const waiting = ({ status }: Turned) => status === 'open' || status === 'claimed'
-
 // Compares the tasks with how they stood at an earlier look, when the log ended at `seen`. The
 // answer carries the entry that brought it about.
 export function news(was: Turned[], now: Turned[], seen: number): News | null {
+  // First, because only the person watching may be able to help.
+  const [stuck, ...others] = now.filter((t) => t.status === 'stuck' && t.turn.seq > seen)
+  if (stuck) {
+    const { seq, author, body } = stuck.turn
+    return {
+      seq,
+      text:
+        others.length > 0
+          ? `${others.length + 1} tasks are stuck.`
+          : `${author} is stuck on “${titleOf(stuck.body)}”: ${titleOf(body)}`,
+    }
+  }
   // Deleting a file takes its tasks away without finishing them, so something has to have closed.
+  const left = now.filter(isUnfinished)
   const last = now.reduce<Turned | null>((a, b) => (a && a.turn.seq > b.turn.seq ? a : b), null)
-  if (last && last.turn.seq > seen && !now.some(waiting)) {
+  if (last && last.turn.seq > seen && left.every((t) => t.status === 'stuck')) {
+    const { seq } = last.turn
+    if (left.length > 0) {
+      const tasks = left.length === 1 ? '1 task is' : `${left.length} tasks are`
+      return { seq, text: `The rest is done, but ${tasks} still stuck.` }
+    }
     const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
     return {
-      seq: last.turn.seq,
+      seq,
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,
     }
   }

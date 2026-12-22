@@ -47,7 +47,7 @@ export type Task = TaskView & {
   // Everything said about the task, starting with the entry that added it.
   thread: Entry[]
   // The entry that put the task where it is: the one that added it, the claim that took it, or the
-  // response or cancel that closed it.
+  // stuck, response or cancel that ended that claim.
   turn: Entry
   // The newest entry that says something. A renewal only keeps the lease.
   latest: Entry
@@ -195,8 +195,10 @@ export class Model {
 // Whether a claim renews the lease: it comes from whoever holds it, before the lease runs out. Any
 // other claim takes the task afresh, even from an author who held it before.
 function renews(claim: Entry, thread: Entry[]): boolean {
-  const last = thread.findLast((e) => e.type === 'claim')
-  return last?.author === claim.author && Date.parse(claim.at) < leaseEnd(last)
+  const last = thread.findLast((e) => e.type !== 'comment')
+  return (
+    last?.type === 'claim' && last.author === claim.author && Date.parse(claim.at) < leaseEnd(last)
+  )
 }
 
 // When the last claim on a task runs out, or ran out.
@@ -219,6 +221,8 @@ export function describe(entry: Entry): string {
       return `${author} started task #${ref}`
     case 'comment':
       return ref === null ? `${author} posted` : `${author} posted on task #${ref}`
+    case 'stuck':
+      return `${author} is stuck on task #${ref}`
     case 'response':
       return `${author} finished task #${ref}`
     case 'cancel':

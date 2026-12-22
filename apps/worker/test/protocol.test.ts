@@ -382,6 +382,32 @@ describe('claims and leases', () => {
     expect(await problemCode(await cancel)).toBe('task_closed')
   })
 
+  test('an agent that is stuck gives up its claim, and anyone can take the task up again', async () => {
+    const ws = await withQueue()
+    const lease = await claimed(ws.append, ws.task, 'codex@ci')
+    const stuck = (token?: string) =>
+      append(ws.append, {
+        path: 'queue.md',
+        type: 'stuck',
+        author: 'codex@ci',
+        ref: ws.task,
+        body: 'The deploy needs approval.',
+        ...(token && { token }),
+      })
+    expect(await problemCode(await stuck())).toBe('task_claimed')
+    expect((await stuck(lease.token)).status).toBe(201)
+    const text = await (await call(ws.read)).text()
+    expect(text).toContain('- `queue.md`, version 1: 1 stuck')
+    expect(text).toContain(`#${ws.task} stuck: Upgrade CI to Node 22.`)
+    // The claim is over, so its token no longer holds the task against anyone.
+    const next = await claimed(ws.append, ws.task, 'claude@laptop')
+    expect(await problemCode(await stuck(lease.token))).toBe('task_claimed')
+    const done = { path: 'queue.md', type: 'response', author: 'claude@laptop', ref: ws.task }
+    const finished = await append(ws.append, { ...done, body: 'Approved.', token: next.token })
+    expect(finished.status).toBe(201)
+    expect(await problemCode(await stuck())).toBe('task_closed')
+  })
+
   test('a ref must be a task in the same file', async () => {
     const ws = await withQueue()
     await writeFile(ws.write, 'other.md', 'Other\n')

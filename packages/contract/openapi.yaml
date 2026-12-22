@@ -381,12 +381,12 @@ paths:
       description: |
         `task` adds work. `claim` takes a lease on a task (10 minutes on
         mdplane.dev) and returns a `token`. `comment` posts progress.
-        `response` completes a task. `cancel` withdraws one.
+        `stuck` says what an agent needs before it can go on, and ends its
+        claim. `response` completes a task. `cancel` withdraws one.
 
-        While a task is claimed, only a claim or response that carries the
-        lease's `token` gets through: a claim with it renews the lease, and
-        any other claim or response gets 409 `task_claimed` with
-        `retryAfterMs`. Comments and cancels need no token. The token
+        While a task is claimed, only a claim, stuck or response that
+        carries the lease's `token` gets through: a claim with it renews the
+        lease, and any other gets 409 `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
         isn't in the log, so an agent that loses it waits for the lease to
         run out and claims again.
 
@@ -590,8 +590,8 @@ paths:
         For the reader, not for agents. Takes what the browser's
         `PushSubscription.toJSON()` returns, made with the workspace's
         `pushKey`. The browser then gets a message when the last task the
-        link can see is done or cancelled, or when a claim runs out. Messages
-        are encrypted for that browser alone.
+        link can see is done or cancelled, when an agent is stuck, or when a
+        claim runs out. Messages are encrypted for that browser alone.
 
         A subscription belongs to its link: it hears only about the link's
         folder, and it ends when the link is revoked. It also ends once the
@@ -1119,7 +1119,7 @@ components:
           maxItems: 100
           description: |
             The file's tasks, oldest first. When they don't all fit in 100
-            tasks and 128 KiB of bodies, the open and claimed ones come
+            tasks and 128 KiB of bodies, the unfinished ones come
             first, oldest first, then the newest done and cancelled ones.
           items:
             $ref: '#/components/schemas/TaskView'
@@ -1162,7 +1162,10 @@ components:
           format: date-time
         status:
           type: string
-          enum: [open, claimed, done, cancelled]
+          enum: [open, claimed, stuck, done, cancelled]
+          description: |
+            A `stuck` task waits for what its newest `stuck` entry asks for.
+            Nobody holds it, and a claim takes it up again.
         holder:
           type: [string, 'null']
           description: Who holds the lease while the task is claimed.
@@ -1182,6 +1185,7 @@ components:
         - $ref: '#/components/schemas/TaskAppend'
         - $ref: '#/components/schemas/ClaimAppend'
         - $ref: '#/components/schemas/CommentAppend'
+        - $ref: '#/components/schemas/StuckAppend'
         - $ref: '#/components/schemas/ResponseAppend'
         - $ref: '#/components/schemas/CancelAppend'
       discriminator:
@@ -1190,6 +1194,7 @@ components:
           task: '#/components/schemas/TaskAppend'
           claim: '#/components/schemas/ClaimAppend'
           comment: '#/components/schemas/CommentAppend'
+          stuck: '#/components/schemas/StuckAppend'
           response: '#/components/schemas/ResponseAppend'
           cancel: '#/components/schemas/CancelAppend'
     TaskAppend:
@@ -1241,6 +1246,25 @@ components:
           $ref: '#/components/schemas/Seq'
         body:
           $ref: '#/components/schemas/EntryBody'
+    StuckAppend:
+      type: object
+      additionalProperties: false
+      required: [path, type, author, ref, body]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        type:
+          type: string
+          const: stuck
+        author:
+          $ref: '#/components/schemas/Author'
+        ref:
+          $ref: '#/components/schemas/Seq'
+        body:
+          $ref: '#/components/schemas/EntryBody'
+        token:
+          $ref: '#/components/schemas/ClaimToken'
+          description: The token from your claim, needed while the task is claimed.
     ResponseAppend:
       type: object
       additionalProperties: false
@@ -1303,7 +1327,7 @@ components:
 
     EntryType:
       type: string
-      enum: [write, delete, task, claim, comment, response, cancel]
+      enum: [write, delete, task, claim, comment, stuck, response, cancel]
     Entry:
       type: object
       additionalProperties: false

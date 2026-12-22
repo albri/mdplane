@@ -284,6 +284,22 @@ describe('news by push', () => {
     ])
   })
 
+  test('is an agent that is stuck, with what it needs', async () => {
+    const ws = await workspaceWith('queue.md')
+    await subscribe(ws.read)
+    const { entry } = await ws.post('task', 'queue.md', { body: 'Deploy billing.' })
+    const { lease } = await ws.post('claim', 'queue.md', { ref: entry.seq })
+    const body = 'The pipeline needs approval.\nIt has waited 5 minutes.'
+    await ws.post('stuck', 'queue.md', { ref: entry.seq, body, token: lease?.token })
+    await alarm(ws.id)
+    // The claim it gave up doesn't run out as well.
+    await sleep(350)
+    await alarm(ws.id)
+    expect(texts()).toEqual([
+      'codex@ci is stuck on “Deploy billing.”: The pipeline needs approval.',
+    ])
+  })
+
   test('stays inside the folder of the link that asked', async () => {
     const ws = await workspaceWith('api/queue.md', 'web/queue.md')
     const api = await folderLink(ws.write, 'api')

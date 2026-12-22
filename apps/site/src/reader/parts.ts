@@ -23,6 +23,7 @@ export type Show = {
 export const STATUS: Record<TaskView['status'], string> = {
   open: 'Open',
   claimed: 'In progress',
+  stuck: 'Stuck',
   done: 'Done',
   cancelled: 'Cancelled',
 }
