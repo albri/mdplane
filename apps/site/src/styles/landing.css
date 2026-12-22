@@ -9,13 +9,12 @@
   .section.closing {
     background: var(--band);
   }
-  .hero,
-  .stage,
   .section:is(.deep, .closing) {
     --rule: #ffffff2e;
     --hatch: #ffffff40;
   }
   .hero {
+    position: relative;
     padding-block: clamp(32px, 5vw, 72px) clamp(28px, 4vw, 56px);
   }
   .hero h1 {
