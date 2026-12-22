@@ -56,7 +56,7 @@ export function brief(
       ${versions.length > 1 ? menu(picker(versions, write, show, pick)) : named(write, show)}
       ${older > 0 ? html`<span>${count(older)} older not listed</span>` : nothing}
     </div>
-    <div class="prose">${content(session, write, level)}</div>
+    <div class="md prose">${content(session, write, level)}</div>
   </div>`
 }
 

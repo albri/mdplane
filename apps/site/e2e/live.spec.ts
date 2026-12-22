@@ -497,6 +497,108 @@ it('a long message opens where it is, and the panel follows again at the end', a
   await expect(messages.getByText('The newest.')).toBeInViewport()
 })
 
+// Agents write markdown whether or not they're asked to, and a result is what most people open a link
+// to read.
+it('a message shows its markdown, and its links work', async ({ page, request, shared, files }) => {
+  const path = named('markdown')
+  await files({ [path]: '# Queue' })
+  const added = await task(request, shared.append, path, 'Move CI to Node 22.')
+  const { entry } = zAppendResult.parse(await added.json())
+  const body = [
+    '## Result',
+    '**CI is green.** PR: https://example.com/pull/482, after [three runs](https://example.com/runs).',
+    '1. Install it:\n\n   ```sh\n   pnpm install\n   ```\n\n2. Skip `*.log`',
+    'one line\nand the next',
+  ].join('\n\n')
+  const data = { path, type: 'response', author: 'codex@ci', ref: entry.seq, body }
+  expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+
+  await page.goto(`${shared.read}#${path}`)
+  const { card, messages, show, thread } = reader(page)
+  await card(entry.seq).click()
+  for (const [name, href] of [
+    ['https://example.com/pull/482', 'https://example.com/pull/482'],
+    ['three runs', 'https://example.com/runs'],
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one link after another
+    await expect(thread.getByRole('link', { name })).toHaveAttribute('href', href ?? '')
+  }
+  await expect(thread.locator('li pre')).toHaveText('pnpm install')
+  await expect(thread.locator('strong')).toHaveText('CI is green.')
+  // A message's own headings would get in among the page's.
+  await expect(thread.getByRole('heading')).toHaveText('Move CI to Node 22.')
+  expect(await thread.getByText('one line').innerText()).toBe('one line\nand the next')
+  await expectAccessible(page)
+
+  // On a phone the thread covers the rest.
+  await thread.getByRole('button', { name: 'Close thread' }).click()
+  await show('Messages')
+  await expect(messages.getByRole('link', { name: 'three runs' })).toBeVisible()
+})
+
+// Its source is long enough to cut, but blank lines and fences aren't drawn.
+it('a message that shows in full has no button for more', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('whole')
+  await files({ [path]: '# Notes' })
+  const body = 'Fixed.\n\n- Cause\n- Fix\n\n```sh\npnpm test\n```\n\nIt passes.\n\nThe end.'
+  const data = { path, type: 'comment', author: 'codex@ci', body }
+  expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  await expect(messages.getByText('The end.')).toBeInViewport()
+  await expect(messages.getByRole('button', { name: /Show all/ })).toHaveCount(0)
+})
+
+it('a long message that is all code is cut too', async ({ page, request, shared, files }) => {
+  const path = named('code')
+  await files({ [path]: '# Notes' })
+  const code = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n')
+  const data = { path, type: 'comment', author: 'codex@ci', body: `\`\`\`\n${code}\n\`\`\`` }
+  expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  const message = messages.locator('.msg-text')
+  const height = async () => (await message.locator('pre').boundingBox())?.height ?? 0
+  await expect(message).toBeVisible()
+  const cut = (await message.boundingBox())?.height ?? 0
+  expect(cut).toBeLessThan(250)
+  await messages.getByRole('button', { name: 'Show all 40 lines' }).click()
+  await expect.poll(height).toBeGreaterThan(cut * 2)
+})
+
+it('the keyboard shows the rest of a cut message when it reaches a link there', async ({
+  page,
+  request,
+  shared,
+  files,
+  browserName,
+}) => {
+  it.skip(browserName === 'webkit', 'Safari takes another key to reach a link')
+  const path = named('cut')
+  await files({ [path]: '# Notes' })
+  const steps = Array.from({ length: 12 }, (_, i) => `- Step ${i + 1}`).join('\n')
+  const body = `${steps}\n\nAll of them: https://example.com/runs`
+  const data = { path, type: 'comment', author: 'codex@ci', body }
+  expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  const link = messages.getByRole('link')
+  await expect(link).not.toBeInViewport()
+  await messages.focus()
+  await page.keyboard.press('Tab')
+  await expect(link).toBeFocused()
+  await expect(link).toBeInViewport()
+  await expect(messages.getByText('Step 1', { exact: true })).toBeInViewport()
+})
+
 it('a long file path fits the screen', async ({ page, shared, files }) => {
   const prefix = `${'nested-folder/'.repeat(17)}${it.info().repeatEachIndex}-`
   const long = `${prefix}${'x'.repeat(256 - prefix.length - 3)}.md`

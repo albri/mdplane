@@ -1,7 +1,20 @@
 import { describe, expect, test } from 'vitest'
-import { parse, parseInline } from '../src/markdown.ts'
+import { linesOf, parse, parseInline } from '../src/markdown.ts'
 
 const text = (t: string) => [{ type: 'text', text: t }]
+const paragraph = (t: string) => ({ type: 'paragraph', children: text(t) })
+const code = (t: string) => ({ type: 'code', text: t })
+const address = (href: string) => ({ type: 'link', href, children: text(href) })
+const bullets = (...items: unknown[][]) => ({
+  type: 'list',
+  ordered: false,
+  items: items.map((children) => ({ number: null, children })),
+})
+const numbered = (items: Record<number, unknown[]>) => ({
+  type: 'list',
+  ordered: true,
+  items: Object.entries(items).map(([n, children]) => ({ number: Number(n), children })),
+})
 
 // Anyone with an append or write link writes text that other links' holders read. The renderer only
 // ever makes markup from these nodes, and lit-html escapes every string in them, so the parser is
@@ -61,7 +74,20 @@ describe('the markdown parser', () => {
   test('parses a hostile 256 KB body in linear time', () => {
     const size = 256 * 1024
     // Quadratic took over a minute; linear takes a few milliseconds.
-    const slow = ['[', '[a', '[a](', '[a](/', '`', '>'].filter((opener) => {
+    const inline = [
+      '[',
+      '[a',
+      '[a](',
+      '[a](/',
+      '`',
+      '*',
+      '**a',
+      'https://',
+      'https://a)',
+      'https://a ',
+    ]
+    const blocks = ['>', '- ', '1. ', '- \n\n', ' - a\n', '```\n', '```a`\n']
+    const slow = [...inline, ...blocks].filter((opener) => {
       const started = performance.now()
       parse(opener.repeat(Math.floor(size / opener.length)))
       return performance.now() - started > 500
@@ -101,12 +127,98 @@ describe('the markdown parser', () => {
     ).toEqual([
       { type: 'heading', depth: 1, children: text('Title') },
       { type: 'heading', depth: 2, children: text('Rules') },
-      { type: 'paragraph', children: text('Intro wraps.') },
-      { type: 'list', ordered: false, items: [text('one'), text('two')] },
-      { type: 'list', ordered: true, items: [text('first')] },
-      { type: 'code', text: 'code <x>' },
-      { type: 'quote', children: [{ type: 'paragraph', children: text('quoted') }] },
+      paragraph('Intro\nwraps.'),
+      bullets([paragraph('one')], [paragraph('two')]),
+      numbered({ 1: [paragraph('first')] }),
+      code('code <x>'),
+      { type: 'quote', children: [paragraph('quoted')] },
       { type: 'rule' },
+    ])
+  })
+
+  test('keeps what an item holds inside it, and code as it was set out', () => {
+    expect(
+      parse(
+        '1. Add:\n\n  ```yaml\n  jobs:\n    build:\n  ```\n\n2. Run it\n   twice:\n   - on Linux\n   - on macOS\n',
+      ),
+    ).toEqual([
+      numbered({
+        1: [paragraph('Add:'), code('jobs:\n  build:')],
+        2: [paragraph('Run it\ntwice:'), bullets([paragraph('on Linux')], [paragraph('on macOS')])],
+      }),
+    ])
+    expect(parse('- Add:\n\t```make\n\tall:\n\t\tcmd\n\t```')).toEqual([
+      bullets([paragraph('Add:'), code('all:\n\tcmd')]),
+    ])
+  })
+
+  // "2. passes, 5. fails" says something else once 5 reads as 3.
+  test('numbers items as they were written', () => {
+    expect(parse('2. passes\n5. fails\n\nLater:\n\n6. passes')).toEqual([
+      numbered({ 2: [paragraph('passes')], 5: [paragraph('fails')] }),
+      paragraph('Later:'),
+      numbered({ 6: [paragraph('passes')] }),
+    ])
+    const { items } = parse('3. c\n2. b\n1. a')[0] as { items: { number: number }[] }
+    expect(items.map(({ number }) => number)).toEqual([3, 2, 1])
+    // Some lists leave the counting to whatever shows them.
+    expect(parse('1. a\n1. b')).toEqual([numbered({ 1: [paragraph('a')], 2: [paragraph('b')] })])
+  })
+
+  // An agent's message has to say what the agent wrote. Read as emphasis, these lose their stars.
+  test('leaves the stars in patterns, sums and code alone', () => {
+    for (const line of [
+      'Skips **/node_modules/** and src/**/*.ts',
+      'Deleted *.log and *.tmp',
+      'So 2*3*4 = 24 and 2**3**4 is more',
+      'count(*) was 9, now count(*) is 12',
+      'def f(*args, **kwargs), then f(**a) and f(**b)',
+    ]) {
+      expect(parseInline(line)).toEqual(text(line))
+    }
+    expect(parseInline('**/etc/hosts**')).toEqual([
+      { type: 'strong', children: text('/etc/hosts') },
+    ])
+    expect(parseInline('**.env** and (*new*)')).toEqual([
+      { type: 'strong', children: text('.env') },
+      ...text(' and ('),
+      { type: 'em', children: text('new') },
+      ...text(')'),
+    ])
+  })
+
+  test('counts the lines it shows, not the ones in the source', () => {
+    const source =
+      '## Done\n\n- a\n- [b](/long/address)\n\n---\n\n```sh\nls\npwd\n```\n\n> one\n> two'
+    expect(linesOf(parse(source))).toEqual(['Done', 'a', 'b', 'ls', 'pwd', 'one', 'two'])
+  })
+
+  test('takes a fence for code only when it is on a line of its own', () => {
+    expect(parse('```npm ci``` first.\nThen deploy.')).toMatchObject([{ type: 'paragraph' }])
+    expect(parse('````md\n```sh\nls\n```\n````\nAfter.')).toEqual([
+      code('```sh\nls\n```'),
+      paragraph('After.'),
+    ])
+  })
+
+  test('links an address, without what ends the sentence it is in', () => {
+    expect(
+      parseInline('PR: https://x.dev/a/482. (See https://x.dev/b_(c)), **https://x.dev/d**'),
+    ).toEqual([
+      ...text('PR: '),
+      address('https://x.dev/a/482'),
+      ...text('. (See '),
+      address('https://x.dev/b_(c)'),
+      ...text('), '),
+      { type: 'strong', children: [address('https://x.dev/d')] },
+    ])
+    for (const line of ['javascript://x.dev/%0aalert(1)', 'https://…', 'ahttps://x.dev']) {
+      expect(parseInline(line)).toEqual(text(line))
+    }
+    expect(parseInline('`https://x.dev`')).toEqual([code('https://x.dev')])
+    // The label can't lead somewhere other than the link it's in.
+    expect(parseInline('[https://x.dev](/y)')).toEqual([
+      { type: 'link', href: '/y', children: text('https://x.dev') },
     ])
   })
 })
