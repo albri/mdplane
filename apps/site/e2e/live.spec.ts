@@ -536,6 +536,25 @@ it('a message shows its markdown, and its links work', async ({ page, request, s
   await expect(messages.getByRole('link', { name: 'three runs' })).toBeVisible()
 })
 
+// Its source is long enough to cut, but blank lines and fences aren't drawn.
+it('a message that shows in full has no button for more', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('whole')
+  await files({ [path]: '# Notes' })
+  const body = 'Fixed.\n\n- Cause\n- Fix\n\n```sh\npnpm test\n```\n\nIt passes.\n\nThe end.'
+  const data = { path, type: 'comment', author: 'codex@ci', body }
+  expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  await expect(messages.getByText('The end.')).toBeInViewport()
+  await expect(messages.getByRole('button', { name: /Show all/ })).toHaveCount(0)
+})
+
 it('the keyboard shows the rest of a cut message when it reaches a link there', async ({
   page,
   request,

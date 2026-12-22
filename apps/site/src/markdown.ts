@@ -85,7 +85,7 @@ const HREF_END = /[)\s]/g
 function marks(text: string, i: number, from: number, to: number): boolean {
   const before = text[i - 1] === '*' ? text[i - 2] : text[i - 1]
   const first = text.charAt(from)
-  if (/[A-Za-z0-9/]/.test(before ?? '') || /[\s/,;:!?)\]}|=]/.test(first)) return false
+  if (/[A-Za-z0-9/]/.test(before ?? '') || /[\s,;:!?)\]}|=]/.test(first)) return false
   // After two stars a dot starts a file's name, as in **.env**. After one it's a pattern.
   return !(first === '.' && from === i + 1) && !/[\s/(]/.test(text.charAt(to - 1))
 }
@@ -235,9 +235,15 @@ export function parse(source: string, depth = 0): Block[] {
       const items: Item[] = []
       let next: RegExpExecArray | null = item
       let number = -1
+      let written = -1
       while (next && isNumbered(next) === ordered) {
-        // As it was written, since a log can skip from 2 to 5. Some lists number every item 1.
-        if (ordered) number = Math.max(number + 1, Number.parseInt(next[2] ?? '', 10))
+        // As it was written, since a log can skip from 2 to 5 or count down. Some lists number every
+        // item 1, and those are counted.
+        if (ordered) {
+          const own = Number.parseInt(next[2] ?? '', 10)
+          number = own === written ? number + 1 : own
+          written = own
+        }
         items.push({ number: ordered ? number : null, children: takeItem(next) })
         // A blank line between two items doesn't end their list.
         const after = skipBlank(i)
@@ -261,6 +267,28 @@ export function parse(source: string, depth = 0): Block[] {
   }
   return blocks
 }
+
+const textOf = (nodes: Inline[]): string =>
+  nodes.map((node) => ('text' in node ? node.text : textOf(node.children))).join('')
+
+// The lines of text that blocks show, before any wrap. The source has more: blank lines, fences and
+// where links go.
+export const linesOf = (blocks: Block[]): string[] =>
+  blocks.flatMap((node) => {
+    switch (node.type) {
+      case 'heading':
+      case 'paragraph':
+        return textOf(node.children).split('\n')
+      case 'code':
+        return node.text.split('\n')
+      case 'quote':
+        return linesOf(node.children)
+      case 'list':
+        return node.items.flatMap((item) => linesOf(item.children))
+      case 'rule':
+        return []
+    }
+  })
 
 const inline = (nodes: Inline[]): TemplateResult[] =>
   nodes.map((node) => {
@@ -332,9 +360,9 @@ function parseCached(source: string, key: string | undefined): Block[] {
   return blocks
 }
 
+export const draw = (blocks: Block[], level: number | null): TemplateResult[] =>
+  blocks.map((node) => block(node, level))
+
 // `key` names the source, such as a write's content hash, so the same body isn't parsed twice.
-export const markdown = (
-  source: string,
-  level: number | null = 1,
-  key?: string,
-): TemplateResult[] => parseCached(source, key).map((node) => block(node, level))
+export const markdown = (source: string, level = 1, key?: string): TemplateResult[] =>
+  draw(parseCached(source, key), level)

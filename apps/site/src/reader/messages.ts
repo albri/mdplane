@@ -4,7 +4,7 @@ import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import { guard } from 'lit-html/directives/guard.js'
 import { repeat } from 'lit-html/directives/repeat.js'
-import { markdown } from '../markdown.ts'
+import { draw, linesOf, parse } from '../markdown.ts'
 import { stepsOf, titleOf } from '../model.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
@@ -32,22 +32,29 @@ function taskLink(seq: number, show: Show, extra = ''): TemplateResult {
     : html`<span class="task-link">${title}</span>`
 }
 
-function text(entry: Entry, show: Show): TemplateResult | typeof nothing {
+function text(entry: Entry, show: Show): unknown {
   const body = entry.body?.trimEnd()
   if (!body) return nothing
-  const lines = body.split('\n').length
-  const cut = (body.length > LONG.characters || lines > LONG.lines) && !show.expanded.has(entry.seq)
+  const { seq } = entry
+  const expanded = show.expanded.has(seq)
   // Parsed once for as long as the row is drawn, since every entry that arrives draws them all again.
-  return html`<div class=${classMap({ md: true, 'msg-text': true, 'is-cut': cut })}>
-      ${guard([body], () => markdown(body, null))}
-    </div>
-    ${
-      cut
-        ? html`<button type="button" class="linkbtn" @click=${() => show.expand(entry.seq)}>
-            Show all${lines > LONG.lines ? ` ${count(lines)} lines` : ''}
-          </button>`
-        : nothing
-    }`
+  return guard([seq, body, expanded], () => {
+    const blocks = parse(body)
+    // Measured as it's drawn, so the button never offers more when there is none.
+    const lines = linesOf(blocks)
+    const characters = lines.reduce((sum, line) => sum + line.length, 0)
+    const cut = !expanded && (characters > LONG.characters || lines.length > LONG.lines)
+    return html`<div class=${classMap({ md: true, 'msg-text': true, 'is-cut': cut })}>
+        ${draw(blocks, null)}
+      </div>
+      ${
+        cut
+          ? html`<button type="button" class="linkbtn" @click=${() => show.expand(seq)}>
+              Show all${lines.length > LONG.lines ? ` ${count(lines.length)} lines` : ''}
+            </button>`
+          : nothing
+      }`
+  })
 }
 
 // The task a message is about, and the file, unless what's in view already says so.

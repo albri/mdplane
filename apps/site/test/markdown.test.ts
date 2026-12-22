@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { parse, parseInline } from '../src/markdown.ts'
+import { linesOf, parse, parseInline } from '../src/markdown.ts'
 
 const text = (t: string) => [{ type: 'text', text: t }]
 const paragraph = (t: string) => ({ type: 'paragraph', children: text(t) })
@@ -159,6 +159,8 @@ describe('the markdown parser', () => {
       paragraph('Later:'),
       numbered({ 6: [paragraph('passes')] }),
     ])
+    const { items } = parse('3. c\n2. b\n1. a')[0] as { items: { number: number }[] }
+    expect(items.map(({ number }) => number)).toEqual([3, 2, 1])
     // Some lists leave the counting to whatever shows them.
     expect(parse('1. a\n1. b')).toEqual([numbered({ 1: [paragraph('a')], 2: [paragraph('b')] })])
   })
@@ -174,12 +176,21 @@ describe('the markdown parser', () => {
     ]) {
       expect(parseInline(line)).toEqual(text(line))
     }
+    expect(parseInline('**/etc/hosts**')).toEqual([
+      { type: 'strong', children: text('/etc/hosts') },
+    ])
     expect(parseInline('**.env** and (*new*)')).toEqual([
       { type: 'strong', children: text('.env') },
       ...text(' and ('),
       { type: 'em', children: text('new') },
       ...text(')'),
     ])
+  })
+
+  test('counts the lines it shows, not the ones in the source', () => {
+    const source =
+      '## Done\n\n- a\n- [b](/long/address)\n\n---\n\n```sh\nls\npwd\n```\n\n> one\n> two'
+    expect(linesOf(parse(source))).toEqual(['Done', 'a', 'b', 'ls', 'pwd', 'one', 'two'])
   })
 
   test('takes a fence for code only when it is on a line of its own', () => {
