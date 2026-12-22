@@ -109,7 +109,7 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
       ${
         steps.length > 0
           ? html`<p class="part-name">Steps</p>
-              <ol class="steps">
+              <ol class="checklist">
                 ${steps.map(
                   (step, i) =>
                     html`<li ?data-done=${i < done}>
