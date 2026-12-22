@@ -590,9 +590,22 @@
     -webkit-line-clamp: 8;
     overflow: hidden;
   }
+  /* The lines in a table don't count towards the cut either, and it can't do without its box. */
+  .msg-text.is-cut {
+    max-height: 16.5rem;
+  }
+  .msg-text.is-cut .md-table {
+    max-height: 12rem;
+    overflow: hidden;
+  }
   /* The keyboard can reach a link below the cut, and then has to show it. */
   .msg-text.is-cut:has(:focus-visible) {
     -webkit-line-clamp: none;
+    max-height: none;
+  }
+  .msg-text.is-cut:has(:focus-visible) .md-table {
+    max-height: none;
+    overflow-x: auto;
   }
   .feed .linkbtn {
     display: block;
@@ -777,7 +790,7 @@
   .prose :is(.md-h3, .md-h4, .md-h5, .md-h6) {
     font-size: 1rem;
   }
-  .prose > :is(p, ul, ol, blockquote, .md-code) {
+  .prose > :is(p, ul, ol, blockquote, .md-code, .md-table) {
     margin-bottom: 12px;
   }
   .md ul {
@@ -791,6 +804,50 @@
   .md :is(li, blockquote) > * + *,
   .md li:has(> .md-code) + li {
     margin-top: 6px;
+  }
+  .md-task {
+    position: relative;
+    list-style: none;
+  }
+  .md-box {
+    position: absolute;
+    top: 0.45em;
+    left: -1.1em;
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--ink-3);
+  }
+  .md-box[data-done] {
+    border-color: var(--action);
+    background: var(--action);
+  }
+  /* A table that's too wide scrolls by itself, so its words needn't break. */
+  .md-table {
+    overflow-x: auto;
+    overflow-wrap: break-word;
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .md-table table {
+    border-collapse: collapse;
+  }
+  .md-table :is(th, td) {
+    padding: 6px 20px 6px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .md-table th {
+    border-color: var(--line-strong);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .md-table .is-center {
+    text-align: center;
+  }
+  .md-table .is-right {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
   .md strong {
     font-weight: 600;

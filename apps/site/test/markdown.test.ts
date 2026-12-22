@@ -4,16 +4,22 @@ import { linesOf, parse, parseInline } from '../src/markdown.ts'
 const text = (t: string) => [{ type: 'text', text: t }]
 const paragraph = (t: string) => ({ type: 'paragraph', children: text(t) })
 const code = (t: string) => ({ type: 'code', text: t })
+const strong = (...children: unknown[]) => ({ type: 'strong', children })
+const em = (...children: unknown[]) => ({ type: 'em', children })
 const address = (href: string) => ({ type: 'link', href, children: text(href) })
 const bullets = (...items: unknown[][]) => ({
   type: 'list',
   ordered: false,
-  items: items.map((children) => ({ number: null, children })),
+  items: items.map((children) => ({ number: null, done: null, children })),
 })
 const numbered = (items: Record<number, unknown[]>) => ({
   type: 'list',
   ordered: true,
-  items: Object.entries(items).map(([n, children]) => ({ number: Number(n), children })),
+  items: Object.entries(items).map(([n, children]) => ({
+    number: Number(n),
+    done: null,
+    children,
+  })),
 })
 
 // Anyone with an append or write link writes text that other links' holders read. The renderer only
@@ -82,11 +88,27 @@ describe('the markdown parser', () => {
       '`',
       '*',
       '**a',
+      '***a',
+      '_a ',
+      '__a ',
+      '[a](x',
+      '[a]((b)',
       'https://',
       'https://a)',
       'https://a ',
     ]
-    const blocks = ['>', '- ', '1. ', '- \n\n', ' - a\n', '```\n', '```a`\n']
+    const blocks = [
+      '>',
+      '- ',
+      '1. ',
+      '- \n\n',
+      '|',
+      'a|b\n',
+      'a|b\n-|-\n',
+      ' - a\n',
+      '```\n',
+      '```a`\n',
+    ]
     const slow = [...inline, ...blocks].filter((opener) => {
       const started = performance.now()
       parse(opener.repeat(Math.floor(size / opener.length)))
@@ -185,6 +207,82 @@ describe('the markdown parser', () => {
       { type: 'em', children: text('new') },
       ...text(')'),
     ])
+  })
+
+  test('reads emphasis inside emphasis, and underscores only around words', () => {
+    expect(parseInline('**a *b* c**')).toEqual([
+      strong(...text('a '), em(...text('b')), ...text(' c')),
+    ])
+    expect(parseInline('*a **b** c*')).toEqual([
+      em(...text('a '), strong(...text('b')), ...text(' c')),
+    ])
+    expect(parseInline('***a***')).toEqual([strong(em(...text('a')))])
+    expect(parseInline('_a b_c_, __d e__')).toEqual([
+      em(...text('a b_c')),
+      ...text(', '),
+      strong(...text('d e')),
+    ])
+    for (const line of [
+      'snake_case_name, __init__ and _id',
+      'src/_drafts_/a and (**/*.ts,**/*.js)',
+      '_layout_.tsx',
+      '$_a_',
+    ]) {
+      expect(parseInline(line)).toEqual(text(line))
+    }
+    // Two names, and not one phrase between them.
+    expect(parseInline('_layout.tsx and _app_')).toEqual([
+      ...text('_layout.tsx and '),
+      em(...text('app')),
+    ])
+    expect(parseInline('https://x.dev/?a=_b_&c=*d*e')).toEqual([
+      address('https://x.dev/?a=_b_&c=*d*e'),
+    ])
+  })
+
+  test('keeps the brackets in where a link goes', () => {
+    expect(parseInline('([a](https://x.dev/b_(c)))')).toEqual([
+      ...text('('),
+      { type: 'link', href: 'https://x.dev/b_(c)', children: text('a') },
+      ...text(')'),
+    ])
+  })
+
+  test('reads the boxes in a list of tasks', () => {
+    expect(parse('- [x] a\n- [ ] b\n- [y] c')).toEqual([
+      {
+        type: 'list',
+        ordered: false,
+        items: [
+          { number: null, done: true, children: [paragraph('a')] },
+          { number: null, done: false, children: [paragraph('b')] },
+          { number: null, done: null, children: [paragraph('[y] c')] },
+        ],
+      },
+    ])
+  })
+
+  test('reads a table, and keeps every cell', () => {
+    const table =
+      'Results:\n| Test | ms |\n|:--|--:|\n| **a** \\| b | 1 |\n| c | 2 | extra |\n| d |\nAfter.'
+    expect(parse(table)).toEqual([
+      paragraph('Results:'),
+      {
+        type: 'table',
+        align: ['left', 'right'],
+        head: [text('Test'), text('ms')],
+        rows: [
+          [[{ type: 'strong', children: text('a') }, ...text(' | b')], text('1')],
+          [text('c'), text('2'), text('extra')],
+          [text('d')],
+        ],
+      },
+      paragraph('After.'),
+    ])
+    expect(linesOf(parse(table))).toHaveLength(6)
+    for (const line of ['ls | wc\n---', 'a | b\n- | - | -', 'a || b']) {
+      expect(parse(line)).not.toContainEqual(expect.objectContaining({ type: 'table' }))
+    }
   })
 
   test('counts the lines it shows, not the ones in the source', () => {

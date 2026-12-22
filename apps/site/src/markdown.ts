@@ -16,11 +16,15 @@ export type Block =
   | { type: 'paragraph'; children: Inline[] }
   | { type: 'list'; ordered: boolean; items: Item[] }
   | { type: 'quote'; children: Block[] }
+  | { type: 'table'; align: Align[]; head: Inline[][]; rows: Inline[][][] }
   | { type: 'code'; text: string }
   | { type: 'rule' }
 
-// An item's `number` is its own, in a list that has them.
-export type Item = { number: number | null; children: Block[] }
+type Align = 'left' | 'center' | 'right' | null
+
+// An item's `number` is its own, in a list that has them, and `done` is whether its box is ticked, if
+// it has one.
+export type Item = { number: number | null; done: boolean | null; children: Block[] }
 
 // http(s), root-relative and fragment links only. `//` and `/\` are protocol-relative in
 // browsers, so they could point anywhere.
@@ -43,7 +47,7 @@ function finder(text: string, search: RegExp): (from: number) => number {
 }
 
 // Most agents write an address as it is, with no markup around it.
-const ADDRESS = /\bhttps?:\/\/[\p{L}\p{N}[][^\s<>"`]*/gu
+const ADDRESS = /\bhttps?:\/\/[\p{L}\p{N}[][^\s<>"`]*/uy
 const ENDS_SENTENCE = new Set(".,;:!?'*_~)]")
 
 // How long an address is without what ends the sentence it's in. A closing bracket is part of it
@@ -58,26 +62,19 @@ function lengthOf(address: string): number {
   return end
 }
 
-// Text with each address in it as a link.
-function linked(text: string): Inline[] {
-  const nodes: Inline[] = []
-  let from = 0
-  for (const { 0: match, index } of text.matchAll(ADDRESS)) {
-    const end = lengthOf(match)
-    const href = match.slice(0, end)
-    if (index > from) nodes.push({ type: 'text', text: text.slice(from, index) })
-    nodes.push({ type: 'link', href, children: [{ type: 'text', text: href }] })
-    from = index + end
-  }
-  if (from < text.length) nodes.push({ type: 'text', text: text.slice(from) })
-  return nodes
-}
-
 // Global so that `lastIndex` sets where each search starts. Every search sets it first.
 const TICK = /`/g
-const STAR = /\*/g
+// A star by itself, so *a **b** c* holds its strong text.
+const STAR = /(?<!\*)\*(?!\*)/g
 const CLOSE = /]/g
-const HREF_END = /[)\s]/g
+const STARS = /\*\*/g
+// Underscores are in names too, so they mark text only from one edge of a word to another.
+const UNDER = /(?<=[^\s_])_(?![\p{L}\p{N}_/]|\.\w)/gu
+const UNDERS = /(?<=[^\s_])__(?![\p{L}\p{N}_/]|\.\w)/gu
+// One that starts a word. Between two that would mark text, it means they're two names.
+const OPENER = /(?<![\p{L}\p{N}_/.$])_(?=[^\s_])/gu
+// Where a link goes, which can hold brackets in pairs, as Wikipedia's do.
+const HREF = /((?:[^\s()]|\([^\s()]*\))+)\)/y
 
 // Whether the stars at `i`, around the text from `from` to `to`, mark it. Stars are in patterns, sums
 // and code as well, and all of `src/**/*.ts`, `*.log`, `2*3*4`, `count(*)` and `f(*a, **b)` has to
@@ -87,13 +84,19 @@ function marks(text: string, i: number, from: number, to: number): boolean {
   const first = text.charAt(from)
   if (/[A-Za-z0-9/]/.test(before ?? '') || /[\s,;:!?)\]}|=]/.test(first)) return false
   // After two stars a dot starts a file's name, as in **.env**. After one it's a pattern.
-  return !(first === '.' && from === i + 1) && !/[\s/(]/.test(text.charAt(to - 1))
+  if (first === '.' && from === i + 1) return false
+  // A path can be in bold, as in **/etc/hosts**, but **/*.ts,**/*.js is two patterns.
+  if (first === '/' && text[to + from - i] === '/') return false
+  return !/[\s/(]/.test(text.charAt(to - 1))
 }
 
-// `code`, **strong**, *em* and [label](href), matched as /`([^`]+)`|\*\*([^*]+)\*\*|
-// \*([^*]+)\*|\[([^\]]+)\]\(([^)\s]+)\)/ would, but in one pass, and with only the stars that
-// mark something. A regex retries the rest of the text from every unclosed opener, which is quadratic.
-// A link's own label holds no more links.
+// Whether an underscore at `i` starts something, and isn't inside a name or a path.
+const opens = (text: string, i: number, from: number) =>
+  !/[\p{L}\p{N}_/.$]/u.test(text.charAt(i - 1)) && /[^\s_]/.test(text.charAt(from))
+
+// `code`, **strong**, *em*, __strong__, _em_, [label](href) and plain addresses, in one pass, and with
+// only the stars and underscores that mark something. A regex would retry the rest of the text from
+// every unclosed opener, which is quadratic. A link's own label holds no more links.
 export function parseInline(text: string, links = true): Inline[] {
   const nodes: Inline[] = []
   // Adjacent text joins up, so a refused link reads as the text around it.
@@ -105,7 +108,10 @@ export function parseInline(text: string, links = true): Inline[] {
   const tick = finder(text, TICK)
   const star = finder(text, STAR)
   const close = finder(text, CLOSE)
-  const hrefEnd = finder(text, HREF_END)
+  const stars = finder(text, STARS)
+  const under = finder(text, UNDER)
+  const opener = finder(text, OPENER)
+  const unders = finder(text, UNDERS)
   // Text from `plain` up to `i` hasn't been emitted yet.
   let plain = 0
   let i = 0
@@ -123,8 +129,10 @@ export function parseInline(text: string, links = true): Inline[] {
         continue
       }
     } else if (c === '*' && text[i + 1] === '*') {
-      const end = star(i + 2)
-      if (end > i + 2 && text[end + 1] === '*' && marks(text, i, i + 2, end)) {
+      let end = stars(i + 2)
+      // The first of three stars closes what the third of the opening ones opened.
+      if (text[i + 2] === '*' && end !== -1 && text[end + 2] === '*') end++
+      if (end > i + 2 && marks(text, i, i + 2, end)) {
         emit({ type: 'strong', children: parseInline(text.slice(i + 2, end), links) }, end + 2)
         continue
       }
@@ -134,11 +142,36 @@ export function parseInline(text: string, links = true): Inline[] {
         emit({ type: 'em', children: parseInline(text.slice(i + 1, end), links) }, end + 1)
         continue
       }
+    } else if (c === '_' && text[i + 1] === '_') {
+      const end = opens(text, i, i + 2) ? unders(i + 2) : -1
+      // A name such as __init__ is written that way.
+      if (end !== -1 && /\W/.test(text.slice(i + 2, end))) {
+        emit({ type: 'strong', children: parseInline(text.slice(i + 2, end), links) }, end + 2)
+      } else i += 2
+      continue
+    } else if (c === '_') {
+      const end = opens(text, i, i + 1) ? under(i + 1) : -1
+      const another = opener(i + 1)
+      if (end !== -1 && (another === -1 || another > end)) {
+        emit({ type: 'em', children: parseInline(text.slice(i + 1, end), links) }, end + 1)
+        continue
+      }
+    } else if (c === 'h') {
+      ADDRESS.lastIndex = i
+      const address = ADDRESS.exec(text)?.[0]
+      if (address) {
+        const end = i + lengthOf(address)
+        const href = text.slice(i, end)
+        if (links) emit({ type: 'link', href, children: [{ type: 'text', text: href }] }, end)
+        else i = end
+        continue
+      }
     } else if (c === '[') {
       const labelEnd = close(i + 1)
-      const end = labelEnd > i + 1 && text[labelEnd + 1] === '(' ? hrefEnd(labelEnd + 2) : -1
-      if (end > labelEnd + 2 && text[end] === ')') {
-        const href = text.slice(labelEnd + 2, end)
+      HREF.lastIndex = labelEnd + 2
+      const href = labelEnd > i + 1 && text[labelEnd + 1] === '(' ? HREF.exec(text)?.[1] : undefined
+      if (href) {
+        const end = labelEnd + 2 + href.length
         if (isSafeHref(href)) {
           const label = parseInline(text.slice(i + 1, labelEnd), false)
           emit({ type: 'link', href, children: label }, end + 1)
@@ -152,14 +185,14 @@ export function parseInline(text: string, links = true): Inline[] {
     i++
   }
   addText(text.slice(plain))
-  if (!links) return nodes
-  return nodes.flatMap((node) => (node.type === 'text' ? linked(node.text) : [node]))
+  return nodes
 }
 
 // `s` lets the last part match anything. Without it, a line that holds one of the separators `.` stops
 // at would be tried again from every space before it.
 const HEADING = /^(#{1,6})\s+(.*)$/s
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])(\s+)(.*)$/s
+const BOX = /^\[([ xX])\]\s+(?=\S)/
 const RULE = /^(-{3,}|\*{3,})\s*$/
 // Code on the same line as its fence, as in ```npm ci```, isn't a block of it.
 const FENCE = /^(\s*)(`{3,})[^`]*$/
@@ -176,6 +209,26 @@ const outdent = (line: string, width: number) => line.slice(Math.min(indentOf(li
 
 const startsBlock = (line: string) =>
   line.startsWith('>') || [HEADING, ITEM, RULE, FENCE].some((mark) => mark.test(line))
+
+// A table's row as the text of its cells. `\|` is a bar inside one.
+function cellsOf(line: string): string[] {
+  const cells = line.trim().split(/(?<!\\)\|/)
+  if (cells[0] === '') cells.shift()
+  if (cells.at(-1) === '') cells.pop()
+  return cells.map((cell) => cell.trim().replaceAll('\\|', '|'))
+}
+
+// How a table's columns line up, if `line` is the row of dashes under the names of as many columns.
+function alignsOf(names: string, line: string): Align[] | null {
+  if (!names.includes('|') || !line.includes('|') || !/^[\s|:-]+$/.test(line)) return null
+  const dashes = cellsOf(line)
+  if (dashes.length !== cellsOf(names).length) return null
+  if (!dashes.every((cell) => /^:?-+:?$/.test(cell))) return null
+  return dashes.map((cell) => {
+    if (cell.endsWith(':')) return cell.startsWith(':') ? 'center' : 'right'
+    return cell.startsWith(':') ? 'left' : null
+  })
+}
 
 export function parse(source: string, depth = 0): Block[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
@@ -209,8 +262,10 @@ export function parse(source: string, depth = 0): Block[] {
     }
     return parse([text, ...inside.map((l) => outdent(l, width))].join('\n'), depth + 1)
   }
+  const tableAt = (at: number) => alignsOf(lines[at] ?? '', lines[at + 1] ?? '')
   while (i < lines.length) {
     const line = lines[i] ?? ''
+    const align = startsBlock(line) ? null : tableAt(i)
     const fence = FENCE.exec(line)
     const title = HEADING.exec(line)
     const item = depth < MAX_DEPTH ? ITEM.exec(line) : null
@@ -244,7 +299,13 @@ export function parse(source: string, depth = 0): Block[] {
           number = own === written ? number + 1 : own
           written = own
         }
-        items.push({ number: ordered ? number : null, children: takeItem(next) })
+        const box = ordered ? null : BOX.exec(next[4] ?? '')
+        if (box) next[4] = next[4]?.slice(box[0].length) ?? ''
+        items.push({
+          number: ordered ? number : null,
+          done: box ? box[1] !== ' ' : null,
+          children: takeItem(next),
+        })
         // A blank line between two items doesn't end their list.
         const after = skipBlank(i)
         next = ITEM.exec(lines[after] ?? '')
@@ -254,6 +315,11 @@ export function parse(source: string, depth = 0): Block[] {
     } else if (line.startsWith('>') && depth < MAX_DEPTH) {
       const quoted = take((l) => l.startsWith('>')).map((l) => l.replace(/^>\s?/, ''))
       blocks.push({ type: 'quote', children: parse(quoted.join('\n'), depth + 1) })
+    } else if (align) {
+      i += 2
+      const rows = take((l) => l.includes('|') && !startsBlock(l))
+      const cells = (row: string) => cellsOf(row).map((cell) => parseInline(cell))
+      blocks.push({ type: 'table', align, head: cells(line), rows: rows.map(cells) })
     } else if (RULE.test(line)) {
       blocks.push({ type: 'rule' })
       i++
@@ -261,7 +327,7 @@ export function parse(source: string, depth = 0): Block[] {
       // The first line is taken whatever it starts with, so one too deep to nest still moves on. The
       // lines stay apart, for a message to show as they were written. A brief's run together.
       i++
-      const text = [line, ...take((l) => !isBlank(l) && !startsBlock(l))].join('\n')
+      const text = [line, ...take((l) => !isBlank(l) && !startsBlock(l) && !tableAt(i))].join('\n')
       blocks.push({ type: 'paragraph', children: parseInline(text) })
     }
   }
@@ -285,6 +351,8 @@ export const linesOf = (blocks: Block[]): string[] =>
         return linesOf(node.children)
       case 'list':
         return node.items.flatMap((item) => linesOf(item.children))
+      case 'table':
+        return [node.head, ...node.rows].map((row) => row.map(textOf).join(' '))
       case 'rule':
         return []
     }
@@ -306,6 +374,11 @@ const inline = (nodes: Inline[]): TemplateResult[] =>
     }
   })
 
+const box = (done: boolean) =>
+  html`<span class="md-box" ?data-done=${done}
+    ><span class="visually-hidden">${done ? 'Done: ' : 'To do: '}</span></span
+  >`
+
 // `level` is the heading level a body's top heading takes, so its outline sits inside the page's. A
 // message has none, since its headings say nothing about the page.
 function block(node: Block, level: number | null): TemplateResult {
@@ -320,8 +393,10 @@ function block(node: Block, level: number | null): TemplateResult {
       return html`<p>${inline(node.children)}</p>`
     case 'list': {
       const items = node.items.map(
-        ({ number, children }) =>
-          html`<li value=${number ?? nothing}>${children.map((child) => block(child, level))}</li>`,
+        ({ number, done, children }) =>
+          html`<li value=${number ?? nothing} class=${done === null ? nothing : 'md-task'}>
+            ${done === null ? nothing : box(done)}${children.map((child) => block(child, level))}
+          </li>`,
       )
       return node.ordered
         ? html`<ol>
@@ -333,6 +408,31 @@ function block(node: Block, level: number | null): TemplateResult {
     }
     case 'quote':
       return html`<blockquote>${node.children.map((child) => block(child, level))}</blockquote>`
+    case 'table': {
+      // Set through a class, since the content security policy allows no `style` attribute.
+      const side = (column: number) => {
+        const align = node.align[column]
+        return align ? `is-${align}` : nothing
+      }
+      // It scrolls when it's wider than its column, so the keyboard has to reach it.
+      return html`<div class="md-table" role="group" aria-label="Table" tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              ${node.head.map((cell, n) => html`<th scope="col" class=${side(n)}>${inline(cell)}</th>`)}
+            </tr>
+          </thead>
+          <tbody>
+            ${node.rows.map(
+              (row) =>
+                html`<tr>
+                  ${row.map((cell, n) => html`<td class=${side(n)}>${inline(cell)}</td>`)}
+                </tr>`,
+            )}
+          </tbody>
+        </table>
+      </div>`
+    }
     case 'code':
       return html`<pre class="md-code"><code>${node.text}</code></pre>`
     case 'rule':
