@@ -1,14 +1,13 @@
 import { describe, expect, test } from 'vitest'
-import { LEASE_MS } from '@mdplane/contract/core'
+import { LEASE_MS, news } from '@mdplane/contract/core'
 import { Model } from '../src/model.ts'
-import { news } from '../src/notify.ts'
 import { CLAUDE, CODEX, entries, LEAD } from './entries.ts'
 
 const LEASE = LEASE_MS / 60_000
 
 // The news between two points in one log, each given as how many of its entries had arrived.
 const between = (log: ReturnType<typeof entries>, from: number, to = log.length) =>
-  news(new Model(log.slice(0, from)).tasks(), new Model(log.slice(0, to)).tasks())
+  news(new Model(log.slice(0, from)).tasks(), new Model(log.slice(0, to)).tasks(), from)
 
 describe('what is worth coming back for', () => {
   test('is the last task closing, once', () => {
@@ -44,7 +43,7 @@ describe('what is worth coming back for', () => {
   })
 
   test('is not an empty workspace, or one whose work was over when it was opened', () => {
-    expect(news([], [])).toBeNull()
+    expect(news([], [], 0)).toBeNull()
     const done = entries([
       [0, 'task', LEAD],
       [1, 'claim', CODEX, { ref: 1 }],

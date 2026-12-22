@@ -6,12 +6,12 @@ import {
   zProblem,
   zWorkspace,
 } from '@mdplane/contract'
-import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
+import { runDurableObjectAlarm } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import config from '../wrangler.jsonc?raw'
-import { append, call, createWorkspace, json, ORIGIN, writeFile } from './helpers.ts'
+import { append, call, createWorkspace, expire, json, ORIGIN, writeFile } from './helpers.ts'
 
 const MADE_UP = 'wk_AAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
 
@@ -47,6 +47,7 @@ describe('a link that fails to authorise', () => {
     await call(`${ws.write}/links/${result?.link.id}`, { method: 'DELETE' })
 
     const expired = await createWorkspace()
+    await expire(expired.id)
     await runDurableObjectAlarm(env.WORKSPACES.getByName(expired.id))
 
     const failures = [
@@ -259,22 +260,21 @@ describe('expiry', () => {
   test('ends a workspace when it is due, even before the alarm runs', async () => {
     const ws = await createWorkspace()
     await writeFile(ws.write, 'queue.md', 'Brief\n')
-    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) => {
-      state.storage.sql.exec(
-        `UPDATE meta SET expires_at = ?`,
-        new Date(Date.now() - 1).toISOString(),
-      )
-    })
+    await expire(ws.id)
     expect((await call(ws.read)).status).toBe(404)
     expect((await call(`${ws.read}/files/queue.md`)).status).toBe(404)
     const comment = { path: 'queue.md', type: 'comment', author: 'a', body: 'late' }
     expect((await append(ws.append, comment)).status).toBe(404)
   })
 
-  test('the alarm deletes the workspace', async () => {
+  test('the alarm deletes the workspace, and not before it is due', async () => {
     const ws = await createWorkspace()
     await writeFile(ws.write, 'queue.md', 'Brief\n')
     const stub = env.WORKSPACES.getByName(ws.id)
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+    expect((await call(`${ws.read}/files/queue.md`)).status).toBe(200)
+    await expire(ws.id)
+    // An alarm that came early was set again for the end.
     expect(await runDurableObjectAlarm(stub)).toBe(true)
     expect((await call(`${ws.read}/files/queue.md`)).status).toBe(404)
     expect((await call(ws.write)).status).toBe(404)

@@ -19,12 +19,16 @@ import {
   type LiveClose,
   type LogItem,
   type LogPage,
+  news,
   type Problem,
+  type PushMessage,
+  type PushSubscription,
   type SearchResults,
   type TaskCounts,
   type TaskSource,
   type TaskView,
   type Tier,
+  type Turned,
   pickTasks,
   tallyTasks,
   type Workspace as WorkspaceView,
@@ -32,6 +36,7 @@ import {
   type zAppendRequest,
 } from '@mdplane/contract'
 import { randomString } from './keys.ts'
+import { deliver, pushKey } from './push.ts'
 import { finder, snippet } from './snippet.ts'
 
 // What the Worker's validation produces, which allows `undefined` where the spec omits a field.
@@ -62,6 +67,7 @@ export const LIMITS = {
   links: 50,
   polls: 20,
   sockets: 100,
+  subscriptions: 20,
   pageBytes: 524_288,
   backlog: 500,
 }
@@ -71,6 +77,11 @@ const IDEMPOTENCY_MS = 24 * 60 * 60 * 1000
 // What an append keeps to answer a retry. A replay reads the entry back from the log, so a saved
 // answer holds no second copy of the entry's text and stays the same size however long it is.
 type SavedAnswer = { seq: number; lease: Lease | null }
+// How long a job has to stay finished before anyone is told. An agent that finishes a task often adds
+// the next one.
+const SETTLE_MS = 15_000
+// How long a push service keeps a message for a browser that is away.
+const PUSH_TTL_SECONDS = 24 * 60 * 60
 const ALL: readonly Tier[] = ['r', 'a', 'w']
 
 const NOT_FOUND: Failure = { code: 'not_found', status: 404 }
@@ -131,6 +142,13 @@ const MIGRATIONS = [
   // 4: a saved answer to a retried append keeps the entry's seq and the lease, not the response.
   `UPDATE idempotency SET response = json_object(
      'seq', json_extract(response, '$.entry.seq'), 'lease', json_extract(response, '$.lease'));`,
+  // 5: the browsers that asked for push notifications, each through the link it asked with. While
+  // there are any, `look` has one row: when the tasks were last looked at for news, where the log
+  // ended then, and when to look next.
+  `CREATE TABLE push (
+     endpoint TEXT PRIMARY KEY, link TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL
+   );
+   CREATE TABLE look (at INTEGER NOT NULL, seen INTEGER NOT NULL, next INTEGER);`,
 ]
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -225,7 +243,18 @@ export class Workspace extends DurableObject<Env> {
     if (input.expiresAt) await this.ctx.storage.setAlarm(Date.parse(input.expiresAt))
   }
 
+  // An object has one alarm, so it is set for whichever comes first: the next look for news or the
+  // end of the workspace.
+  private setAlarm(look: number | null): void {
+    const { expiresAt } = this.meta()
+    const time = Math.min(look ?? Infinity, expiresAt ? Date.parse(expiresAt) : Infinity)
+    if (time < Infinity) void this.ctx.storage.setAlarm(time)
+  }
+
   override async alarm(): Promise<void> {
+    if (!this.created()) return
+    const { expiresAt } = this.meta()
+    if (!expiresAt || Date.now() < Date.parse(expiresAt)) return this.tell()
     for (const socket of this.ctx.getWebSockets()) this.end(socket, 1008, 'Workspace expired')
     await this.ctx.storage.deleteAll()
     this.exists = false
@@ -411,19 +440,24 @@ export class Workspace extends DurableObject<Env> {
     asOf: number,
     bodyChars: number,
   ): TaskView[] {
+    return deriveTasks(this.taskRows(path, since, upto, bodyChars), asOf, this.leaseMs)
+  }
+
+  private taskRows(path: string, since: number, upto: number, bodyChars: number): TaskSource[] {
     // Only what statuses need. The columns after the body would make SQLite step through every
     // long body to reach them.
-    const rows = this.sql.exec<TaskSource>(
-      `SELECT seq, at, type, author, ref, ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
-       FROM entries
-       WHERE path = ? AND seq > ? AND seq <= ? AND type IN ('task', 'claim', 'response', 'cancel')
-       ORDER BY seq`,
-      ...(bodyChars > 0 ? [bodyChars] : []),
-      path,
-      since,
-      upto,
-    )
-    return deriveTasks(rows, asOf, this.leaseMs)
+    return this.sql
+      .exec<TaskSource>(
+        `SELECT seq, at, type, author, ref, ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
+         FROM entries
+         WHERE path = ? AND seq > ? AND seq <= ? AND type IN ('task', 'claim', 'response', 'cancel')
+         ORDER BY seq`,
+        ...(bodyChars > 0 ? [bodyChars] : []),
+        path,
+        since,
+        upto,
+      )
+      .toArray()
   }
 
   // Deriving every task's status reads each file's whole task history, so a format that shows no
@@ -434,7 +468,7 @@ export class Workspace extends DurableObject<Env> {
     const meta = this.meta()
     const head = this.head()
     const files = this.liveFiles().filter((file) => inScope(link.folder, file.path))
-    const workspace = { ...meta, link, head, files }
+    const workspace = { ...meta, link, head, files, pushKey: pushKey(this.env) }
     if (!options.tasks) return ok({ workspace, tasks: {}, counts: {} })
     const tasks: Record<string, TaskView[]> = {}
     const counts: Record<string, TaskCounts> = {}
@@ -714,7 +748,9 @@ export class Workspace extends DurableObject<Env> {
         expiresAt: new Date(Date.parse(entry.at) + this.leaseMs).toISOString(),
         token,
       }
+      this.lookBy(Date.parse(lease.expiresAt))
     }
+    if (request.type === 'response' || request.type === 'cancel') this.lookBy(now + SETTLE_MS)
     if (key) {
       const saved: SavedAnswer = { seq: entry.seq, lease }
       this.sql.exec(
@@ -850,11 +886,116 @@ export class Workspace extends DurableObject<Env> {
     const [target] = this.sql.exec<Link>(`SELECT ${LINK} FROM links WHERE id = ?`, linkId).toArray()
     if (!target || !within(link.folder, target.folder)) return { ok: false, problem: NOT_FOUND }
     this.sql.exec(`DELETE FROM links WHERE id = ?`, linkId)
+    this.sql.exec(`DELETE FROM push WHERE link = ?`, linkId)
     for (const socket of this.ctx.getWebSockets()) {
       const state: SocketState = socket.deserializeAttachment()
       if (state.linkId === linkId) this.end(socket, 1008, 'Link revoked')
     }
     return ok(null)
+  }
+
+  // The first look comes soon after, and finds when any lease that is already running ends.
+  subscribe(auth: Auth, { endpoint, keys }: PushSubscription): Result<null> {
+    const link = this.authorize(auth)
+    if (!link) return { ok: false, problem: NOT_FOUND }
+    if (!pushKey(this.env)) {
+      return fail(422, 'invalid_request', 'This server doesn’t send push notifications.')
+    }
+    const { count } = this.sql
+      .exec<{ count: number }>(`SELECT COUNT(*) AS count FROM push WHERE endpoint != ?`, endpoint)
+      .one()
+    if (count >= LIMITS.subscriptions) {
+      return fail(
+        409,
+        'workspace_full',
+        `A workspace has at most ${LIMITS.subscriptions} push subscriptions.`,
+      )
+    }
+    this.sql.exec(
+      `INSERT OR REPLACE INTO push VALUES (?, ?, ?, ?)`,
+      endpoint,
+      link.id,
+      keys.p256dh,
+      keys.auth,
+    )
+    const now = Date.now()
+    this.sql.exec(
+      `INSERT INTO look SELECT ?, ?, NULL WHERE NOT EXISTS (SELECT 1 FROM look)`,
+      now,
+      this.head().seq,
+    )
+    this.lookBy(now + SETTLE_MS)
+    return ok(null)
+  }
+
+  // Brings the next look for news forward to `time`, if anyone has asked to hear it.
+  private lookBy(time: number): void {
+    const [look] = this.sql.exec<{ next: number | null }>(`SELECT next FROM look`).toArray()
+    if (!look || (look.next !== null && look.next <= time)) return
+    this.sql.exec(`UPDATE look SET next = ?`, time)
+    this.setAlarm(time)
+  }
+
+  // Sends each subscribed browser what has happened in its link's folder since the last look. The
+  // look is recorded before anything is sent, so an alarm that runs again repeats nothing, and
+  // appends carry on while the push services answer.
+  private async tell(): Promise<void> {
+    const subscriptions = this.sql
+      .exec<{ endpoint: string; p256dh: string; auth: string; folder: string | null }>(
+        `SELECT endpoint, p256dh, auth, folder FROM push JOIN links ON links.id = push.link`,
+      )
+      .toArray()
+    const [look] = this.sql
+      .exec<{ at: number; seen: number }>(`SELECT at, seen FROM look`)
+      .toArray()
+    if (!look || subscriptions.length === 0 || !pushKey(this.env)) {
+      this.sql.exec(`DELETE FROM look`)
+      this.setAlarm(null)
+      return
+    }
+    const now = Date.now()
+    const { was, is, leaseEnd } = this.turns(look.at, now)
+    this.sql.exec(`UPDATE look SET at = ?, seen = ?, next = ?`, now, this.head().seq, leaseEnd)
+    this.setAlarm(leaseEnd)
+
+    const { id, name, expiresAt } = this.meta()
+    const left = expiresAt ? Math.ceil((Date.parse(expiresAt) - now) / 1000) : Infinity
+    await Promise.all(
+      subscriptions.map(async ({ endpoint, p256dh, auth, folder }) => {
+        const visibleTo = (task: { path: string }) => inScope(folder, task.path)
+        const found = news(was.filter(visibleTo), is.filter(visibleTo), look.seen)
+        if (!found) return
+        const kept = await deliver(
+          { endpoint, keys: { p256dh, auth } },
+          JSON.stringify({ id, name: name ?? id, text: found.text } satisfies PushMessage),
+          Math.min(PUSH_TTL_SECONDS, left),
+          this.env.VAPID_KEY ?? '',
+        )
+        if (!kept) this.sql.exec(`DELETE FROM push WHERE endpoint = ?`, endpoint)
+      }),
+    )
+  }
+
+  // Every file's tasks at two times, both from the log as it is now. A claim made and run out in
+  // between is then held at the first and open at the second. Also when the next lease ends.
+  private turns(before: number, now: number) {
+    const was: (Turned & { path: string })[] = []
+    const is: (Turned & { path: string })[] = []
+    let leaseEnd: number | null = null
+    const head = this.head().seq
+    for (const { path } of this.liveFiles()) {
+      const { since } = this.fileState(path, head) ?? { since: 0 }
+      const rows = this.taskRows(path, since, head, SUMMARY_CHARS)
+      const turn = new Map(rows.map((row) => [row.ref ?? row.seq, row]))
+      const turned = (task: TaskView) => ({ ...task, path, turn: turn.get(task.seq) ?? task })
+      was.push(...deriveTasks(rows, before, this.leaseMs).map(turned))
+      const tasks = deriveTasks(rows, now, this.leaseMs)
+      is.push(...tasks.map(turned))
+      for (const { leaseExpiresAt } of tasks) {
+        if (leaseExpiresAt) leaseEnd = Math.min(leaseEnd ?? Infinity, Date.parse(leaseExpiresAt))
+      }
+    }
+    return { was, is, leaseEnd }
   }
 
   // The Worker forwards WebSocket upgrades here with the link already parsed into headers, and

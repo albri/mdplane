@@ -55,6 +55,24 @@ export type Head = {
     hash: Hash;
 };
 
+/**
+ * An uncompressed P-256 public key, base64url without padding.
+ */
+export type PushKey = string;
+
+export type PushSubscription = {
+    /**
+     * Where the browser's push service takes messages. It must belong
+     * to Google, Mozilla, Apple or Microsoft.
+     *
+     */
+    endpoint: string;
+    keys: {
+        p256dh: PushKey;
+        auth: string;
+    };
+};
+
 export type CreateWorkspaceRequest = {
     name?: string;
 };
@@ -80,6 +98,12 @@ export type Workspace = {
      * Files in the link's folder.
      */
     files: Array<FileSummary>;
+    /**
+     * The key a browser subscribes to push notifications with, or null
+     * if this server doesn't send them.
+     *
+     */
+    pushKey: PushKey | null;
 };
 
 export type FileSummary = {
@@ -609,7 +633,7 @@ export type DeleteFileErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links or text).
+     * links, subscriptions or text).
      *
      */
     409: Problem;
@@ -740,7 +764,7 @@ export type WriteFileErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links or text).
+     * links, subscriptions or text).
      *
      */
     409: Problem;
@@ -816,7 +840,7 @@ export type AppendErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links or text).
+     * links, subscriptions or text).
      *
      */
     409: Problem;
@@ -827,7 +851,8 @@ export type AppendErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own).
+     * or `invalid_request` (for example, a folder outside this link's own,
+     * or a subscription on a server that doesn't send push notifications).
      *
      */
     422: Problem;
@@ -1014,6 +1039,68 @@ export type LiveErrors = {
 
 export type LiveError = LiveErrors[keyof LiveErrors];
 
+export type SubscribeData = {
+    body: PushSubscription;
+    path: {
+        /**
+         * The link's tier. It must match the key.
+         */
+        tier: Tier;
+        /**
+         * The workspace ID and the link's secret, joined by a dot.
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/{tier}/{key}/push';
+};
+
+export type SubscribeErrors = {
+    /**
+     * The request doesn't match the contract.
+     */
+    400: Problem;
+    /**
+     * No such workspace, link or file, or the key is wrong. Every case gets
+     * the same response.
+     *
+     */
+    404: Problem;
+    /**
+     * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
+     * `holder`), `task_closed` (the task is done or cancelled) or
+     * `workspace_full` (the workspace is at its limit of files, entries,
+     * links, subscriptions or text).
+     *
+     */
+    409: Problem;
+    /**
+     * `invalid_ref` (the task doesn't exist in that file),
+     * `idempotency_key_reused` (the key was used for a different request)
+     * or `invalid_request` (for example, a folder outside this link's own,
+     * or a subscription on a server that doesn't send push notifications).
+     *
+     */
+    422: Problem;
+    /**
+     * Too many requests from this address or link, or too many waiting on
+     * this workspace at once.
+     *
+     */
+    429: Problem;
+};
+
+export type SubscribeError = SubscribeErrors[keyof SubscribeErrors];
+
+export type SubscribeResponses = {
+    /**
+     * The browser is subscribed.
+     */
+    204: void;
+};
+
+export type SubscribeResponse = SubscribeResponses[keyof SubscribeResponses];
+
 export type ListLinksData = {
     body?: never;
     path: {
@@ -1087,14 +1174,15 @@ export type CreateLinkErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links or text).
+     * links, subscriptions or text).
      *
      */
     409: Problem;
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own).
+     * or `invalid_request` (for example, a folder outside this link's own,
+     * or a subscription on a server that doesn't send push notifications).
      *
      */
     422: Problem;
@@ -1144,7 +1232,8 @@ export type RevokeLinkErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own).
+     * or `invalid_request` (for example, a folder outside this link's own,
+     * or a subscription on a server that doesn't send push notifications).
      *
      */
     422: Problem;

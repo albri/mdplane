@@ -54,6 +54,19 @@ export const zHead = z.strictObject({
     hash: zHash
 });
 
+/**
+ * An uncompressed P-256 public key, base64url without padding.
+ */
+export const zPushKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/);
+
+export const zPushSubscription = z.object({
+    endpoint: z.url().max(2048),
+    keys: z.object({
+        p256dh: zPushKey,
+        auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/)
+    })
+});
+
 export const zCreateWorkspaceRequest = z.strictObject({
     name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).optional()
 });
@@ -260,7 +273,8 @@ export const zWorkspace = z.strictObject({
     expiresAt: z.iso.datetime().nullable(),
     link: zLink,
     head: zHead,
-    files: z.array(zFileSummary)
+    files: z.array(zFileSummary),
+    pushKey: zPushKey.nullable()
 });
 
 export const zLinkList = z.strictObject({
@@ -525,6 +539,18 @@ export const zLivePath = z.object({
 export const zLiveQuery = z.object({
     after: z.int().gte(0).optional().default(0)
 });
+
+export const zSubscribeBody = zPushSubscription;
+
+export const zSubscribePath = z.object({
+    tier: zTier,
+    key: z.string().regex(/^wk_[A-Za-z0-9]{12}\.[A-Za-z0-9]{32}$/)
+});
+
+/**
+ * The browser is subscribed.
+ */
+export const zSubscribeResponse = z.void();
 
 export const zListLinksPath = z.object({
     tier: z.enum(['w']),

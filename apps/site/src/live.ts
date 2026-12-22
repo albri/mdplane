@@ -1,9 +1,11 @@
 // Keeps a reader in step with a real workspace: loads its log, then hands on each new entry from
 // the live stream in order. Bodies load when the reader asks for them.
-import { Bodies, follow, getWorkspace, type LinkInfo, readLog } from './api.ts'
+import { Bodies, follow, getWorkspace, isGone, type LinkInfo, readLog } from './api.ts'
 import type { LiveStatus } from './model.ts'
-import { notifier } from './notify.ts'
+import { notifier, onSwitched, startPush } from './notify.ts'
+import { pushFor } from './push.ts'
 import type { Reader } from './reader/reader.ts'
+import { forgetLink } from './saved-links.ts'
 
 // How often a live reader redraws with nothing new to show, for the ages on its cards, and looks for
 // news. An agent that finishes a task often adds the next one, and by then it usually has.
@@ -16,12 +18,20 @@ type Options = {
 
 // Resolves once the reader shows the workspace, with a way to stop following it.
 export async function watch(
-  { base, tier }: LinkInfo,
+  { base, tier, workspaceId }: LinkInfo,
   reader: Reader,
   { scope, onStatus }: Options = {},
 ): Promise<{ name: string; stop: () => void }> {
-  const [workspace, log] = await Promise.all([getWorkspace(base), readLog(base)])
+  // Not every browser lets a page keep anything, and then there is no link to forget.
+  const forget = () => void forgetLink(workspaceId, base).catch(() => {})
+  const [workspace, log] = await Promise.all([getWorkspace(base), readLog(base)]).catch(
+    (error: unknown) => {
+      if (isGone(error)) forget()
+      throw error
+    },
+  )
   const bodies = new Bodies(base, () => reader.refresh())
+  const push = pushFor(base, workspace)
   reader.connection('connecting')
   reader.load(
     {
@@ -33,6 +43,7 @@ export async function watch(
       bodies: bodies.cache,
       source: bodies,
       mode: 'live',
+      push,
       expiresAt: workspace.expiresAt,
     },
     scope,
@@ -42,6 +53,7 @@ export async function watch(
     onItem: (item) => reader.append(item),
     onStatus: (status) => {
       live = status === 'live'
+      if (status === 'ended') forget()
       reader.connection(status)
       onStatus?.(status)
     },
@@ -49,10 +61,14 @@ export async function watch(
   const name = workspace.name ?? workspace.id
   const notify = notifier(
     { id: workspace.id, name },
-    () => reader.tasks,
+    () => ({ tasks: reader.tasks, head: log.at(-1)?.seq ?? 0 }),
     // The reader adds each entry that arrives to `log`.
     async () => (await getWorkspace(base)).head.seq === (log.at(-1)?.seq ?? 0),
+    push,
   )
+  // Notifications are on or off for every workspace, and each one has to be told where to send them.
+  void startPush(push)
+  const unlisten = onSwitched(() => void startPush(push))
   const timer = window.setInterval(() => {
     reader.refresh()
     if (live) void notify()
@@ -61,6 +77,7 @@ export async function watch(
     name,
     stop: () => {
       unfollow()
+      unlisten()
       bodies.stop()
       window.clearInterval(timer)
     },

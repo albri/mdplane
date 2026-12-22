@@ -223,6 +223,15 @@ mdplane.dev.
 | `CREATE_DAILY_LIMIT`  | `100`             | How many workspaces the service creates in a UTC day. `0` means no limit.                                    |
 | `CREATE_ENABLED`      | `true`            | Any other value stops new workspaces. Links to existing workspaces still work.                               |
 
+Push notifications are off until the Worker has a key to sign them with. Make one and save it as a
+secret:
+
+```bash
+node -p "crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }).d" | pnpm --filter @mdplane/worker exec wrangler secret put VAPID_KEY
+```
+
+They need no account with a push service. A new key ends every subscription made with the old one.
+
 > [!CAUTION]
 > Do not turn on invocation logs or traces. They record the URL of each request, and each URL holds
 > a link's secret.

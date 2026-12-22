@@ -9,6 +9,9 @@ import {
   type TaskView,
   type Tier,
 } from '@mdplane/contract/core'
+import type { Push } from './push.ts'
+
+export { titleOf } from '@mdplane/contract/core'
 
 // Whether a live reader is connected to its workspace's stream. It ends only when the link stops
 // working.
@@ -34,6 +37,7 @@ export type Session = {
   bodies: Map<string, string>
   source?: BodySource
   mode: 'recorded' | 'live'
+  push?: Push | null
   expiresAt: string | null
   timeZone?: string
 }
@@ -60,9 +64,6 @@ export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 
 
 // Whether an agent held the task and let its lease run out, so it's free to take again.
 export const lapsed = (task: Task) => task.status === 'open' && task.turn.type === 'claim'
-
-// A task's first line, which is what its card and its thread are headed with.
-export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''
 
 export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
 

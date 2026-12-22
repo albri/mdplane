@@ -33,9 +33,10 @@ export default defineConfig({
     },
     { name: 'phone-webkit', use: { ...devices['iPhone 15'], ...client(5) } },
   ],
-  // The tests make more workspaces than a day allows, run after run.
+  // The tests make more workspaces than a day allows, run after run. The push key is the example in
+  // RFC 8291, and nothing they do sends a push.
   webServer: {
-    command: `pnpm --filter @mdplane/worker exec wrangler dev --port ${PORT} --var CREATE_DAILY_LIMIT:0`,
+    command: `pnpm --filter @mdplane/worker exec wrangler dev --port ${PORT} --var CREATE_DAILY_LIMIT:0 --var VAPID_KEY:yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw`,
     url: `http://localhost:${PORT}/demo`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

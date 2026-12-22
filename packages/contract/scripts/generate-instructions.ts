@@ -6,7 +6,13 @@ import { parse } from 'yaml'
 
 type Schema = { $ref?: string; enum?: string[] }
 type Parameter = { $ref?: string; name?: string; in?: string; schema?: Schema }
-type Operation = { operationId: string; summary: string; parameters?: Parameter[] }
+type Operation = {
+  operationId: string
+  summary: string
+  parameters?: Parameter[]
+  // False for a request only the reader makes, which would be noise in an agent's instructions.
+  'x-agents'?: boolean
+}
 type PathItem = { parameters?: Parameter[] } & Partial<Record<Method, Operation>>
 type Method = (typeof METHODS)[number]
 
@@ -67,7 +73,7 @@ function operationLines(tier: Tier): string {
     if (!path.startsWith(KEYED)) continue
     for (const method of METHODS) {
       const op = item[method]
-      if (!op) continue
+      if (!op || op['x-agents'] === false) continue
       const params = parametersOf(item, op)
       const tiers = params.find((p) => p.in === 'path' && p.name === 'tier')?.schema?.enum
       if (!tiers) throw new Error(`${op.operationId} has no tier enum`)

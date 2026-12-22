@@ -4,6 +4,7 @@ import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import type { LiveStatus, Session } from '../model.ts'
 import { notifications } from '../notify.ts'
+import type { Push } from '../push.ts'
 import { count, plural } from './format.ts'
 import type { Verdict } from './history-check.ts'
 
@@ -84,8 +85,11 @@ export const maskedLink = (host: string, tier: string, workspaceId: string): Tem
   >`
 
 // Whether the page may call someone back to it, which only a live workspace has reason to.
-function notificationsRow(change: () => void): TemplateResult | typeof nothing {
-  const state = notifications()
+function notificationsRow(
+  push: Push | null | undefined,
+  change: () => void,
+): TemplateResult | typeof nothing {
+  const state = notifications(push)
   if (!state) return nothing
   return html`<div>
     <dt>Notifications</dt>
@@ -93,7 +97,8 @@ function notificationsRow(change: () => void): TemplateResult | typeof nothing {
       ${
         state === 'blocked'
           ? 'This browser blocks them for mdplane. Its settings for this site can allow them.'
-          : html`When the work is done or a claim runs out, if you're in another window.
+          : html`When the work is done or a claim runs out,
+              ${push ? 'even with this page closed' : "if you're in another window"}.
               <button type="button" class="linkbtn" @click=${change}>
                 ${state === 'on' ? 'Turn off' : 'Turn on'}
               </button>`
@@ -143,7 +148,7 @@ export function details(
             </div>`
           : nothing
       }
-      ${session.mode === 'live' ? notificationsRow(notify) : nothing}
+      ${session.mode === 'live' ? notificationsRow(session.push, notify) : nothing}
       ${
         theme
           ? html`<div>

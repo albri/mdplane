@@ -349,7 +349,7 @@ export class Reader {
             id,
             date: this.date,
             theme: this.page?.theme,
-            notify: () => void switchNotifications().then(() => this.draw()),
+            notify: () => void switchNotifications(session.push).then(() => this.draw()),
           })
         : nothing
     }

@@ -70,6 +70,15 @@ const [modules, classic] = await Promise.all([
   }),
   // A classic script, run before the stylesheet applies so a chosen theme doesn't flash.
   build({ ...common, entryPoints: ['src/theme.ts'], format: 'iife' }),
+  // Named without a hash, since the browser looks for a new version at the same URL, and at the
+  // root, since a service worker can't reach above its own folder.
+  build({
+    ...common,
+    entryPoints: ['sw/sw.ts'],
+    format: 'iife',
+    outdir: outDir,
+    entryNames: '[name]',
+  }),
 ])
 const outputs: Metafile['outputs'] = { ...modules.metafile.outputs, ...classic.metafile.outputs }
 const url = (file: string) => `/${relative(outDir, file)}`

@@ -166,6 +166,8 @@ describe('the text budget', () => {
       await runInDurableObject(stub, (instance, state) => {
         state.storage.sql.exec(`DROP TABLE schema_version`)
         state.storage.sql.exec(`DROP TABLE leases`)
+        state.storage.sql.exec(`DROP TABLE push`)
+        state.storage.sql.exec(`DROP TABLE look`)
         state.storage.sql.exec(`ALTER TABLE meta DROP COLUMN bytes`)
         Reflect.set(instance, 'exists', false)
       })
