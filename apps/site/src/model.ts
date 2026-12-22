@@ -4,14 +4,16 @@
 import {
   deriveTasks,
   type Entry,
+  isTurn,
   LEASE_MS,
   type LogItem,
+  stepsOf,
   type TaskView,
   type Tier,
 } from '@mdplane/contract/core'
 import type { Push } from './push.ts'
 
-export { titleOf } from '@mdplane/contract/core'
+export { stepsOf, titleOf } from '@mdplane/contract/core'
 
 // Whether a live reader is connected to its workspace's stream. It ends only when the link stops
 // working.
@@ -85,6 +87,8 @@ export class Model {
   readonly entries: Entry[] = []
   // Claims by whoever already held the task. They keep the lease and say nothing new.
   readonly renewals = new Set<number>()
+  // The step that each step entry finished.
+  readonly steps = new Map<number, string>()
   // Every task's own entry, even once its file has been deleted.
   readonly added = new Map<number, Entry>()
   private readonly live: boolean
@@ -125,6 +129,7 @@ export class Model {
     } else if (item.ref !== null) {
       const thread = file.threads.get(item.ref)
       if (item.type === 'claim' && thread && renews(item, thread)) this.renewals.add(item.seq)
+      if (item.type === 'step' && thread) this.steps.set(item.seq, nextStep(thread))
       thread?.push(item)
     }
     file.entries.push(item)
@@ -185,7 +190,7 @@ export class Model {
         file.staleAt = Math.min(file.staleAt, Date.parse(view.leaseExpiresAt))
       }
       const news = (e: Entry) => !this.renewals.has(e.seq)
-      const turn = thread.findLast((e) => e.type !== 'comment' && news(e)) ?? added
+      const turn = thread.findLast((e) => isTurn(e) && news(e)) ?? added
       return [{ ...view, path, thread, turn, latest: thread.findLast(news) ?? added }]
     })
     return file.tasks
@@ -195,11 +200,15 @@ export class Model {
 // Whether a claim renews the lease: it comes from whoever holds it, before the lease runs out. Any
 // other claim takes the task afresh, even from an author who held it before.
 function renews(claim: Entry, thread: Entry[]): boolean {
-  const last = thread.findLast((e) => e.type !== 'comment')
+  const last = thread.findLast(isTurn)
   return (
     last?.type === 'claim' && last.author === claim.author && Date.parse(claim.at) < leaseEnd(last)
   )
 }
+
+// The first step that a task's thread hasn't finished.
+const nextStep = (thread: Entry[]): string =>
+  stepsOf(thread[0]?.body ?? null)[thread.filter((e) => e.type === 'step').length] ?? ''
 
 // When the last claim on a task runs out, or ran out.
 export function leaseEndOf(task: Task): number | null {
@@ -221,6 +230,8 @@ export function describe(entry: Entry): string {
       return `${author} started task #${ref}`
     case 'comment':
       return ref === null ? `${author} posted` : `${author} posted on task #${ref}`
+    case 'step':
+      return `${author} finished a step of task #${ref}`
     case 'stuck':
       return `${author} is stuck on task #${ref}`
     case 'response':

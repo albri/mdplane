@@ -14,6 +14,7 @@ import {
   type FileView,
   GENESIS,
   type Head,
+  isTurn,
   isUnfinished,
   type Lease,
   type Link,
@@ -31,6 +32,7 @@ import {
   type Tier,
   type Turned,
   pickTasks,
+  stepsOf,
   tallyTasks,
   type Workspace as WorkspaceView,
   type WriteResult,
@@ -150,6 +152,8 @@ const MIGRATIONS = [
      endpoint TEXT PRIMARY KEY, link TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL
    );
    CREATE TABLE look (at INTEGER NOT NULL, seen INTEGER NOT NULL, next INTEGER);`,
+  // 6: how many steps each task has, if any, so that counting them reads no bodies.
+  `CREATE TABLE steps (task INTEGER PRIMARY KEY, total INTEGER NOT NULL);`,
 ]
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -449,10 +453,12 @@ export class Workspace extends DurableObject<Env> {
     // long body to reach them.
     return this.sql
       .exec<TaskSource>(
-        `SELECT seq, at, type, author, ref, ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
+        `SELECT seq, at, type, author, ref,
+                COALESCE((SELECT total FROM steps WHERE task = seq), 0) AS steps,
+                ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
          FROM entries
          WHERE path = ? AND seq > ? AND seq <= ?
-           AND type IN ('task', 'claim', 'stuck', 'response', 'cancel')
+           AND type IN ('task', 'claim', 'step', 'stuck', 'response', 'cancel')
          ORDER BY seq`,
         ...(bodyChars > 0 ? [bodyChars] : []),
         path,
@@ -718,6 +724,21 @@ export class Workspace extends DurableObject<Env> {
         }
         renewing = held
       }
+      const { done, total } = task.steps
+      if (request.type === 'step' && done >= total) {
+        const detail =
+          total > 0
+            ? `Every step of task ${ref} is done. Finish it with a response.`
+            : `Task ${ref} has no steps. Post a comment instead.`
+        return fail(422, 'invalid_request', detail)
+      }
+      if (request.type === 'response' && done < total) {
+        return fail(
+          409,
+          'steps_left',
+          `Task ${ref} has ${done} of ${total} steps done. Next is “${this.stepName(ref, done)}”. Post a step entry for each one before the response.`,
+        )
+      }
     }
     if (this.logFull()) return this.full()
     const bytes = utf8Bytes(request.body ?? '')
@@ -737,6 +758,8 @@ export class Workspace extends DurableObject<Env> {
       },
       null,
     )
+    const steps = request.type === 'task' ? stepsOf(request.body).length : 0
+    if (steps > 0) this.sql.exec(`INSERT INTO steps VALUES (?, ?)`, entry.seq, steps)
     let lease: Lease | null = null
     if (request.type === 'claim' && ref !== null) {
       // A renewal keeps its token, so the holder never has to swap one for another.
@@ -765,6 +788,13 @@ export class Workspace extends DurableObject<Env> {
       )
     }
     return ok({ entry, lease }, { created: true })
+  }
+
+  private stepName(task: number, index: number): string {
+    const { body } = this.sql
+      .exec<{ body: string }>(`SELECT body FROM entries WHERE seq = ?`, task)
+      .one()
+    return stepsOf(body)[index] ?? ''
   }
 
   private leaseToken(task: number): string | null {
@@ -989,7 +1019,7 @@ export class Workspace extends DurableObject<Env> {
     for (const { path } of this.liveFiles()) {
       const { since } = this.fileState(path, head) ?? { since: 0 }
       const rows = this.taskRows(path, since, head, SUMMARY_CHARS)
-      const turn = new Map(rows.map((row) => [row.ref ?? row.seq, row]))
+      const turn = new Map(rows.filter(isTurn).map((row) => [row.ref ?? row.seq, row]))
       const turned = (task: TaskView) => ({ ...task, path, turn: turn.get(task.seq) ?? task })
       was.push(...deriveTasks(rows, before, this.leaseMs).map(turned))
       const tasks = deriveTasks(rows, now, this.leaseMs)

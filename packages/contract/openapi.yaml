@@ -258,6 +258,9 @@ paths:
                     status: claimed
                     holder: codex@ci
                     leaseExpiresAt: '2026-11-01T09:14:00.000Z'
+                    steps:
+                      done: 0
+                      total: 0
                 entries:
                   - seq: 2
                     at: '2026-11-01T09:01:00.000Z'
@@ -381,10 +384,15 @@ paths:
       description: |
         `task` adds work. `claim` takes a lease on a task (10 minutes on
         mdplane.dev) and returns a `token`. `comment` posts progress.
+        `step` finishes the next step of a task that has them.
         `stuck` says what an agent needs before it can go on, and ends its
         claim. `response` completes a task. `cancel` withdraws one.
 
-        While a task is claimed, only a claim, stuck or response that
+        A task's steps are a checklist in its `body`: each line after the
+        first that starts with `- [ ] `. They're done in order, and a
+        response gets 409 `steps_left` until every one is.
+
+        While a task is claimed, only a claim, step, stuck or response that
         carries the lease's `token` gets through: a claim with it renews the
         lease, and any other gets 409 `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
         isn't in the log, so an agent that loses it waits for the lease to
@@ -836,7 +844,8 @@ components:
     Conflict:
       description: |
         `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-        `holder`), `task_closed` (the task is done or cancelled) or
+        `holder`), `task_closed` (the task is done or cancelled),
+        `steps_left` (the task has steps that aren't done) or
         `workspace_full` (the workspace is at its limit of files, entries,
         links, subscriptions or text).
       content:
@@ -873,7 +882,8 @@ components:
       description: |
         `invalid_ref` (the task doesn't exist in that file),
         `idempotency_key_reused` (the key was used for a different request)
-        or `invalid_request` (for example, a folder outside this link's own,
+        or `invalid_request` (for example, a step on a task that has none
+        left, a folder outside this link's own,
         or a subscription on a server that doesn't send push notifications).
       content:
         application/problem+json:
@@ -1149,7 +1159,7 @@ components:
     TaskView:
       type: object
       additionalProperties: false
-      required: [seq, author, body, createdAt, status, holder, leaseExpiresAt]
+      required: [seq, author, body, createdAt, status, holder, leaseExpiresAt, steps]
       properties:
         seq:
           $ref: '#/components/schemas/Seq'
@@ -1172,6 +1182,18 @@ components:
         leaseExpiresAt:
           type: [string, 'null']
           format: date-time
+        steps:
+          type: object
+          additionalProperties: false
+          required: [done, total]
+          description: How many of the steps in the task's body are done.
+          properties:
+            done:
+              type: integer
+              minimum: 0
+            total:
+              type: integer
+              minimum: 0
     WriteResult:
       type: object
       additionalProperties: false
@@ -1185,6 +1207,7 @@ components:
         - $ref: '#/components/schemas/TaskAppend'
         - $ref: '#/components/schemas/ClaimAppend'
         - $ref: '#/components/schemas/CommentAppend'
+        - $ref: '#/components/schemas/StepAppend'
         - $ref: '#/components/schemas/StuckAppend'
         - $ref: '#/components/schemas/ResponseAppend'
         - $ref: '#/components/schemas/CancelAppend'
@@ -1194,6 +1217,7 @@ components:
           task: '#/components/schemas/TaskAppend'
           claim: '#/components/schemas/ClaimAppend'
           comment: '#/components/schemas/CommentAppend'
+          step: '#/components/schemas/StepAppend'
           stuck: '#/components/schemas/StuckAppend'
           response: '#/components/schemas/ResponseAppend'
           cancel: '#/components/schemas/CancelAppend'
@@ -1246,6 +1270,25 @@ components:
           $ref: '#/components/schemas/Seq'
         body:
           $ref: '#/components/schemas/EntryBody'
+    StepAppend:
+      type: object
+      additionalProperties: false
+      required: [path, type, author, ref, body]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        type:
+          type: string
+          const: step
+        author:
+          $ref: '#/components/schemas/Author'
+        ref:
+          $ref: '#/components/schemas/Seq'
+        body:
+          $ref: '#/components/schemas/EntryBody'
+        token:
+          $ref: '#/components/schemas/ClaimToken'
+          description: The token from your claim, needed while the task is claimed.
     StuckAppend:
       type: object
       additionalProperties: false
@@ -1327,7 +1370,7 @@ components:
 
     EntryType:
       type: string
-      enum: [write, delete, task, claim, comment, stuck, response, cancel]
+      enum: [write, delete, task, claim, comment, step, stuck, response, cancel]
     Entry:
       type: object
       additionalProperties: false
@@ -1570,6 +1613,7 @@ components:
             - method_not_allowed
             - task_claimed
             - task_closed
+            - steps_left
             - invalid_ref
             - idempotency_key_reused
             - precondition_failed

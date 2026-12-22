@@ -173,6 +173,13 @@ export type TaskView = {
      */
     holder: string | null;
     leaseExpiresAt: string | null;
+    /**
+     * How many of the steps in the task's body are done.
+     */
+    steps: {
+        done: number;
+        total: number;
+    };
 };
 
 export type WriteResult = {
@@ -186,6 +193,8 @@ export type AppendRequest = ({
 } & ClaimAppend) | ({
     type: 'comment';
 } & CommentAppend) | ({
+    type: 'step';
+} & StepAppend) | ({
     type: 'stuck';
 } & StuckAppend) | ({
     type: 'response';
@@ -218,6 +227,18 @@ export type CommentAppend = {
     author: Author;
     ref?: Seq;
     body: EntryBody;
+};
+
+export type StepAppend = {
+    path: FilePath;
+    type: 'step';
+    author: Author;
+    ref: Seq;
+    body: EntryBody;
+    /**
+     * The token from your claim, needed while the task is claimed.
+     */
+    token?: ClaimToken;
 };
 
 export type StuckAppend = {
@@ -266,7 +287,7 @@ export type Lease = {
     token: ClaimToken;
 };
 
-export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'stuck' | 'response' | 'cancel';
+export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'response' | 'cancel';
 
 /**
  * One change to the workspace. `write` entries carry the new body's
@@ -413,7 +434,7 @@ export type Problem = {
     title: string;
     status: number;
     detail?: string;
-    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
+    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'steps_left' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
     holder?: Author;
     /**
      * For `task_claimed`, the milliseconds until the lease runs out. The
@@ -650,7 +671,8 @@ export type DeleteFileErrors = {
     404: Problem;
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-     * `holder`), `task_closed` (the task is done or cancelled) or
+     * `holder`), `task_closed` (the task is done or cancelled),
+     * `steps_left` (the task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -781,7 +803,8 @@ export type WriteFileErrors = {
     404: Problem;
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-     * `holder`), `task_closed` (the task is done or cancelled) or
+     * `holder`), `task_closed` (the task is done or cancelled),
+     * `steps_left` (the task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -857,7 +880,8 @@ export type AppendErrors = {
     404: Problem;
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-     * `holder`), `task_closed` (the task is done or cancelled) or
+     * `holder`), `task_closed` (the task is done or cancelled),
+     * `steps_left` (the task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -870,7 +894,8 @@ export type AppendErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own,
+     * or `invalid_request` (for example, a step on a task that has none
+     * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */
@@ -1087,7 +1112,8 @@ export type SubscribeErrors = {
     404: Problem;
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-     * `holder`), `task_closed` (the task is done or cancelled) or
+     * `holder`), `task_closed` (the task is done or cancelled),
+     * `steps_left` (the task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1096,7 +1122,8 @@ export type SubscribeErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own,
+     * or `invalid_request` (for example, a step on a task that has none
+     * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */
@@ -1191,7 +1218,8 @@ export type CreateLinkErrors = {
     404: Problem;
     /**
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
-     * `holder`), `task_closed` (the task is done or cancelled) or
+     * `holder`), `task_closed` (the task is done or cancelled),
+     * `steps_left` (the task has steps that aren't done) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1200,7 +1228,8 @@ export type CreateLinkErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own,
+     * or `invalid_request` (for example, a step on a task that has none
+     * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */
@@ -1251,7 +1280,8 @@ export type RevokeLinkErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file),
      * `idempotency_key_reused` (the key was used for a different request)
-     * or `invalid_request` (for example, a folder outside this link's own,
+     * or `invalid_request` (for example, a step on a task that has none
+     * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */

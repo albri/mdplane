@@ -75,6 +75,27 @@ describe('a task', () => {
   })
 })
 
+test('a step moves its task along, not to anyone or anywhere else', () => {
+  const body = '- [ ] is a title here\n- [ ] Deploy\nThen, after a minute:\n- [ ] Check the logs\n'
+  const model = new Model(
+    entries([
+      [0, 'task', LEAD, { body }],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'step', CODEX, { ref: 1 }],
+      // Still a renewal, though it comes after a step.
+      [3, 'claim', CODEX, { ref: 1 }],
+    ]),
+  )
+  expect(model.task(1)).toMatchObject({
+    status: 'claimed',
+    steps: { done: 1, total: 2 },
+    turn: { seq: 2 },
+    latest: { seq: 3 },
+  })
+  expect([...model.steps]).toEqual([[3, 'Deploy']])
+  expect([...model.renewals]).toEqual([4])
+})
+
 test('an agent that was stuck takes its task afresh, however soon', () => {
   const model = new Model(
     entries([

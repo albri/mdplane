@@ -103,7 +103,11 @@ export const zTaskView = z.strictObject({
         'cancelled'
     ]),
     holder: z.string().nullable(),
-    leaseExpiresAt: z.iso.datetime().nullable()
+    leaseExpiresAt: z.iso.datetime().nullable(),
+    steps: z.strictObject({
+        done: z.int().gte(0),
+        total: z.int().gte(0)
+    })
 });
 
 export const zTaskAppend = z.strictObject({
@@ -128,6 +132,15 @@ export const zCommentAppend = z.strictObject({
     author: zAuthor,
     ref: zSeq.optional(),
     body: zEntryBody
+});
+
+export const zStepAppend = z.strictObject({
+    path: zFilePath,
+    type: z.literal('step'),
+    author: zAuthor,
+    ref: zSeq,
+    body: zEntryBody,
+    token: zClaimToken.optional()
 });
 
 export const zStuckAppend = z.strictObject({
@@ -160,6 +173,7 @@ export const zAppendRequest = z.discriminatedUnion('type', [
     zTaskAppend,
     zClaimAppend,
     zCommentAppend,
+    zStepAppend,
     zStuckAppend,
     zResponseAppend,
     zCancelAppend
@@ -177,6 +191,7 @@ export const zEntryType = z.enum([
     'task',
     'claim',
     'comment',
+    'step',
     'stuck',
     'response',
     'cancel'
@@ -339,6 +354,7 @@ export const zProblem = z.object({
         'method_not_allowed',
         'task_claimed',
         'task_closed',
+        'steps_left',
         'invalid_ref',
         'idempotency_key_reused',
         'precondition_failed',

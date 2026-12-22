@@ -1,9 +1,9 @@
 // Rows of messages, for the messages view and for a task's thread.
-import type { Entry } from '@mdplane/contract/core'
+import { type Entry, withoutSteps } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import { repeat } from 'lit-html/directives/repeat.js'
-import { titleOf } from '../model.ts'
+import { stepsOf, titleOf } from '../model.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
 import { avatar, type Show } from './parts.ts'
@@ -54,7 +54,8 @@ function subject(entry: Entry, show: Show): TemplateResult | typeof nothing {
 }
 
 function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): TemplateResult {
-  const did = DID[entry.type]
+  // A step is named by what the task calls it.
+  const did = DID[entry.type] ?? show.model.steps.get(entry.seq)
   return html`<li class=${classMap({ msg: true, 'is-joined': joined })} data-seq=${entry.seq}>
     ${
       joined
@@ -82,9 +83,26 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
     </p>`
   if (inThread) {
     // The heading above the thread has the task's first line, so this has the rest.
-    const rest = (first.body ?? '').trim().slice(titleOf(first.body).length).trim()
+    const rest = withoutSteps(first.body ?? '')
+      .trim()
+      .slice(titleOf(first.body).length)
+      .trim()
+    const { done } = show.model.task(first.seq)?.steps ?? { done: 0 }
+    const steps = stepsOf(first.body)
     return html`<li class="aside">
       ${line('added this task')} ${rest ? text({ ...first, body: rest }, show) : nothing}
+      ${
+        steps.length > 0
+          ? html`<ol class="steps">
+              ${steps.map(
+                (step, i) =>
+                  html`<li ?data-done=${i < done}>
+                    ${step}${i < done ? html`<span class="visually-hidden">, done</span>` : nothing}
+                  </li>`,
+              )}
+            </ol>`
+          : nothing
+      }
     </li>`
   }
   if (entries.length === 1) {

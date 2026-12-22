@@ -4,7 +4,7 @@ import { heading } from '../dom.ts'
 import { lapsed, leaseEndOf, type Model, type Task, titleOf } from '../model.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
-import { ICONS, type Show, STATUS } from './parts.ts'
+import { ICONS, progress, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 
 function standing(task: Task, time: Show['time']): string {
@@ -44,6 +44,7 @@ export function threadPanel(
           show.time,
         )}
       </p>
+      ${progress(task)}
       <p class="thread-path">${task.path} #${task.seq}</p>
     </div>
     ${messages(rowsOf(model, task), scroller, show, { label: 'Thread', inThread: true })}

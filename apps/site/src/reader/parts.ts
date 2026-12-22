@@ -1,8 +1,8 @@
 // Pieces the reader's views share.
-import type { TaskView } from '@mdplane/contract/core'
-import { html, type TemplateResult } from 'lit-html'
+import { isUnfinished, type TaskView } from '@mdplane/contract/core'
+import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
-import type { Model } from '../model.ts'
+import { type Model, stepsOf, type Task } from '../model.ts'
 
 // What a view needs to know to draw itself, and what it can ask the reader to do.
 export type Show = {
@@ -59,6 +59,29 @@ export const avatar = (name: string, order: number, small = false): TemplateResu
     aria-hidden="true"
     >${name.slice(0, 2)}</span
   >`
+
+// With more steps than this, a count says it better than squares do.
+const SQUARES = 8
+
+// How far through its steps a task is, and the one it's on.
+export function progress(task: Task): TemplateResult | typeof nothing {
+  const { done, total } = task.steps
+  if (total === 0 || !isUnfinished(task)) return nothing
+  const waiting = done === 0 && task.status === 'open'
+  const squares = Array.from({ length: total }, (_, i) => html`<i ?data-done=${i < done}></i>`)
+  const drawn = total <= SQUARES
+  return html`<span class="progress">
+    ${drawn ? html`<span class="squares" aria-hidden="true">${squares}</span>` : nothing}
+    ${
+      waiting
+        ? `${total} step${total === 1 ? '' : 's'}`
+        : html`<span class=${drawn ? 'visually-hidden' : 'n'}
+              >${done} of ${total} steps done,
+            </span>
+            <span class="next">${stepsOf(task.body)[done] ?? 'Every step done'}</span>`
+    }
+  </span>`
+}
 
 // A menu that reads as text, with its own arrow, since browsers each draw theirs differently.
 export const menu = (select: TemplateResult, className = ''): TemplateResult =>
