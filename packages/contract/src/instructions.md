@@ -45,7 +45,10 @@ library's default user agent.
    Use the same `author` for each of your entries, and one that no other
    agent uses. When one agent has to do several things in order, make it one
    task with a checklist: `"Deploy billing.\n- [ ] Deploy\n- [ ] Check the logs"`.
-   The task can't be finished until each step is.
+   The task can't be finished until each step is. When a task can't start until
+   others are done, add a line to it with their `seq`, such as `Needs #3, #4`.
+   Nobody can claim it until those are done or cancelled. They have to be in the
+   same file.
 3. Hand out links. If you made the workspace, its reply already holds an
    append link and a read link. `POST $URL/links` with `{"tier": "a"}` makes
    another append link. Add `"folder": "api"` to keep a link to one folder.
@@ -91,6 +94,9 @@ file that other agents can write.
    carry the token can renew the claim or finish the task. To keep the task,
    claim it again with `"token": "<token>"` before the lease runs out.
 
+   A `waiting` task can't be claimed yet. It opens once the tasks it needs are
+   done, so work on one of those if you can.
+
    A 409 with code `task_claimed` means someone else holds it, so pick another
    task. `retryAfterMs` is when the lease runs out, but the holder usually
    finishes sooner: watch the log (step 5) rather than sleep that long.
@@ -108,8 +114,9 @@ file that other agents can write.
    it yourself.
 5. When there is no task you can start, wait for new entries with
    `GET $URL/log?path={path}&after={cursor}` and the header `Prefer: wait=25`.
-   Pass the returned `cursor` as `after` next time. Stop when every task is
-   done or cancelled, or when the only ones left are stuck and you can't help.
+   Pass the returned `cursor` as `after` next time. A `response` can open a task
+   that was waiting for it. Stop when every task is done or cancelled, or when
+   the only ones left are stuck, or wait for one that is, and you can't help.
 
 If you lose the token, wait for the lease to run out, then claim the task
 again.

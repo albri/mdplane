@@ -6,8 +6,10 @@ export const LEASE_MS = 10 * 60 * 1000
 
 // The parts of an entry that statuses follow from.
 export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 'body'> & {
-  // How many steps a task has, from a server that hasn't read all of its body.
+  // How many steps a task has and which tasks it needs, from a server that hasn't read all of its
+  // body.
   steps?: number
+  needs?: number[]
 }
 
 const STEP = '- [ ] '
@@ -24,10 +26,11 @@ export const stepsOf = (body: string | null): string[] =>
         .map((line) => line.slice(STEP.length).trim())
     : []
 
-export const withoutSteps = (body: string): string =>
+// What a task's body says besides its steps and the tasks it needs.
+export const proseOf = (body: string): string =>
   body
     .split('\n')
-    .filter((line, i) => !isStep(line, i))
+    .filter((line, i) => i === 0 || !(isStep(line, i) || NEEDS.test(line)))
     .join('\n')
 
 // A task's body with its first `done` steps ticked.
@@ -37,6 +40,18 @@ export function ticked(body: string, done: number): string {
     .split('\n')
     .map((line, i) => (isStep(line, i) && left-- > 0 ? line.replace('[ ]', '[x]') : line))
     .join('\n')
+}
+
+const NEEDS = /^Needs #\d+(?:(?:,|,? and) #\d+)*\.?\s*$/i
+
+// The tasks that have to be finished before this one starts: the ones named in a line of its body
+// such as "Needs #3, #4".
+export const needsOf = (body: string | null): number[] => {
+  const lines = body?.includes('#') ? body.split('\n').slice(1) : []
+  const named = lines
+    .filter((line) => NEEDS.test(line))
+    .flatMap((line) => Array.from(line.matchAll(/#(\d+)/g), ([, seq]) => Number(seq)))
+  return [...new Set(named)]
 }
 
 // Whether an entry moves its task on. The others say how it's going.
@@ -53,23 +68,29 @@ export function deriveTasks(
   // Lease ends as times, formatted only for the leases still running at the end. The reader runs
   // this for every step through a long file, where most claims are long finished.
   const leases = new Map<TaskView, number>()
+  const needs = new Map<TaskView, number[]>()
   for (const entry of entries) {
     if (entry.type === 'delete') {
       tasks.clear()
       leases.clear()
+      needs.clear()
       continue
     }
     if (entry.type === 'task') {
-      tasks.set(entry.seq, {
+      const task: TaskView = {
         seq: entry.seq,
         author: entry.author,
         body: entry.body ?? '',
         createdAt: entry.at,
         status: 'open',
+        waitingFor: [],
         holder: null,
         leaseExpiresAt: null,
         steps: { done: 0, total: entry.steps ?? stepsOf(entry.body).length },
-      })
+      }
+      tasks.set(entry.seq, task)
+      const needed = entry.needs ?? needsOf(entry.body)
+      if (needed.length > 0) needs.set(task, needed)
       continue
     }
     const task = entry.ref === null ? undefined : tasks.get(entry.ref)
@@ -97,6 +118,13 @@ export function deriveTasks(
     } else {
       task.leaseExpiresAt = new Date(until).toISOString()
     }
+  }
+  for (const [task, needed] of needs) {
+    task.waitingFor = needed.filter((seq) => {
+      const other = tasks.get(seq)
+      return other !== undefined && isUnfinished(other)
+    })
+    if (task.status === 'open' && task.waitingFor.length > 0) task.status = 'waiting'
   }
   return [...tasks.values()]
 }

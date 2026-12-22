@@ -256,6 +256,7 @@ paths:
                     body: Upgrade CI to Node 22 and fix any jobs that fail.
                     createdAt: '2026-11-01T09:01:00.000Z'
                     status: claimed
+                    waitingFor: []
                     holder: codex@ci
                     leaseExpiresAt: '2026-11-01T09:14:00.000Z'
                     steps:
@@ -391,6 +392,11 @@ paths:
         A task's steps are a checklist in its `body`: each line after the
         first that starts with `- [ ] `. They're done in order, and a
         response gets 409 `steps_left` until every one is.
+
+        A line after the first such as `Needs #3, #4` makes a task wait for
+        others in the same file, named by their `seq`: at most 20. Until each
+        one is done or cancelled, a claim gets 409 `task_waiting`, and so does
+        any other entry that takes the task further.
 
         While a task is claimed, only a claim, step, stuck or response that
         carries the lease's `token` gets through: a claim with it renews the
@@ -845,7 +851,8 @@ components:
       description: |
         `task_claimed` (someone else holds the lease; see `retryAfterMs` and
         `holder`), `task_closed` (the task is done or cancelled),
-        `steps_left` (the task has steps that aren't done) or
+        `task_waiting` (the tasks it needs aren't done), `steps_left` (the
+        task has steps that aren't done) or
         `workspace_full` (the workspace is at its limit of files, entries,
         links, subscriptions or text).
       content:
@@ -880,7 +887,8 @@ components:
             $ref: '#/components/schemas/Problem'
     Unprocessable:
       description: |
-        `invalid_ref` (the task doesn't exist in that file),
+        `invalid_ref` (the task, or one it needs, doesn't exist in that
+        file),
         `idempotency_key_reused` (the key was used for a different request)
         or `invalid_request` (for example, a step on a task that has none
         left, a folder outside this link's own,
@@ -1159,7 +1167,7 @@ components:
     TaskView:
       type: object
       additionalProperties: false
-      required: [seq, author, body, createdAt, status, holder, leaseExpiresAt, steps]
+      required: [seq, author, body, createdAt, status, waitingFor, holder, leaseExpiresAt, steps]
       properties:
         seq:
           $ref: '#/components/schemas/Seq'
@@ -1172,10 +1180,18 @@ components:
           format: date-time
         status:
           type: string
-          enum: [open, claimed, stuck, done, cancelled]
+          enum: [open, waiting, claimed, stuck, done, cancelled]
           description: |
+            A `waiting` task can't be claimed until the tasks it needs are
+            done or cancelled, and then it's `open`.
+
             A `stuck` task waits for what its newest `stuck` entry asks for.
             Nobody holds it, and a claim takes it up again.
+        waitingFor:
+          type: array
+          description: The tasks it needs that aren't done or cancelled yet.
+          items:
+            $ref: '#/components/schemas/Seq'
         holder:
           type: [string, 'null']
           description: Who holds the lease while the task is claimed.
@@ -1613,6 +1629,7 @@ components:
             - method_not_allowed
             - task_claimed
             - task_closed
+            - task_waiting
             - steps_left
             - invalid_ref
             - idempotency_key_reused

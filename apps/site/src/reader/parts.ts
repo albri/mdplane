@@ -2,7 +2,7 @@
 import { isUnfinished, type TaskView } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
-import { type Model, stepsOf, type Task } from '../model.ts'
+import { type Model, stepsOf, type Task, titleOf } from '../model.ts'
 
 // What a view needs to know to draw itself, and what it can ask the reader to do.
 export type Show = {
@@ -22,6 +22,7 @@ export type Show = {
 
 export const STATUS: Record<TaskView['status'], string> = {
   open: 'Open',
+  waiting: 'Waiting',
   claimed: 'In progress',
   stuck: 'Stuck',
   done: 'Done',
@@ -67,13 +68,13 @@ const SQUARES = 8
 export function progress(task: Task): TemplateResult | typeof nothing {
   const { done, total } = task.steps
   if (total === 0 || !isUnfinished(task)) return nothing
-  const waiting = done === 0 && task.status === 'open'
+  const untouched = done === 0 && task.turn.type === 'task'
   const squares = Array.from({ length: total }, (_, i) => html`<i ?data-done=${i < done}></i>`)
   const drawn = total <= SQUARES
   return html`<span class="progress">
     ${drawn ? html`<span class="squares" aria-hidden="true">${squares}</span>` : nothing}
     ${
-      waiting
+      untouched
         ? `${total} step${total === 1 ? '' : 's'}`
         : html`<span class=${drawn ? 'visually-hidden' : 'n'}
               >${done} of ${total} steps done,
@@ -81,6 +82,14 @@ export function progress(task: Task): TemplateResult | typeof nothing {
             <span class="next">${stepsOf(task.body)[done] ?? 'Every step done'}</span>`
     }
   </span>`
+}
+
+// What a task is waiting for, by name when it's one thing.
+export function awaited({ waitingFor: [first, ...more] }: Task, model: Model): string {
+  if (first === undefined) return ''
+  return more.length > 0
+    ? `${more.length + 1} tasks`
+    : `“${titleOf(model.added.get(first)?.body ?? null)}”`
 }
 
 // A menu that reads as text, with its own arrow, since browsers each draw theirs differently.

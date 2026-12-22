@@ -358,6 +358,39 @@ it('a task shows how far through its steps it is', async ({ page, request, share
   await expectAccessible(page)
 })
 
+it('a task that needs another waits for it, and says so', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('needs')
+  await files({ [path]: '# Brief' })
+  const post = async (type: string, more: object) => {
+    const data = { path, type, author: 'codex@ci', ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json()).entry.seq
+  }
+  const first = await post('task', { body: 'Deploy billing' })
+  const second = await post('task', { body: `Announce it\nNeeds #${first}` })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(`${shared.read}#${path}`)
+  const card = reader(page).card(second)
+  await expect(card).toContainText('Waits for “Deploy billing”')
+  await card.click()
+  const { thread } = reader(page)
+  await expect(thread.locator('.thread-head')).toContainText('Waiting for “Deploy billing”')
+  await expectAccessible(page)
+
+  await post('response', { ref: first, body: 'Live.' })
+  await expect(thread.locator('.thread-head')).toContainText('Open, waiting for an agent')
+  await expect(card).not.toContainText('Waits for')
+  await expect(thread.locator('.aside li')).toHaveText('Deploy billing Done')
+  await thread.getByRole('button', { name: 'Deploy billing' }).click()
+  await expect(thread.getByRole('heading')).toHaveText('Deploy billing')
+})
+
 it('a claim renewed while the page heard nothing is not taken for one that ran out', async ({
   page,
   request,

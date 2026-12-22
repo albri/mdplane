@@ -17,6 +17,10 @@ export type PushMessage = { id: string; name: string; text: string }
 // A task's first line, which is what its card and its thread are headed with.
 export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''
 
+// Whether no agent can take a task further. With only these left, the waiting ones wait for a stuck
+// one.
+const isHeldUp = ({ status }: Turned) => status === 'stuck' || status === 'waiting'
+
 // Compares the tasks with how they stood at an earlier look, when the log ended at `seen`. The
 // answer carries the entry that brought it about.
 export function news(was: Turned[], now: Turned[], seen: number): News | null {
@@ -35,11 +39,14 @@ export function news(was: Turned[], now: Turned[], seen: number): News | null {
   // Deleting a file takes its tasks away without finishing them, so something has to have closed.
   const left = now.filter(isUnfinished)
   const last = now.reduce<Turned | null>((a, b) => (a && a.turn.seq > b.turn.seq ? a : b), null)
-  if (last && last.turn.seq > seen && left.every((t) => t.status === 'stuck')) {
+  if (last && last.turn.seq > seen && left.every(isHeldUp)) {
     const { seq } = last.turn
     if (left.length > 0) {
-      const tasks = left.length === 1 ? '1 task is' : `${left.length} tasks are`
-      return { seq, text: `The rest is done, but ${tasks} still stuck.` }
+      const waiting = left.filter((t) => t.status === 'waiting').length
+      const held = left.length - waiting
+      const tasks = held === 1 ? '1 task is' : `${held} tasks are`
+      const behind = waiting > 0 ? `, and ${waiting} can't start until then` : ''
+      return { seq, text: `The rest is done, but ${tasks} still stuck${behind}.` }
     }
     const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
     return {

@@ -5,7 +5,7 @@ import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { lapsed, type Task, titleOf } from '../model.ts'
 import { age, ago, count } from './format.ts'
-import { avatar, progress, type Show, spaced, STATUS } from './parts.ts'
+import { avatar, awaited, progress, type Show, spaced, STATUS } from './parts.ts'
 
 type Name = 'open' | 'claimed' | 'done'
 
@@ -23,6 +23,7 @@ const byTurn = (a: Task, b: Task) => a.turn.seq - b.turn.seq
 
 const COLUMN: Record<Task['status'], Name> = {
   open: 'open',
+  waiting: 'open',
   claimed: 'claimed',
   stuck: 'claimed',
   done: 'done',
@@ -30,14 +31,15 @@ const COLUMN: Record<Task['status'], Name> = {
 }
 
 const isStuck = (task: Task) => task.status === 'stuck'
+const openOrder = (task: Task) => (lapsed(task) ? 0 : task.status === 'open' ? 1 : 2)
 
-// Open tasks someone gave up on come first, then the oldest. A stuck task stays with the work in
+// Open tasks someone gave up on come first, then the oldest, then any that can't start yet. A stuck task stays with the work in
 // progress, above the rest. That is oldest first too, so a card keeps its place while it's worked
 // on. The newest result is at the top.
 export function columnsOf(tasks: Task[]): Record<Name, Task[]> {
   const columns: Record<Name, Task[]> = { open: [], claimed: [], done: [] }
   for (const task of tasks) columns[COLUMN[task.status]].push(task)
-  columns.open.sort((a, b) => Number(lapsed(b)) - Number(lapsed(a)) || a.seq - b.seq)
+  columns.open.sort((a, b) => openOrder(a) - openOrder(b) || a.seq - b.seq)
   columns.claimed.sort((a, b) => Number(isStuck(b)) - Number(isStuck(a)) || byTurn(a, b))
   columns.done.sort((a, b) => byTurn(b, a))
   return columns
@@ -66,7 +68,9 @@ function card(task: Task, show: Show): TemplateResult {
   } else if (status === 'cancelled') {
     about.unshift(`Cancelled ${ago(turn.at, show.now)}`)
   } else {
-    if (lapsed(task)) {
+    if (status === 'waiting') {
+      news = html`<span class="card-say">Waits for ${awaited(task, show.model)}</span>`
+    } else if (lapsed(task)) {
       news = html`<span class="card-quiet"
         >${turn.author} went quiet, so it's free to take again.</span
       >`

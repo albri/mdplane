@@ -653,8 +653,15 @@
     white-space: nowrap;
     padding: 2px 0;
   }
+  .part-name {
+    padding-top: 12px;
+  }
+  .aside li .status {
+    margin-left: 4px;
+    font-size: 0.8125rem;
+  }
   .steps {
-    padding-top: 6px;
+    padding-top: 4px;
     color: var(--ink-2);
   }
   .aside .steps li {

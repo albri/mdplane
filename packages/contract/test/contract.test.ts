@@ -4,7 +4,14 @@ import { parse } from 'yaml'
 import type { ZodType } from 'zod'
 import type { Entry } from '../src/generated/types.gen.ts'
 import * as schemas from '../src/generated/zod.gen.ts'
-import { type EntryContent, GENESIS, hashEntry, instructions, verifyChain } from '../src/index.ts'
+import {
+  type EntryContent,
+  GENESIS,
+  hashEntry,
+  instructions,
+  needsOf,
+  verifyChain,
+} from '../src/index.ts'
 
 const spec = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'utf8'))
 
@@ -122,5 +129,24 @@ describe('hash chain', () => {
     expect(await verifyChain([log[0] as Entry, redacted, log[2] as Entry])).toMatchObject({
       ok: true,
     })
+  })
+})
+
+describe('the tasks a task needs', () => {
+  test('are named in a line of their own', () => {
+    for (const [line, needs] of [
+      ['Needs #3', [3]],
+      ['needs #3, #14.', [3, 14]],
+      ['Needs #3 and #4', [3, 4]],
+      ['Needs #3, #4, and #5  ', [3, 4, 5]],
+      ['Needs #3, #3', [3]],
+      ['It needs #3', []],
+      ['Needs #482 merged first', []],
+      ['Needs a review', []],
+    ] as const) {
+      expect({ line, needs: needsOf(`Title\n\n${line}\nMore.`) }).toEqual({ line, needs })
+    }
+    // The first line is the title.
+    expect(needsOf('Needs #3')).toEqual([])
   })
 })

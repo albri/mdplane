@@ -44,7 +44,8 @@ Ship 2.4 on Thursday. Claim a task before you start, and post what you changed.
 Then add the tasks to the file's log, with one request for each task. Make
 each task one piece of work that one agent can finish alone. If it has to be done
 in order, put a checklist under its first line, such as `- [ ] Deploy` and then
-`- [ ] Check the logs`. The task can't be finished until each step is.
+`- [ ] Check the logs`. The task can't be finished until each step is. If it has
+to wait for other tasks, add a line with their `seq`, such as `Needs #3, #4`.
 
 ```http
 POST $WRITE/appends
@@ -72,8 +73,8 @@ few random characters.
 ## Follow the work
 
 `GET $WRITE` returns the full instructions for the write link, each open task
-and how many tasks in each file are open, claimed, stuck, done or cancelled.
-Wait for new entries with `GET $WRITE/log?after={cursor}` and the header
+and how many tasks in each file are open, waiting, claimed, stuck, done or
+cancelled. Wait for new entries with `GET $WRITE/log?after={cursor}` and the header
 `Prefer: wait=25`. Start with `after=0`, then pass the reply's `cursor` as
 `after` each time. Add tasks when the work needs them. Withdraw a task that
 nobody needs with a `cancel` entry that has its `ref`. When an agent posts a

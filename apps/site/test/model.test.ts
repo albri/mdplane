@@ -96,6 +96,22 @@ test('a step moves its task along, not to anyone or anywhere else', () => {
   expect([...model.renewals]).toEqual([4])
 })
 
+test('a task waits until the ones it needs are finished', () => {
+  const log = entries([
+    [0, 'task', LEAD],
+    [0, 'task', LEAD],
+    [0, 'task', LEAD, { body: 'Announce it\nNeeds #1 and #2' }],
+    [1, 'claim', CODEX, { ref: 1 }],
+    [2, 'response', CODEX, { ref: 1 }],
+    [3, 'stuck', CODEX, { ref: 2 }],
+    [4, 'cancel', LEAD, { ref: 2 }],
+  ])
+  const at = (seq: number) => new Model(log.slice(0, seq)).task(3)
+  expect(at(4)).toMatchObject({ status: 'waiting', waitingFor: [1, 2] })
+  expect(at(6)).toMatchObject({ status: 'waiting', waitingFor: [2] })
+  expect(at(7)).toMatchObject({ status: 'open', waitingFor: [] })
+})
+
 test('an agent that was stuck takes its task afresh, however soon', () => {
   const model = new Model(
     entries([
@@ -168,7 +184,7 @@ describe('a workspace', () => {
 
 const ref = (n: number) => ({ ref: n })
 
-test('the board puts abandoned and stuck work first, then the oldest, and the newest result on top', () => {
+test('the board puts abandoned and stuck work first, then the oldest, then what waits, and the newest result on top', () => {
   const model = new Model(
     entries([
       [0, 'task', LEAD],
@@ -185,10 +201,12 @@ test('the board puts abandoned and stuck work first, then the oldest, and the ne
       [5 + LEASE, 'cancel', LEAD, ref(6)],
       [5 + LEASE, 'task', LEAD],
       [6 + LEASE, 'stuck', CLAUDE, ref(12)],
+      [6 + LEASE, 'task', LEAD, { body: 'Last\nNeeds #1' }],
+      [6 + LEASE, 'task', LEAD],
     ]),
   )
   const { open, claimed, done } = columnsOf(model.tasks())
-  expect(open.map((t) => t.seq)).toEqual([2, 1])
+  expect(open.map((t) => t.seq)).toEqual([2, 1, 15, 14])
   expect(claimed.map((t) => t.seq)).toEqual([12, 4, 3])
   expect(done.map((t) => t.seq)).toEqual([6, 5])
 })

@@ -87,6 +87,19 @@ describe('what is worth coming back for', () => {
     expect(between(log, 3, 7)).toBeNull()
   })
 
+  test('is a job held up by a stuck task that others need', () => {
+    const log = entries([
+      [0, 'task', LEAD],
+      [0, 'task', LEAD],
+      [0, 'task', LEAD, { body: 'Announce it\nNeeds #1' }],
+      [1, 'stuck', CODEX, { ref: 1 }],
+      [2, 'response', CLAUDE, { ref: 2 }],
+    ])
+    expect(between(log, 4)?.text).toBe(
+      "The rest is done, but 1 task is still stuck, and 1 can't start until then.",
+    )
+  })
+
   test('is one thing when several claims run out together', () => {
     const log = entries([
       [0, 'task', LEAD],
