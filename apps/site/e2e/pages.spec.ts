@@ -23,6 +23,19 @@ test('the footer links to the privacy page', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })
 
+// A browser says nothing about an icon it can't find.
+test('the icons are there', async ({ page, request }) => {
+  await page.goto('/')
+  const icons = page.locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+  const paths = await icons.evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  expect(paths).toHaveLength(2)
+  for (const path of paths) {
+    // oxlint-disable-next-line no-await-in-loop -- there are two
+    const response = await request.get(path ?? '')
+    expect(response.headers()['content-type']).toMatch(/^image\//)
+  }
+})
+
 // The privacy page says so, so a cookie or a request to another site would make it false.
 test('pages set no cookies and load nothing from other sites', async ({
   page,

@@ -14,8 +14,8 @@ const block = (className: string, spot: Spot, size: Size, attributes = '') =>
 const agent = (order: number, spot: Spot, size: Size = [1, 1, 1]) =>
   block('is-agent', spot, size, ` data-colour="${order}"`)
 
-const words = (className: string, spot: Spot, text: string) =>
-  `<text class="${className}" transform="${flat(spot)}">${text}</text>`
+const words = (className: string, spot: Spot, text: string, attributes = '') =>
+  `<text class="${className}" transform="${flat(spot)}"${attributes}>${text}</text>`
 
 // A flat rectangle on the grid.
 const area = ([x, y, z = 0]: Spot, width: number, depth: number) =>
@@ -171,18 +171,24 @@ const history = drawing(
 // ---------- under the hood ----------
 
 // Requests come down from the left into the Worker, and it sends each one up to the right, to the
-// one object that owns the workspace, among all the others.
+// one object that owns the workspace, among all the others. Each part is named, so that pointing at
+// it, or at what the page says about it, can pick it out. A wire belongs to the part at each end.
 const BUS = -4.4
+const part = (...names: string[]) => ` data-part="${names.join(' ')}"`
 const architecture = drawing(
   'architecture',
   [-8.8, -9, 22.4, 10.8],
-  path('wire', line([-1.7, BUS], [5.1, BUS]) + line([1.7, BUS], [1.7, 0])),
+  path(
+    'wire',
+    line([-1.7, BUS], [5.1, BUS]) + line([1.7, BUS], [1.7, 0]),
+    part('client', 'worker'),
+  ),
   ...['Watcher', 'Browser', 'Agent'].flatMap((name, i) => {
     const x = 3.75 - i * 3.4
     return [
-      path('wire', line([x + 1.35, BUS], [x + 1.35, -5.6])),
-      block('is-mid', [x, -7], [2.7, 1.4, 0.5]),
-      words('client', [x + 0.3, -6.1, 0.5], name),
+      path('wire', line([x + 1.35, BUS], [x + 1.35, -5.6]), part('client', 'worker')),
+      block('is-mid', [x, -7], [2.7, 1.4, 0.5], part('client')),
+      words('client', [x + 0.3, -6.1, 0.5], name, part('client')),
     ]
   }),
   ...[2, 1, 0].flatMap((i) =>
@@ -191,19 +197,20 @@ const architecture = drawing(
       if (i > 0 || j < 2) return [block('is-quiet', spot, [1.3, 1.3, 1.3])]
       // Its log, files, search, sockets and alarm, one on another.
       return [
-        path('wire', line([3.4, 1.7], [8, 1.7])),
+        path('wire', line([3.4, 1.7], [8, 1.7]), part('worker', 'object')),
         ...[0, 1, 2, 3, 4].map((layer) =>
           block(
             layer % 2 === 0 ? 'is-paper' : 'is-mid',
             [spot[0], spot[1], layer * 0.5],
             [1.3, 1.3, 0.5],
+            part('object'),
           ),
         ),
       ]
     }),
   ),
-  block('is-blue', [0, 0], [3.4, 3.4, 0.7]),
-  words('on-blue is-large', [0.5, 1.95, 0.7], 'Worker'),
+  block('is-blue', [0, 0], [3.4, 3.4, 0.7], part('worker')),
+  words('on-blue is-large', [0.5, 1.95, 0.7], 'Worker', part('worker')),
 )
 
 // ---------- small ones, for lists ----------

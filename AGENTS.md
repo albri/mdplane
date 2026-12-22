@@ -32,10 +32,10 @@ what keeps appends ordered and claims safe without locks.
   which the Worker serves as static assets, with `public/` copied as it is. A
   browser opening a link gets `reader.html`, which reads the key from its own
   URL, and `404.html` or `500.html` when the request fails.
-- `video`: the film at the top of the README, the README's drawings and the
-  share card, made with Remotion from the site's own styles, figures, reader
-  and sample session. `pnpm --filter @mdplane/video render` re-renders them
-  all; `video/README.md` explains the rest.
+- `video`: the film at the top of the README, the README's drawings, the share
+  card and the Home Screen icon, made with Remotion from the site's own styles,
+  figures, reader and sample session. `pnpm --filter @mdplane/video render`
+  re-renders them all; `video/README.md` explains the rest.
 
 ## Commands
 

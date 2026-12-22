@@ -214,6 +214,22 @@ const CARD = { width: 1200, height: 630, left: 74, right: 72 }
 const CARD_SCALE = W / CARD.width
 export const CARD_SIZE = { width: W, height: CARD.height * CARD_SCALE }
 
+const Mark = ({ size }: { size: number }) => (
+  <svg width={size} height={size} viewBox="0 0 7 7" fill="#ffffff">
+    <path d="M0 0h7v3H0zM0 4h7v1H0z" />
+    <path d="M0 6h4v1H0z" fill="#a9bdff" />
+  </svg>
+)
+
+// What an iPhone or iPad shows on its Home Screen. It rounds the corners itself. At this size every
+// edge of the mark is on a whole pixel.
+export const TOUCH_ICON = { width: 180, height: 180 }
+export const TouchIcon = () => (
+  <AbsoluteFill style={{ background: BLUE, alignItems: 'center', justifyContent: 'center' }}>
+    <Mark size={112} />
+  </AbsoluteFill>
+)
+
 export const Card = () => (
   <AbsoluteFill className="on-band" style={{ background: BLUE }}>
     <Grid camera={{ x: 1200, y: 460, scale: 1.4, tilt: 1 }} />
@@ -239,10 +255,7 @@ export const Card = () => (
           ...words(38, 650),
         }}
       >
-        <svg width={42} height={42} viewBox="0 0 7 7" fill="#ffffff">
-          <path d="M0 0h7v3H0zM0 4h7v1H0z" />
-          <path d="M0 6h4v1H0z" fill="#a9bdff" />
-        </svg>
+        <Mark size={42} />
         mdplane
       </div>
       <div

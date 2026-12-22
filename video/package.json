@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "studio": "pnpm sounds && remotion studio",
-    "render": "pnpm film && pnpm pictures && pnpm card",
+    "render": "pnpm film && pnpm pictures && pnpm card && pnpm icon",
     "film": "pnpm sounds && remotion render mdplane mdplane.mp4",
     "sounds": "node scripts/sounds.ts",
     "pictures": "remotion still poster poster.webp && remotion still how-it-works how-it-works.webp && remotion still how-it-is-built how-it-is-built.webp",
     "card": "remotion still card ../apps/site/public/card.png --scale=0.625",
+    "icon": "remotion still touch-icon ../apps/site/public/apple-touch-icon.png",
     "stills": "node scripts/stills.ts"
   },
   "dependencies": {
