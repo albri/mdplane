@@ -426,6 +426,8 @@ describe('idempotency', () => {
     // Takes the workspace back to the schema that saved the whole response.
     await runInDurableObject(env.WORKSPACES.getByName(ws.id), (instance, state) => {
       state.storage.sql.exec(`UPDATE idempotency SET response = ?`, JSON.stringify(first))
+      state.storage.sql.exec(`DROP TABLE push`)
+      state.storage.sql.exec(`DROP TABLE look`)
       state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
       Reflect.set(instance, 'exists', false)
     })

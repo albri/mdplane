@@ -228,6 +228,7 @@ it.describe('a body that fails to load', () => {
 })
 
 // A test can't see the browser's own notifications, so the page gets a stand-in that keeps them.
+// Without push, it's the page that makes them.
 const standInForNotifications = (page: Page) =>
   page.addInitScript(() => {
     class Stand extends EventTarget {
@@ -239,6 +240,7 @@ const standInForNotifications = (page: Page) =>
       }
     }
     Object.assign(window, { Notification: Stand })
+    Reflect.deleteProperty(window, 'PushManager')
     document.hasFocus = () => false
   })
 

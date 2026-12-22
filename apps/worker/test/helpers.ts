@@ -1,4 +1,5 @@
 import { zCreateWorkspaceResponse } from '@mdplane/contract'
+import { runInDurableObject } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 
 export const ORIGIN = 'https://mdplane.test'
@@ -67,6 +68,13 @@ export async function append(link: string, entry: Record<string, unknown>, key?:
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },
     body: JSON.stringify(entry),
+  })
+}
+
+// Brings a workspace's end forward to now, for its alarm to find.
+export async function expire(id: string): Promise<void> {
+  await runInDurableObject(env.WORKSPACES.getByName(id), (_, state) => {
+    state.storage.sql.exec(`UPDATE meta SET expires_at = ?`, new Date(Date.now() - 1).toISOString())
   })
 }
 

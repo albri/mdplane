@@ -48,8 +48,12 @@ describe('agent instructions', () => {
     expect(instructions.a).not.toContain('$URL/links')
   })
 
-  test('a write link is told about every keyed request', () => {
-    const keyed = Object.keys(spec.paths).filter((path) => path.startsWith('/{tier}/{key}'))
+  test('a write link is told about every keyed request that agents make', () => {
+    const forReaders = '/{tier}/{key}/push'
+    const keyed = Object.keys(spec.paths).filter(
+      (path) => path.startsWith('/{tier}/{key}') && path !== forReaders,
+    )
+    expect(instructions.w).not.toContain('$URL/push')
     for (const path of keyed) {
       expect(instructions.w).toContain(`$URL${path.slice('/{tier}/{key}'.length)}`)
     }

@@ -14,6 +14,7 @@ import {
   zIfNoneMatch,
   zLinkId,
   zLiveQuery,
+  zPushSubscription,
   zReadFileQuery,
   zReadLogQuery,
   zSearchQuery,
@@ -32,6 +33,7 @@ import {
   tooLarge,
 } from './http.ts'
 import { hashSecret, linkUrl, newLinkId, newSecret, newWorkspaceId, parseLink } from './keys.ts'
+import { isPushService, isUsable } from './push.ts'
 import { type Auth, LIMITS, type Result, Workspace } from './workspace.ts'
 
 export { Quota } from './quota.ts'
@@ -56,10 +58,11 @@ const MAX_WAIT_SECONDS = 25
 const app = new Hono<App>()
 
 // Pages load nothing from other origins, so a capability URL can't leak to one, and only lit-html
-// may turn strings into HTML. The static pages get the same headers from the site's _headers file.
+// may turn strings into HTML. `service-worker` names the one script that isn't part of a page. The
+// static pages get the same headers from the site's _headers file.
 const PAGE_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types lit-html service-worker",
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 }
@@ -520,6 +523,22 @@ app.get(
       },
       { 'Retry-After': '60' },
     )
+  }),
+)
+
+app.post(
+  '/:tier/:key/push',
+  keyed(ALL, async (c, { stub, auth }) => {
+    const body = await readJson(c)
+    if (body instanceof Response) return body
+    const parsed = zPushSubscription.safeParse(body.value)
+    if (!parsed.success) return invalidFrom(parsed.error)
+    if (!isPushService(parsed.data.endpoint)) {
+      return invalid('endpoint: must be a push service of Google, Mozilla, Apple or Microsoft.')
+    }
+    if (!isUsable(parsed.data)) return invalid('keys.p256dh: must be a point on the P-256 curve.')
+    const result = await stub.subscribe(auth, parsed.data)
+    return respond(result, () => c.body(null, 204))
   }),
 )
 

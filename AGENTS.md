@@ -11,12 +11,13 @@ what keeps appends ordered and claims safe without locks.
 - `packages/contract`: the API contract. `openapi.yaml` is the source of truth.
   The types, Zod schemas and agent instructions in `src/generated/` are
   generated from it. `src/chain.ts` implements the hash chain, `src/tasks.ts`
-  derives task status and `src/render.ts` renders the markdown views; the
-  Worker and the site share all three. Browser code imports
-  `@mdplane/contract/core`, which leaves out Zod, and `@mdplane/contract/render`
-  only where it shows markdown as an agent reads it.
+  derives task status, `src/news.ts` decides what is worth a notification and
+  `src/render.ts` renders the markdown views; the Worker and the site share all
+  four. Browser code imports `@mdplane/contract/core`, which leaves out Zod, and
+  `@mdplane/contract/render` only where it shows markdown as an agent reads it.
 - `apps/worker`: the Worker. `src/index.ts` routes and validates requests,
   and `src/workspace.ts` is the Durable Object that owns a workspace's state.
+  `src/push.ts` encrypts, signs and sends push notifications.
   `worker-configuration.d.ts` is generated from `wrangler.jsonc` by
   `pnpm --filter @mdplane/worker types`.
 - `apps/site`: the landing page, `/demo` and the reader. Pages are templates
@@ -26,7 +27,8 @@ what keeps appends ordered and claims safe without locks.
   lit-html: a board, a feed of messages and each file's brief, all drawn from
   the log by `src/model.ts`. `src/figures.ts` draws the site's isometric
   figures as SVG with `src/iso.ts`, and the build writes them into the pages as
-  `{{> figure-name}}`. `pnpm build` bundles everything into `dist/`,
+  `{{> figure-name}}`. `sw/sw.ts` is the service worker, which only shows push
+  notifications. `pnpm build` bundles everything into `dist/`,
   which the Worker serves as static assets, with `public/` copied as it is. A
   browser opening a link gets `reader.html`, which reads the key from its own
   URL, and `404.html` or `500.html` when the request fails.
@@ -114,6 +116,9 @@ write them by hand.
 - The security headers live in two places: `apps/site/public/_headers` for
   static pages and `PAGE_HEADERS` in the Worker for the pages it serves. Change
   both; an e2e test checks they match.
+- `VAPID_KEY`, which signs push notifications, is a Worker secret. The one in the
+  tests is the published example in RFC 8291. An endpoint is a URL a client
+  chose, so the Worker posts only to the push services in `src/push.ts`.
 - Never commit credentials, account identifiers or connection details. Before
   infrastructure work, check the live state with the provider instead of
   inferring it from config or Git history.

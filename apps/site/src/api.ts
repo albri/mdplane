@@ -350,6 +350,15 @@ export async function createWorkspace(name: string): Promise<CreateWorkspaceResp
   })
 }
 
+export async function subscribe(base: string, subscription: PushSubscription): Promise<void> {
+  const response = await fetch(`${base}/push`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(subscription),
+  })
+  if (!response.ok) throw new ApiError(response.status, null)
+}
+
 export function createFile(link: string, path: string, body: string) {
   return send(`${link}/files/${path}`, {
     method: 'PUT',

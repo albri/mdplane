@@ -201,6 +201,7 @@ paths:
                     contentHash: 4f2a8c1e9b3d7f5a0c6e2b8d4f1a7c3e9b5d0f6a2c8e4b1d7f3a9c5e0b6d2f8a
                     updatedAt: '2026-11-01T09:26:00.000Z'
                     lastSeq: 21
+                pushKey: BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -578,6 +579,51 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /{tier}/{key}/push:
+    parameters:
+      - $ref: '#/components/parameters/AnyTier'
+      - $ref: '#/components/parameters/Key'
+    post:
+      operationId: subscribe
+      summary: Send a browser push notifications
+      description: |
+        For the reader, not for agents. Takes what the browser's
+        `PushSubscription.toJSON()` returns, made with the workspace's
+        `pushKey`. The browser then gets a message when the last task the
+        link can see is done or cancelled, or when a claim runs out. Messages
+        are encrypted for that browser alone.
+
+        A subscription belongs to its link: it hears only about the link's
+        folder, and it ends when the link is revoked. It also ends once the
+        browser drops it. Sending the same endpoint again replaces it. A
+        workspace takes at most 20 subscriptions.
+      tags: [Log]
+      x-agents: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscription'
+            example:
+              endpoint: https://fcm.googleapis.com/fcm/send/made-up-example
+              keys:
+                p256dh: BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4
+                auth: BTBZMqHH6r4Tts7J_aSIgg
+      responses:
+        '204':
+          description: The browser is subscribed.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /{tier}/{key}/links:
     parameters:
       - $ref: '#/components/parameters/WriteTier'
@@ -792,7 +838,7 @@ components:
         `task_claimed` (someone else holds the lease; see `retryAfterMs` and
         `holder`), `task_closed` (the task is done or cancelled) or
         `workspace_full` (the workspace is at its limit of files, entries,
-        links or text).
+        links, subscriptions or text).
       content:
         application/problem+json:
           schema:
@@ -827,7 +873,8 @@ components:
       description: |
         `invalid_ref` (the task doesn't exist in that file),
         `idempotency_key_reused` (the key was used for a different request)
-        or `invalid_request` (for example, a folder outside this link's own).
+        or `invalid_request` (for example, a folder outside this link's own,
+        or a subscription on a server that doesn't send push notifications).
       content:
         application/problem+json:
           schema:
@@ -936,6 +983,31 @@ components:
         hash:
           $ref: '#/components/schemas/Hash'
 
+    PushKey:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{87}$'
+      description: An uncompressed P-256 public key, base64url without padding.
+    PushSubscription:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Where the browser's push service takes messages. It must belong
+            to Google, Mozilla, Apple or Microsoft.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              $ref: '#/components/schemas/PushKey'
+            auth:
+              type: string
+              pattern: '^[A-Za-z0-9_-]{22}$'
+
     CreateWorkspaceRequest:
       type: object
       additionalProperties: false
@@ -973,7 +1045,7 @@ components:
     Workspace:
       type: object
       additionalProperties: false
-      required: [id, name, expiresAt, link, head, files]
+      required: [id, name, expiresAt, link, head, files, pushKey]
       properties:
         id:
           $ref: '#/components/schemas/WorkspaceId'
@@ -991,6 +1063,13 @@ components:
           description: Files in the link's folder.
           items:
             $ref: '#/components/schemas/FileSummary'
+        pushKey:
+          description: |
+            The key a browser subscribes to push notifications with, or null
+            if this server doesn't send them.
+          oneOf:
+            - $ref: '#/components/schemas/PushKey'
+            - type: 'null'
     FileSummary:
       type: object
       additionalProperties: false

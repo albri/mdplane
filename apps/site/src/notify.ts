@@ -1,15 +1,21 @@
-// Notifications for whoever leaves a live workspace open behind other windows. The page makes them
-// itself: nothing about the workspace goes through a push service, and they stop when it's closed.
-import { lapsed, type Task, titleOf } from './model.ts'
+// Notifications for whoever has turned away from a live workspace. They come by push where the
+// browser and the server have it, so they reach someone who has closed the page. Elsewhere the page
+// makes them itself, for as long as it's open.
+import { type News, news } from '@mdplane/contract/core'
+import type { Task } from './model.ts'
+import type { Push } from './push.ts'
+import { forgetLinks } from './saved-links.ts'
 
 const KEY = 'mdplane-notify'
 
 export type Notifications = 'on' | 'off' | 'blocked'
 
-// Whether they're on, or null where a page can't make them. Phones are left out: they suspend a
-// page that isn't in front, so it would say nothing until it was.
-export function notifications(): Notifications | null {
-  if (!('Notification' in window) || window.matchMedia('(pointer: coarse)').matches) return null
+// Phones suspend a page that isn't in front, so one would say nothing until it was.
+const canPageNotify = () => !window.matchMedia('(pointer: coarse)').matches
+
+// Whether they're on, or null where there's no way to make them.
+export function notifications(push?: Push | null): Notifications | null {
+  if (!('Notification' in window) || !(push || canPageNotify())) return null
   if (Notification.permission === 'denied') return 'blocked'
   try {
     const on = Notification.permission === 'granted' && localStorage.getItem(KEY) === 'on'
@@ -21,38 +27,38 @@ export function notifications(): Notifications | null {
 }
 
 // Turns them on or off for every workspace opened in this browser. The browser asks first.
-export async function switchNotifications(): Promise<void> {
-  const on = notifications() === 'off' && (await Notification.requestPermission()) === 'granted'
+export async function switchNotifications(push?: Push | null): Promise<void> {
+  const on = notifications(push) === 'off' && (await Notification.requestPermission()) === 'granted'
   localStorage.setItem(KEY, on ? 'on' : 'off')
+  if (!on) return endPush()
+  void startPush(push)
 }
 
-const waiting = ({ status }: Task) => status === 'open' || status === 'claimed'
+// Has a workspace's news sent by push, if notifications are on. A browser's first subscription can
+// take half a minute. Until then the page makes them, and someone can turn them off again.
+export async function startPush(push?: Push | null): Promise<void> {
+  if (!push || notifications(push) !== 'on') return
+  await push.start()
+  // A phone whose browser refused push has nothing else to turn on.
+  if (!push.on && !canPageNotify()) localStorage.setItem(KEY, 'off')
+  if (notifications(push) !== 'on') await endPush()
+}
 
-// What is worth coming back for, given the tasks as they were and as they are, with the entry that
-// brought it about.
-export function news(was: Task[], now: Task[]): { seq: number; text: string } | null {
-  const pending = new Set(was.filter(waiting).map(({ seq }) => seq))
-  // Deleting a file takes its tasks away without finishing them, so one that was waiting has to be
-  // among those that closed.
-  if (!now.some(waiting) && now.some(({ seq }) => pending.has(seq))) {
-    const last = now.reduce((a, b) => (b.turn.seq > a.turn.seq ? b : a))
-    const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
-    return {
-      seq: last.turn.seq,
-      text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,
-    }
+// Ends them for every workspace. Each one drops the subscription the next time it has news.
+async function endPush(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return
+  await forgetLinks()
+  const registration = await navigator.serviceWorker.getRegistration('/')
+  await (await registration?.pushManager?.getSubscription())?.unsubscribe()
+}
+
+// Calls back when another tab turns them on or off. Returns a way to stop.
+export function onSwitched(change: () => void): () => void {
+  const listen = (event: StorageEvent) => {
+    if (event.key === KEY) change()
   }
-  const held = new Set(was.filter(({ status }) => status === 'claimed').map(({ seq }) => seq))
-  const [task, ...more] = now.filter((t) => held.has(t.seq) && lapsed(t))
-  if (!task) return null
-  const { seq, author } = task.turn
-  return {
-    seq,
-    text:
-      more.length > 0
-        ? `${more.length + 1} claims ran out, so their tasks are open again.`
-        : `${author}'s claim ran out, so this task is open again: ${titleOf(task.body)}`,
-  }
+  window.addEventListener('storage', listen)
+  return () => window.removeEventListener('storage', listen)
 }
 
 // Compares a workspace's tasks with the last time it was called, and says what happened if nobody
@@ -61,16 +67,18 @@ export function news(was: Task[], now: Task[]): { seq: number; text: string } | 
 // next call compares again.
 export function notifier(
   workspace: { id: string; name: string },
-  tasks: () => Task[],
+  look: () => { tasks: Task[]; head: number },
   current: () => Promise<boolean>,
+  push: Push | null,
 ): () => Promise<void> {
-  let was = tasks()
+  let was = look()
   let asking = false
   return async () => {
     if (asking) return
-    const now = tasks()
-    const found = news(was, now)
-    if (found && !document.hasFocus() && notifications() === 'on') {
+    const now = look()
+    const found = news(was.tasks, now.tasks, was.head)
+    const needed = !push?.on && canPageNotify() && notifications() === 'on'
+    if (found && needed && !document.hasFocus()) {
       asking = true
       const sure = await current().catch(() => false)
       asking = false
@@ -81,7 +89,7 @@ export function notifier(
   }
 }
 
-function show(workspace: { id: string; name: string }, found: { seq: number; text: string }): void {
+function show(workspace: { id: string; name: string }, found: News): void {
   // The tag keeps two tabs on one workspace from saying the same thing twice.
   const notification = new Notification(workspace.name, {
     body: found.text,
