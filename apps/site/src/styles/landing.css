@@ -51,6 +51,12 @@
     height: 900px;
     mask-image: radial-gradient(ellipse 56% 62% at 84% 36%, #000 10%, transparent);
   }
+  @media (min-width: 1000px) {
+    .deep .grid {
+      height: 620px;
+      mask-image: radial-gradient(ellipse 48% 58% at 78% 40%, #000 10%, transparent);
+    }
+  }
   /* On a phone the model runs off the edge of the screen, as a drawing runs off its sheet. */
   .hero .model {
     width: 132%;
@@ -793,15 +799,19 @@
   }
 
   /* ---------- under the hood ---------- */
-  .architecture {
-    max-height: 520px;
-    margin-top: clamp(24px, 3vw, 40px);
+  /* The drawing is wider than a chapter's, so it needs more room before it fits beside the words. */
+  .deep .sec-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @media (min-width: 1000px) {
+    .deep .sec-head {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    }
   }
   /* What each part of it does, in the order a request meets them. */
   .path {
     display: grid;
     gap: 28px 40px;
-    margin-top: clamp(24px, 3vw, 40px);
     font-size: var(--text-small);
     color: var(--ink-2);
   }
