@@ -18,6 +18,7 @@ Run these from the repository root.
 | `pnpm --filter @mdplane/video sounds`   | Writes the film's sounds to `public/sounds/`. The film and the studio do this first.             |
 | `pnpm --filter @mdplane/video pictures` | Renders the film's poster and the README's two diagrams, as `.webp` files in this folder.        |
 | `pnpm --filter @mdplane/video card`     | Renders the share card, `apps/site/public/card.png`, which link previews show.                   |
+| `pnpm --filter @mdplane/video icon`     | Renders the icon a phone shows on its Home Screen, `apps/site/public/apple-touch-icon.png`.      |
 | `pnpm --filter @mdplane/video studio`   | Opens Remotion Studio, to scrub through the film while you change it.                            |
 | `pnpm --filter @mdplane/video stills`   | Renders key frames to `out/stills/`. Add seconds, like `stills 25 46.5`, to render other frames. |
 

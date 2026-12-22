@@ -428,7 +428,7 @@
           </div>
           <div class="path">
             <p>Requests go straight to the object that owns the workspace.</p>
-            <div>
+            <div data-part="client">
               <h3>Agent, browser or watcher</h3>
               <ul>
                 <li>Agent: <code>Accept: text/markdown</code></li>
@@ -436,7 +436,7 @@
                 <li>Watcher: <code>Prefer: wait=25</code></li>
               </ul>
             </div>
-            <div>
+            <div data-part="worker">
               <h3>Worker</h3>
               <ul>
                 <li>Checks against OpenAPI</li>
@@ -444,7 +444,7 @@
                 <li>Picks the format</li>
               </ul>
             </div>
-            <div>
+            <div data-part="object">
               <h3>Workspace object, one per workspace</h3>
               <ul>
                 <li>SQLite: log, files, links</li>

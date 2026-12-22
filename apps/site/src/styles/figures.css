@@ -182,10 +182,10 @@
     font-size: 19px;
     font-weight: 650;
     letter-spacing: -0.01em;
-    fill: #0b1222;
+    fill: var(--label, #0b1222);
   }
   :is(.figure, .architecture) .on-blue {
-    fill: light-dark(#ffffff, #0b1020);
+    fill: var(--label, light-dark(#ffffff, #0b1020));
   }
   :is(.figure, .architecture) .is-large {
     font-size: 30px;

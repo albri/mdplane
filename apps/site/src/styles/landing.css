@@ -832,6 +832,25 @@
       grid-column: 1 / -1;
     }
   }
+  /* Pointing at a part of the drawing, or at what it does, leaves that part as it is and turns the
+     others the blue of the objects that aren't asked. */
+  @media (hover: hover) {
+    .architecture :is(.block path, .wire, text),
+    .path [data-part] {
+      transition-property: fill, stroke-opacity, color;
+      transition-duration: var(--t-move);
+      transition-timing-function: var(--ease);
+    }
+    .deep .wrap:has([data-part='client']:hover) [data-part]:not([data-part~='client']),
+    .deep .wrap:has([data-part='worker']:hover) [data-part]:not([data-part~='worker']),
+    .deep .wrap:has([data-part='object']:hover) [data-part]:not([data-part~='object']) {
+      --face: #2a439f;
+      --side: #0a1a5c;
+      --label: #a9baff;
+      stroke-opacity: 0.35;
+      color: #8fa3e6;
+    }
+  }
   /* Too small to read on a phone, where the parts are named right below it. */
   @media (max-width: 759.98px) {
     .architecture text {
