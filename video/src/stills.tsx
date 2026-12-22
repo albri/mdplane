@@ -53,12 +53,10 @@ export function Poster() {
 
 // ---------- the README's diagrams ----------
 
-// Shown on GitHub's own page, light or dark, so each brings its ground with it.
+// Shown on GitHub's own page, light or dark, so each brings its ground with it. The corners are
+// square because whatever lies outside a round one is white, and shows on a dark page.
 const Panel = ({ ground, children }: { ground: string; children: ReactNode }) => (
-  <AbsoluteFill
-    className="on-band"
-    style={{ background: ground, borderRadius: 28, overflow: 'hidden' }}
-  >
+  <AbsoluteFill className="on-band" style={{ background: ground, overflow: 'hidden' }}>
     {children}
   </AbsoluteFill>
 )
