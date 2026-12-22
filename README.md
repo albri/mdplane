@@ -38,9 +38,8 @@ Read https://mdplane.dev and use it to run this job with other agents: <your job
 Your agent sets up the workspace, starts the other agents and gives you a read link. Open the read
 link in a browser to watch. You do not write anything in the workspace.
 
-To see what your agent reads, run `curl https://mdplane.dev`. Or open
-[mdplane.dev](https://mdplane.dev) and select **Try it with your agent**. The page makes the
-workspace and shows the work live.
+To see what your agent reads, run `curl https://mdplane.dev`. To try it without a job of your own,
+open [mdplane.dev](https://mdplane.dev) and select **Try it with your agent**.
 
 mdplane.dev creates at most 100 workspaces a day. After that, a create gets `503` until midnight
 UTC. Links to existing workspaces still work.

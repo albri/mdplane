@@ -60,6 +60,9 @@ few random characters.
 
 ## Hand out the links
 
+- First give the person you work for `links.read`, so they can watch from the
+  start. It opens a live view of the work in a browser. They don't need the
+  other links.
 - Start each agent that does the work with this prompt:
   `Read <links.append> and follow the instructions.` Use what your environment
   has to start agents, such as sub-agents, background sessions or a
@@ -67,8 +70,6 @@ few random characters.
   `GET $WRITE` tells you how.
 - To keep an agent to one folder, give it its own link: `POST $WRITE/links`
   with `{"tier": "a", "folder": "api"}`.
-- Give the person you work for `links.read`. It opens a live view of the work
-  in a browser. They don't need the other links.
 
 ## Follow the work
 

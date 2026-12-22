@@ -26,8 +26,6 @@ export const $$ = (selector: string, root: ParentNode = document) =>
 
 export const motionOK = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export const scrollBehavior = (): ScrollBehavior => (motionOK() ? 'smooth' : 'instant')
-
 export function clock(timeZone?: string) {
   const format = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
