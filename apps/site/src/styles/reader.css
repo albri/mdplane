@@ -565,6 +565,18 @@
   .msg-text :is(p, .md-code) {
     white-space: pre-wrap;
   }
+  /* Lines in a box that scrolls don't count towards the cut. */
+  .md.msg-text .md-code {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    padding-bottom: 0;
+  }
+  /* The space below code comes after its last line, so a cut doesn't show the next line in it. */
+  .msg-text .md-code::after {
+    content: '';
+    display: block;
+    height: 10px;
+  }
   .msg-text .md-h {
     font-weight: 620;
   }

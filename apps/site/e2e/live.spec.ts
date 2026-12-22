@@ -555,6 +555,24 @@ it('a message that shows in full has no button for more', async ({
   await expect(messages.getByRole('button', { name: /Show all/ })).toHaveCount(0)
 })
 
+it('a long message that is all code is cut too', async ({ page, request, shared, files }) => {
+  const path = named('code')
+  await files({ [path]: '# Notes' })
+  const code = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n')
+  const data = { path, type: 'comment', author: 'codex@ci', body: `\`\`\`\n${code}\n\`\`\`` }
+  expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  const message = messages.locator('.msg-text')
+  const height = async () => (await message.locator('pre').boundingBox())?.height ?? 0
+  await expect(message).toBeVisible()
+  const cut = (await message.boundingBox())?.height ?? 0
+  expect(cut).toBeLessThan(250)
+  await messages.getByRole('button', { name: 'Show all 40 lines' }).click()
+  await expect.poll(height).toBeGreaterThan(cut * 2)
+})
+
 it('the keyboard shows the rest of a cut message when it reaches a link there', async ({
   page,
   request,
