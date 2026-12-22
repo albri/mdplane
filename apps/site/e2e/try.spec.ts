@@ -53,7 +53,7 @@ test('a read link opened early shows the work as it arrives', async ({ page, req
   await expect(page.getByRole('heading', { name: 'Agent-set job' })).toBeVisible()
 })
 
-// A write link can put anything in a body. The reader has to show it as text.
+// A link can put anything in a body or a message. The reader has to show it as text.
 test('shows a hostile body as text', async ({ page, request }) => {
   const created = await request.post('/workspaces', { data: {} })
   const { links } = zCreateWorkspaceResponse.parse(await created.json())
@@ -79,5 +79,16 @@ test('shows a hostile body as text', async ({ page, request }) => {
     'https://example.com/"onmouseover="document.title=4',
   )
   await prose.locator('a').hover()
+  await expect(page).toHaveTitle(/brief\.md/)
+
+  const comment = { path: 'brief.md', type: 'comment', author: 'codex@ci', body }
+  const posted = await request.post(`${links.append}/appends`, { data: comment })
+  expect(posted.status()).toBe(201)
+  await reader(page).show('Messages')
+  const message = page.locator('.msg-text')
+  await expect(message).toContainText('<script>document.title=2</script>')
+  await expect(message.locator('img, script')).toHaveCount(0)
+  await expect(message.locator('a')).toHaveCount(1)
+  await message.locator('a').hover()
   await expect(page).toHaveTitle(/brief\.md/)
 })

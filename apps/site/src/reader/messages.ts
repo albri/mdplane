@@ -2,7 +2,9 @@
 import { type Entry, needsOf, proseOf } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
+import { guard } from 'lit-html/directives/guard.js'
 import { repeat } from 'lit-html/directives/repeat.js'
+import { markdown } from '../markdown.ts'
 import { stepsOf, titleOf } from '../model.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
@@ -35,8 +37,10 @@ function text(entry: Entry, show: Show): TemplateResult | typeof nothing {
   if (!body) return nothing
   const lines = body.split('\n').length
   const cut = (body.length > LONG.characters || lines > LONG.lines) && !show.expanded.has(entry.seq)
-  // Kept on one line: the text keeps its own spaces and line breaks, so any added here would show.
-  return html`<p class=${classMap({ 'msg-text': true, 'is-cut': cut })}>${body}</p>
+  // Parsed once for as long as the row is drawn, since every entry that arrives draws them all again.
+  return html`<div class=${classMap({ md: true, 'msg-text': true, 'is-cut': cut })}>
+      ${guard([body], () => markdown(body, null))}
+    </div>
     ${
       cut
         ? html`<button type="button" class="linkbtn" @click=${() => show.expand(entry.seq)}>
