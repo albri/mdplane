@@ -76,8 +76,9 @@ const model = drawing(
   ),
   `<g id="model-log">${entry(0, 'le', 'Update the API reference.', 4.7)}${entry(1, 'co', 'Taking this.', 2.6)}</g>`,
   shadow([0, 0], 7, 3),
-  block('is-paper', [0, 0], [7, 3, 0.9]),
-  words('title', [0.65, 1.9, 0.9], '<tspan>#</tspan> Release 2.4'),
+  // They land as one. Text that moves by itself loses its angle in Safari, where an animation of
+  // `transform` replaces the attribute that lays it flat.
+  `<g id="model-file">${block('is-paper', [0, 0], [7, 3, 0.9])}${words('title', [0.65, 1.9, 0.9], '<tspan>#</tspan> Release 2.4')}</g>`,
   `<g id="model-agents">${STATIONS.map(
     (y, order) =>
       `<g data-y="${y}">${shadow([-4, y], 0.9, 0.9)}${agent(order, [-4, y], [0.9, 0.9, 0.9])}</g>`,
