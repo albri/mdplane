@@ -243,7 +243,8 @@ export class Reader {
   }
 
   private draw(): void {
-    this.frame ??= requestAnimationFrame(() => {
+    if (this.frame !== null) return
+    this.frame = requestAnimationFrame(() => {
       this.frame = null
       this.paint()
     })

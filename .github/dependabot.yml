@@ -1,11 +1,11 @@
 version: 2
 updates:
   # The pnpm workspace: the root finds every package through pnpm-workspace.yaml. Minor and patch
-  # updates come together once a week; each major comes on its own.
+  # updates come together once a month; each major comes on its own. Security fixes come any day.
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     # A release that turns out to be malicious is usually pulled within days. Security updates
     # don't wait.
     cooldown:
@@ -13,15 +13,10 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
-    commit-message:
-      prefix: chore
-      include: scope
+      security:
+        applies-to: security-updates
+        patterns: ['*']
     ignore:
-      # Playwright 1.64's WebKit reports a CSP violation for every <select>, from the select's own
-      # shadow tree, and the e2e tests fail on it. Safari 26 doesn't. WebKit has fixed it
-      # (https://bugs.webkit.org/show_bug.cgi?id=327212), so the next Playwright should pass.
-      - dependency-name: '@playwright/test'
-        versions: ['1.64.x']
       # Remotion after 4.0.533 renders with Chrome 157, whose headless shell hangs on macOS 26.
       # video/README.md says more.
       - dependency-name: remotion
@@ -40,12 +35,9 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     groups:
       minor-and-patch:
         update-types: [minor, patch]
-    commit-message:
-      prefix: chore
-      include: scope

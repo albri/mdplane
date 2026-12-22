@@ -13,22 +13,12 @@
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",
-    "oxlint": "^1.90.0",
-    "oxlint-tsgolint": "^7.0.2005",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   },
   "engines": {
     "node": ">=22.18"
   },
-  "packageManager": "pnpm@9.15.0",
-  "pnpm": {
-    "overrides": {
-      "js-yaml@>=4.0.0 <4.3.2": "^4.3.2",
-      "zod@>=4.0.0 <4.6.6": "^4.6.7"
-    },
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "workerd"
-    ]
-  }
+  "packageManager": "pnpm@10.34.10"
 }
