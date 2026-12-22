@@ -270,7 +270,8 @@
 
   /* ---------- the sheet it's all drawn on ---------- */
   /* Each section starts with a strip hatched at 30°, and the page's margins are ruled all the way
-     down it. */
+     down it. The blue bands have no such lines: their drawings run past the margins, and a line
+     would cut through them. */
   .sheet-top {
     position: relative;
   }
