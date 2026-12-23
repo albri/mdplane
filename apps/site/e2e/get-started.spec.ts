@@ -26,7 +26,7 @@ test('the dialog gives you one prompt to copy', async ({ page }) => {
 
 test('the end of the page copies the prompt without the dialog', async ({ page }) => {
   await page.goto('/')
-  const closing = page.getByRole('region', { name: 'Give your agent a job and watch the work.' })
+  const closing = page.getByRole('region', { name: 'Give your agent a task and watch the work.' })
   await closing.getByRole('button', { name: 'Copy prompt' }).click()
   await expect(closing.getByRole('status')).toHaveText('Prompt copied.')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(PROMPT)
