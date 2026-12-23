@@ -1,7 +1,7 @@
 import { expect, expectAccessible, reader, sideways, test } from './fixtures.ts'
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/demo')
+  await page.goto('/demo?session=release-2-4')
   await expect(reader(page).checked).toHaveText('21 entries checked')
 })
 
@@ -214,7 +214,7 @@ test.describe('on a phone', () => {
     await expect(column('claimed').locator('.card')).not.toBeInViewport()
   })
 
-  for (const path of ['/demo', '/']) {
+  for (const path of ['/demo', '/demo?session=release-2-4', '/']) {
     test(`the reader fits a phone without scrolling sideways on ${path}`, async ({ page }) => {
       for (const width of [412, 360]) {
         // oxlint-disable-next-line no-await-in-loop -- one width at a time
@@ -222,10 +222,15 @@ test.describe('on a phone', () => {
         // oxlint-disable-next-line no-await-in-loop -- one width at a time
         await page.goto(path)
         const root = page.locator('.reader')
-        const { standing, show } = reader(root)
-        for (const view of ['Board', 'List', 'Messages', 'Brief'] as const) {
+        const { standing } = reader(root)
+        // Brief is among them when there's one file.
+        const views = root.getByRole('group', { name: 'View' }).getByRole('button')
+        // oxlint-disable-next-line no-await-in-loop -- one width at a time
+        await expect(views.first()).toBeVisible()
+        // oxlint-disable-next-line no-await-in-loop -- one width at a time
+        for (const view of await views.all()) {
           // oxlint-disable-next-line no-await-in-loop -- one view at a time
-          await show(view)
+          await view.click()
           // oxlint-disable-next-line no-await-in-loop -- one view at a time
           await expect(standing).toBeInViewport({ ratio: 1 })
           // oxlint-disable-next-line no-await-in-loop -- one view at a time

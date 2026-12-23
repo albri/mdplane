@@ -42,6 +42,7 @@ const VIEWS = {
   brief: 'Brief',
 } as const
 type View = keyof typeof VIEWS
+export const isView = (name = ''): name is View => Object.hasOwn(VIEWS, name)
 
 // Whoever likes the board or the list better gets it next time too.
 const LAYOUT = 'mdplane-layout'
@@ -247,8 +248,10 @@ export class Reader {
     this.restart()
   }
 
-  private setView(view: View): void {
+  // A brief is one file's, so it needs one unless there's a file in view.
+  setView(view: View, file?: string): void {
     this.view = view
+    if (file !== undefined) this.asked = file
     if (this.page) keepLayout(view)
     // The brief is one file's, so it stays on that file even if more arrive.
     if (view === 'brief') this.asked = this.scope
@@ -268,7 +271,7 @@ export class Reader {
     this.draw()
   }
 
-  private open(task: number): void {
+  open(task: number): void {
     if (task !== this.task) {
       this.talk.reset()
       // A result or a question is what there is to read, and it can be long, so it starts there.

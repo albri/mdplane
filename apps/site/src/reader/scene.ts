@@ -34,6 +34,8 @@ export type Picture = {
   current: number | null
   // The tasks in view, or null for all of them. The rest fade, and the camera leaves them.
   shown: ReadonlySet<number> | null
+  // Where each task stands, for a picture set out by hand. It keeps still while the work goes on.
+  places?: ReadonlyMap<number, Place>
 }
 // Something that can be pointed at: a task, or a file.
 export type Target = { seq: number; path?: undefined } | { path: string; seq?: undefined }
@@ -168,11 +170,18 @@ export class Scene {
   private last = 0
   private frame: number | null = null
   private calm = false
+  // Whether any of it is on screen. There's nothing to draw for otherwise.
+  private seen = true
+  private readonly watching = new IntersectionObserver((changes) => {
+    this.seen = changes.at(-1)?.isIntersecting ?? true
+    if (this.seen) this.look()
+  })
 
   constructor(canvas: HTMLCanvasElement, drawn: (labels: Label[]) => void) {
     this.canvas = canvas
     this.pen = canvas.getContext('2d')
     this.drawn = drawn
+    this.watching.observe(canvas)
     // Names are painted, so they have to be painted again once their font is here.
     void document.fonts.ready.then(() => {
       this.widths.clear()
@@ -181,6 +190,7 @@ export class Scene {
   }
 
   stop(): void {
+    this.watching.disconnect()
     if (this.frame !== null) cancelAnimationFrame(this.frame)
     this.frame = null
   }
@@ -246,7 +256,8 @@ export class Scene {
   }
 
   private stand(standing: Standing): void {
-    const [column, row] = this.places.of.get(standing.stack.seq) ?? [0, 0]
+    const { seq } = standing.stack
+    const [column, row] = this.picture.places?.get(seq) ?? this.places.of.get(seq) ?? [0, 0]
     standing.x = column * PITCH
     standing.y = row * PITCH
   }
@@ -415,7 +426,8 @@ export class Scene {
       this.canvas.width = Math.round(width * ratio)
       this.canvas.height = Math.round(height * ratio)
       this.pen?.setTransform(ratio, 0, 0, ratio, 0, 0)
-      const shape = width - pad.left - pad.right > height - pad.top - pad.bottom ? 1.5 : 0.55
+      const across = (width - pad.left - pad.right) / (height - pad.top - pad.bottom)
+      const shape = across > 1.6 ? 1.5 : across > 1 ? 0.95 : 0.55
       this.arrange(shape)
       this.jump = true
     }
@@ -517,7 +529,7 @@ export class Scene {
         [...this.standing.values()].some(({ beam }) => beam.is > 0))
     this.last = now
     this.draw()
-    if (document.hidden || !(moving || alive)) return
+    if (document.hidden || !this.seen || !(moving || alive)) return
     const again = () => {
       this.frame = requestAnimationFrame((next) => this.next(next))
     }
@@ -680,9 +692,10 @@ export class Scene {
       take([x + half, y - half, 0])
       take([x + half, y + half, 0])
       take([x - half, y + half, 0])
-      const built = stack.status === 'done' ? blocks.length : stack.done + 1
+      const { places } = this.picture
+      const built = places || stack.status === 'done' ? blocks.length : stack.done + 1
       const tall = blocks.reduce((z, _, i) => z + (i < built ? TALL : FLAT), BASE)
-      take([x, y, tall + (beam.to ? high + 1.6 : 1.8)])
+      take([x, y, tall + (beam.to || places ? Math.max(2, high) + 1.6 : 1.8)])
     }
     for (const [path, standing] of this.byFile(all)) {
       const { corners } = this.nameOf(path, standing, scale)

@@ -397,8 +397,12 @@
     height: 100%;
     /* Its colours are read from here, and high contrast modes would change them all to one. */
     forced-color-adjust: none;
-    touch-action: none;
+    /* On a page that scrolls, a finger scrolls it, and only turns this by moving across. */
+    touch-action: pan-y;
     cursor: grab;
+  }
+  .overview.is-page canvas {
+    touch-action: none;
   }
   .overview canvas[data-over='true'] {
     cursor: pointer;

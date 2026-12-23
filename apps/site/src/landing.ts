@@ -1,17 +1,16 @@
-// The landing page: the sample session playing in the reader and the model above it, the chain demo
-// and the prompt to start with.
+// The landing page: a session playing in the picture at the top and the reader under it, the chain
+// demo and the prompt to start with.
 import { initChainDemo } from './chain-demo.ts'
 import { initTheme } from './dom.ts'
 import { initGetStarted } from './get-started.ts'
-import { Model } from './model.ts'
 import { sampleSession } from './sample.ts'
 import { initStage } from './stage.ts'
 
 initTheme()
 
-const sample = await sampleSession()
-const model = new Model(sample.log)
-initStage(sample, (name) => model.orderOf(name))
 initGetStarted()
-
-if (globalThis.crypto?.subtle) initChainDemo(sample)
+// Hashes need a secure page.
+if (globalThis.crypto?.subtle) {
+  // Side by side, so a press on one never waits for the other.
+  await Promise.all([initStage(), sampleSession().then(initChainDemo)])
+}

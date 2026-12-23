@@ -1,6 +1,6 @@
-// The recorded session the landing page plays and /demo shows. It is sealed with the contract's own hash
-// function, so the chain demo checks real hashes in the real format.
-import { type Entry, type EntryContent, GENESIS, hashEntry, sha256 } from '@mdplane/contract/core'
+// The recorded session that the landing page explains: its tasks, its file and its hashes.
+import type { Entry } from '@mdplane/contract/core'
+import { Log } from './log.ts'
 import type { Session } from './model.ts'
 
 const BODY_V1 = `# Release 2.4
@@ -110,38 +110,23 @@ export type Sample = Omit<Session, 'log'> & { log: Entry[] }
 export async function sampleSession(): Promise<Sample> {
   const start = new Date()
   start.setUTCHours(9, 0, 0, 0)
-  const bodies = new Map<string, string>()
-  const log: Entry[] = []
-  let prev = GENESIS
-  let version = 0
-  for (const [i, [minutes, type, author, ref, text]] of RAW.entries()) {
-    const write = type === 'write'
+  const log = new Log(start)
+  let last = 0
+  for (const [minutes, type, author, ref, body] of RAW) {
+    const after = minutes - last
+    last = minutes
     // oxlint-disable-next-line no-await-in-loop -- each hash needs the previous one
-    const contentHash = write ? await sha256(text) : null
-    if (contentHash) bodies.set(contentHash, text)
-    const content: EntryContent = {
-      seq: i + 1,
-      at: new Date(start.getTime() + minutes * 60_000).toISOString(),
-      path: SAMPLE_FILE,
-      type,
-      author,
-      ref,
-      body: write ? null : text,
-      version: write ? ++version : null,
-      contentHash,
-    }
-    // oxlint-disable-next-line no-await-in-loop -- each hash needs the previous one
-    const hash = await hashEntry(prev, content)
-    log.push({ ...content, prev, hash })
-    prev = hash
+    if (type === 'write') await log.write(SAMPLE_FILE, body, after)
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    else await log.add({ type, author, path: SAMPLE_FILE, ref, body, after })
   }
   return {
     workspaceId: 'wk_7Qm2x9Lp4Rt8',
     name: 'release-2-4',
     tier: 'r',
     host: 'mdplane.dev',
-    log,
-    bodies,
+    log: log.entries,
+    bodies: log.bodies,
     mode: 'recorded',
     expiresAt: null,
     timeZone: 'UTC',
