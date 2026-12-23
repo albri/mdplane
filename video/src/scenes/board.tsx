@@ -52,7 +52,7 @@ async function show(reader: Reader, session: Sample, beat: Beat): Promise<void> 
     // oxlint-disable-next-line no-await-in-loop -- it waits for one thing
     await painted()
   }
-  if (beat.messages) root.querySelectorAll<HTMLElement>('.tabs button')[1]?.click()
+  if (beat.messages) root.querySelector<HTMLElement>('.tabs [data-view="messages"]')?.click()
   if (beat.thread) root.querySelector<HTMLElement>(`.card[data-task="${beat.thread}"]`)?.click()
   await painted()
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()

@@ -55,7 +55,28 @@ export type Task = TaskView & {
   latest: Entry
 }
 
-export type Agent = { name: string; latest: Entry; task: Task | null }
+// What an agent is doing: the task it holds, or the last one it needs an answer about.
+export type Agent = { name: string; latest: Entry; task: Task | null; asks: Task | null }
+
+// A task that asks someone a question names them in its first line, as in "For sam: can we merge?".
+export function questionOf(body: string | null): { who: string; what: string } | null {
+  const [, who, what] = /^for ([^:\n]{1,80}):\s+(\S.*)/i.exec(body?.trimStart() ?? '') ?? []
+  return who && what ? { who, what } : null
+}
+
+// Whether a task can't go on until someone answers: an agent is stuck on it, or it's a question that
+// nobody has taken up.
+export const needsAnswer = ({ status, body }: Task) =>
+  status === 'stuck' || (status === 'open' && questionOf(body) !== null)
+
+// Who asked, and the last thing anyone else has said since.
+export function askedIn({ status, thread, turn }: Task): { asked: Entry; reply: Entry | null } {
+  const asked = status === 'stuck' ? turn : (thread[0] ?? turn)
+  const reply = thread.findLast(
+    (e) => e.seq > asked.seq && e.type === 'comment' && e.author !== asked.author,
+  )
+  return { asked, reply: reply ?? null }
+}
 
 // What a reader shows: everything when empty, a folder when it ends in a slash, or else one file.
 export const inScope = (scope: string, path: string) =>
@@ -70,6 +91,9 @@ export const lapsed = (task: Task) => task.status === 'open' && task.turn.type =
 export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
 
 const leaseEnd = (claim: Entry) => Date.parse(claim.at) + LEASE_MS
+
+// Four characters with a digit among them, as the instructions suggest ending a name.
+const bare = (name: string) => name.replace(/-(?=[a-z]*\d)[a-z\d]{4}$/, '')
 
 // Writes and deletes are signed by the link that made them, so their author isn't an agent.
 const byAgent = (entry: Entry) => entry.type !== 'write' && entry.type !== 'delete'
@@ -94,6 +118,8 @@ export class Model {
   private readonly live: boolean
   private readonly files = new Map<string, File>()
   private readonly authors = new Map<string, { latest: Entry; order: number }>()
+  // How many agents share each short name.
+  private readonly shorts = new Map<string, number>()
 
   constructor(log: LogItem[], { live = false } = {}) {
     this.live = live
@@ -112,6 +138,10 @@ export class Model {
     this.entries.push(item)
     if (byAgent(item)) {
       const order = this.orderOf(item.author)
+      if (!this.authors.has(item.author)) {
+        const short = bare(item.author)
+        this.shorts.set(short, (this.shorts.get(short) ?? 0) + 1)
+      }
       this.authors.set(item.author, { latest: item, order })
     }
     if (item.type === 'delete') {
@@ -136,6 +166,11 @@ export class Model {
     file.tasks = null
   }
 
+  // The number of the newest entry.
+  get last(): number {
+    return this.entries.at(-1)?.seq ?? 0
+  }
+
   get paths(): string[] {
     return [...this.files.keys()].toSorted()
   }
@@ -156,6 +191,14 @@ export class Model {
     return this.entries.find((entry) => entry.seq === seq) ?? null
   }
 
+  // Who added a task, when it wasn't whoever set the job up and added the first one.
+  broughtBy({ path, seq }: Task): string | null {
+    const threads = this.files.get(path)?.threads
+    const [first] = threads?.values().next().value ?? []
+    const author = threads?.get(seq)?.[0]?.author
+    return author && author !== first?.author ? author : null
+  }
+
   // Whether a task is still there to open, which it isn't once its file has been deleted.
   has(seq: number): boolean {
     return this.files.get(this.added.get(seq)?.path ?? '')?.threads.has(seq) ?? false
@@ -170,12 +213,24 @@ export class Model {
   // Everyone who has posted, in the order they arrived, with the task each one holds.
   agents(): Agent[] {
     const held = new Map<string, Task>()
-    for (const task of this.tasks()) if (task.holder) held.set(task.holder, task)
+    const asking = new Map<string, Task>()
+    for (const task of this.tasks()) {
+      if (task.holder) held.set(task.holder, task)
+      else if (needsAnswer(task)) asking.set(askedIn(task).asked.author, task)
+    }
     return Array.from(this.authors, ([name, { latest }]) => ({
       name,
       latest,
       task: held.get(name) ?? null,
+      asks: asking.get(name) ?? null,
     }))
+  }
+
+  // An agent's name without the random characters that keep it apart from others, unless they're
+  // what does.
+  shortName(name: string): string {
+    const short = bare(name)
+    return this.shorts.get(short) === 1 ? short : name
   }
 
   // Where an agent comes among everyone who has posted. The log only grows, so it never changes.

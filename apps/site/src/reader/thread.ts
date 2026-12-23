@@ -1,28 +1,30 @@
 // One task's thread: where the task is, and everything said about it.
 import { html, type TemplateResult } from 'lit-html'
 import { heading } from '../dom.ts'
-import { lapsed, leaseEndOf, type Model, type Task, titleOf } from '../model.ts'
+import { lapsed, leaseEndOf, type Model, type Task } from '../model.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
 import { awaited, ICONS, progress, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
+import { titleIn } from './words.ts'
 
 function standing(task: Task, { time, model }: Show): string {
   const { status, turn } = task
+  const name = model.shortName(turn.author)
   const until = time(leaseEndOf(task) ?? 0)
   switch (status) {
     case 'claimed':
-      return `${turn.author} has it until ${until}`
+      return `${name} has it until ${until}`
     case 'waiting':
-      return `for ${awaited(task, model)}`
+      return `for ${awaited(task)}`
     case 'stuck':
-      return `${turn.author} needs help since ${time(turn.at)}`
+      return `${name} needs help since ${time(turn.at)}`
     case 'done':
-      return `finished by ${turn.author} at ${time(turn.at)}`
+      return `finished by ${name} at ${time(turn.at)}`
     case 'cancelled':
-      return `by ${turn.author} at ${time(turn.at)}`
+      return `by ${name} at ${time(turn.at)}`
     case 'open':
-      return lapsed(task) ? `${turn.author}'s claim ran out at ${until}` : 'waiting for an agent'
+      return lapsed(task) ? `${name}'s claim ran out at ${until}` : 'waiting for an agent'
   }
 }
 
@@ -36,7 +38,7 @@ export function threadPanel(
   const comma = task.status === 'cancelled' || task.status === 'waiting' ? ' ' : ', '
   return html`<aside class="thread" tabindex="-1" aria-labelledby=${`${id}-thread`}>
     <div class="thread-head">
-      ${heading(level, titleOf(task.body), { id: `${id}-thread` })}
+      ${heading(level, titleIn(task.body), { id: `${id}-thread` })}
       <button type="button" class="ic" aria-label="Close thread" @click=${close}>
         ${ICONS.close}
       </button>

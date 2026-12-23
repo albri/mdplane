@@ -292,7 +292,7 @@ it('a notification calls someone back when the work is done', async ({
 })
 
 // A socket can die without a word, as when a laptop sleeps, and the page then misses what follows.
-it('a stuck task says what it needs, above the work in progress', async ({
+it('a stuck task leaves the columns to say what it needs, until someone takes it up', async ({
   page,
   request,
   shared,
@@ -314,18 +314,65 @@ it('a stuck task says what it needs, above the work in progress', async ({
   // A card that has just been posted on is tinted for a moment, which is no time to check contrast.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(`${shared.read}#${path}`)
-  const cards = reader(page).column('claimed').locator('.card')
-  await expect(cards.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+  const { column, thread } = reader(page)
+  const claimed = column('claimed').locator('.card')
+  const asks = column('asks')
+  await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+  await expect(asks).toHaveCount(0)
 
-  const body = 'The pipeline needs approval.'
+  const body = 'Sam: please approve https://github.com/example/helm/pull/212.\n\nIt adds a region.'
   await post('stuck', 'codex@ci', { ref: billing.entry.seq, body, token: lease?.token })
-  await expect(cards.locator('.card-title')).toHaveText(['Deploy billing', 'Deploy web'])
-  await expect(cards.first()).toContainText(`Stuck ${body}`)
+  await expect(claimed.locator('.card-title')).toHaveText(['Deploy web'])
+  await expect(asks.locator('.card-title')).toHaveText(['Sam: please approve helm#212.'])
+  await expect(asks.locator('.card')).toContainText('codex@ci is stuck on “Deploy billing”')
+  await expect(asks.getByRole('link', { name: 'helm#212' })).toHaveAttribute(
+    'href',
+    'https://github.com/example/helm/pull/212',
+  )
   await expectAccessible(page)
-  await cards.first().click()
-  const { thread } = reader(page)
+  await asks.locator('.card').click()
   await expect(thread.locator('.thread-head')).toContainText('Stuck, codex@ci needs help since')
-  await expect(thread.locator('.msg').last()).toContainText(`Stuck ${body}`)
+  await expect(thread.locator('.msg').last()).toContainText('Stuck Sam: please approve')
+  await expect(thread.locator('.msg').last()).toContainText('It adds a region.')
+  await expectAccessible(page)
+
+  await page.keyboard.press('Escape')
+  await post('comment', lead, { ref: billing.entry.seq, body: 'Approved.' })
+  await expect(asks.locator('.card')).toContainText('lead@devbox replied')
+  await post('claim', 'codex@ci', { ref: billing.entry.seq })
+  await expect(asks).toHaveCount(0)
+  await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+})
+
+it('a question is set apart, and a card says who wrote its latest comment', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('asks')
+  await files({ [path]: '# Brief' })
+  const post = async (type: string, author: string, more: object) => {
+    const data = { path, type, author, ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json()).entry.seq
+  }
+  const ref = await post('task', 'lead@devbox', { body: 'Deploy billing' })
+  await post('claim', 'codex@ci', { ref })
+  await post('comment', 'codex@ci', { ref, body: '## Progress\n\n**Built** the image.' })
+  const asked = await post('task', 'codex@ci', { body: 'For sam: can we deploy on a Friday?' })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(`${shared.read}#${path}`)
+  const { card, column } = reader(page)
+  await expect(column('asks').locator('.card')).toHaveCount(1)
+  await expect(card(asked).locator('.card-title')).toHaveText('Can we deploy on a Friday?')
+  await expect(card(asked)).toContainText('codex@ci asks sam')
+  await expect(column('open').locator('.card')).toHaveCount(0)
+
+  await expect(card(ref).locator('.card-say')).toHaveText('Built the image.')
+  await post('comment', 'claude@laptop', { ref, body: 'Use the new registry.' })
+  await expect(card(ref).locator('.card-say')).toHaveText('claude@laptop: Use the new registry.')
   await expectAccessible(page)
 })
 
@@ -377,15 +424,15 @@ it('a task that needs another waits for it, and says so', async ({
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(`${shared.read}#${path}`)
   const card = reader(page).card(second)
-  await expect(card).toContainText('Waits for “Deploy billing”')
+  await expect(card).toContainText(`After #${first}`)
   await card.click()
   const { thread } = reader(page)
-  await expect(thread.locator('.thread-head')).toContainText('Waiting for “Deploy billing”')
+  await expect(thread.locator('.thread-head')).toContainText(`Waiting for #${first}`)
   await expectAccessible(page)
 
   await post('response', { ref: first, body: 'Live.' })
   await expect(thread.locator('.thread-head')).toContainText('Open, waiting for an agent')
-  await expect(card).not.toContainText('Waits for')
+  await expect(card).not.toContainText('After')
   await expect(thread.locator('.aside li')).toHaveText('Deploy billing Done')
   await thread.getByRole('button', { name: 'Deploy billing' }).click()
   await expect(thread.getByRole('heading')).toHaveText('Deploy billing')
@@ -554,9 +601,14 @@ it('a number leads to a message that is not on the board', async ({
   }
   const ref = await post('Merge the pull requests', { type: 'task' })
   const asked = await post('Can we merge #1 and #2?')
-  for (let i = 1; i <= 90; i++) {
-    // oxlint-disable-next-line no-await-in-loop -- the log's order is what the test is about
-    await post(`Update ${i}`, { author: i % 2 ? 'codex@ci' : 'claude@laptop' })
+  // Enough to put it off the screen. Their order doesn't matter, and one at a time is slow.
+  for (let sent = 0; sent < 90; sent += 10) {
+    // oxlint-disable-next-line no-await-in-loop -- ten at a time
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        post(`Update ${sent + i}`, { author: i % 2 ? 'codex@ci' : 'claude@laptop' }),
+      ),
+    )
   }
   await post(`Waiting on entry #${asked} and task #${ref}, not on #${asked}.`, { path: other })
 
@@ -573,6 +625,8 @@ it('a number leads to a message that is not on the board', async ({
   await expect(found).toContainText('Can we merge #1 and #2?')
   await expect(found).toBeInViewport()
   await expect(messages).toBeFocused()
+  // The way back is there at once, not when the page next redraws its times.
+  await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible({ timeout: 3_000 })
   await expect(page).toHaveURL(new RegExp(`#${path}$`))
   await expectAccessible(page)
 
@@ -780,6 +834,7 @@ it('a long log draws only what is near the screen', async ({
     })
   }).toPass()
   await post('comment', 101)
+  await expect(page.getByRole('button', { name: '1 new message' })).toBeVisible({ timeout: 3_000 })
   await page.getByRole('button', { name: '1 new message' }).click()
   await expect(messages.getByText('comment 101', { exact: true })).toBeInViewport()
 })

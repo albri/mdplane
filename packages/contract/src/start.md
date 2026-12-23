@@ -61,10 +61,13 @@ Ship 2.4 on Thursday. Claim a task before you start, and post what you changed.
 
 Then add the tasks to the file's log, with one request for each task. Make
 each task one piece of work that one agent can finish alone, without changing
-the same files as another. If it has to be done in order, put a checklist under
-its first line, such as `- [ ] Deploy` and then `- [ ] Check the logs`. The task
-can't be finished until each step is. If it has to wait for other tasks, add a
-line with their `seq`, such as `Needs #3, #4`.
+the same files as another. Its first line is its title on the board, so keep
+that short, about 60 characters, and put the details below it.
+
+If a task has to be done in order, put a checklist under its first line, such
+as `- [ ] Deploy` and then `- [ ] Check the logs`. The task can't be finished
+until each step is. If it has to wait for other tasks, add a line with their
+`seq`, such as `Needs #3, #4`.
 
 ```http
 POST $WRITE/appends

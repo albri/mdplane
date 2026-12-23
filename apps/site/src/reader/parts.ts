@@ -2,7 +2,7 @@
 import { isUnfinished, type TaskView } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
-import { type Model, stepsOf, type Task, titleOf } from '../model.ts'
+import { type Model, stepsOf, type Task } from '../model.ts'
 
 // What a view needs to know to draw itself, and what it can ask the reader to do.
 export type Show = {
@@ -12,6 +12,8 @@ export type Show = {
   day: (at: string) => string
   // A path as this view names it, or nothing when everything in view is in one file.
   place: (path: string) => string
+  // Whether a task has moved on since someone last looked.
+  isNew: (task: Task) => boolean
   // The task whose thread is open.
   current: number | null
   open: (task: number) => void
@@ -48,6 +50,7 @@ export const ICONS = {
   close: icon('M4 4l8 8M12 4l-8 8'),
   fold: icon('M6 4l4 4-4 4'),
   down: icon('M4 6l4 4 4-4'),
+  out: icon('M6 4h6v6M12 4l-8 8'),
   search: icon('M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9zM10.4 10.4L14 14'),
 }
 
@@ -55,13 +58,24 @@ export const ICONS = {
 // the first few never share one.
 export const COLOURS = 6
 
+// The first letters of an agent's tool and of its machine, since most of the agents on a job are the
+// same tool on different machines.
+export const initials = (name: string) => {
+  const [tool = '', machine] = name.split('@')
+  return machine ? tool.charAt(0) + machine.charAt(0) : tool.slice(0, 2)
+}
+
+// An agent's name where there's little room, with all of it for whoever points at it.
+export const agentName = (name: string, model: Model): TemplateResult =>
+  html`<b title=${name}>${model.shortName(name)}</b>`
+
 // An agent's initials in its colour. Its name is always beside it, so this is only for the eye.
 export const avatar = (name: string, order: number, small = false): TemplateResult =>
   html`<span
     class=${classMap({ av: true, 'is-small': small })}
     data-colour=${order % COLOURS}
     aria-hidden="true"
-    >${name.slice(0, 2)}</span
+    >${initials(name)}</span
   >`
 
 // The number an agent calls an entry by, so a person who's told one can find it.
@@ -91,13 +105,10 @@ export function progress(task: Task): TemplateResult | typeof nothing {
   </span>`
 }
 
-// What a task is waiting for, by name when it's one thing.
-export function awaited({ waitingFor: [first, ...more] }: Task, model: Model): string {
-  if (first === undefined) return ''
-  return more.length > 0
-    ? `${more.length + 1} tasks`
-    : `“${titleOf(model.added.get(first)?.body ?? null)}”`
-}
+const LIST = new Intl.ListFormat('en-GB')
+
+// The tasks that one is waiting for, by the numbers their cards show.
+export const awaited = ({ waitingFor }: Task): string => LIST.format(waitingFor.map((n) => `#${n}`))
 
 // A menu that reads as text, with its own arrow, since browsers each draw theirs differently.
 export const menu = (select: TemplateResult, className = ''): TemplateResult =>

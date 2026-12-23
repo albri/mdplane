@@ -17,6 +17,32 @@ test('shows every task in the column for where it is', async ({ page }) => {
   await expectAccessible(page)
 })
 
+test('a finished card says what came of it', async ({ page }) => {
+  const { card } = reader(page)
+  await expect(card(4)).toContainText('Verified on staging: 4 min 12 s, no errors')
+  await expect(card(18)).toContainText('Cancelled')
+})
+
+test('the list has the same tasks as the board, each on a row, and is remembered', async ({
+  page,
+}) => {
+  const { card, show, thread } = reader(page)
+  const tasks = () =>
+    page
+      .locator('.card')
+      .evaluateAll((els) => els.map((el) => Number(el.dataset.task)).toSorted((a, b) => a - b))
+  const onBoard = await tasks()
+  await show('List')
+  expect(await tasks()).toEqual(onBoard)
+  await expectAccessible(page)
+  await card(4).click()
+  await expect(thread.getByRole('heading')).toHaveText(/Postgres 17/)
+  await page.reload()
+  await expect(
+    page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('a card opens its thread, and Escape goes back to the card', async ({ page }) => {
   const { card, thread } = reader(page)
   await card(5).focus()
@@ -138,7 +164,7 @@ test('a card names its parts as separate words to a screen reader', async ({
     .poll(names)
     .toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/endpoints\. #5 claude@laptop now Reference updated/),
+        expect.stringMatching(/endpoints\. Reference updated.* staging\. claude@laptop #5 now$/),
       ]),
     )
 })
@@ -170,7 +196,7 @@ test.describe('on a phone', () => {
         await page.goto(path)
         const root = page.locator('.reader')
         const { standing, show } = reader(root)
-        for (const view of ['Board', 'Messages', 'Brief'] as const) {
+        for (const view of ['Board', 'List', 'Messages', 'Brief'] as const) {
           // oxlint-disable-next-line no-await-in-loop -- one view at a time
           await show(view)
           // oxlint-disable-next-line no-await-in-loop -- one view at a time

@@ -20,6 +20,7 @@ import {
 import { switchNotifications } from '../notify.ts'
 import { Board } from './board.ts'
 import { brief } from './brief.ts'
+import { Looked } from './looked.ts'
 import { feed, type Filter, numberIn, type Row, taskMatches } from './feed.ts'
 import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
@@ -31,8 +32,26 @@ import { filePicker, type Pick, Sidebar } from './sidebar.ts'
 import { alarm, details, LIVE, standing } from './standing.ts'
 import { threadPanel } from './thread.ts'
 
-const VIEWS = { board: 'Board', messages: 'Messages', brief: 'Brief' } as const
+const VIEWS = { board: 'Board', list: 'List', messages: 'Messages', brief: 'Brief' } as const
 type View = keyof typeof VIEWS
+
+// Whoever likes the list better gets it next time too.
+const LAYOUT = 'mdplane-layout'
+function layout(): View {
+  try {
+    return localStorage.getItem(LAYOUT) === 'list' ? 'list' : 'board'
+  } catch {
+    return 'board'
+  }
+}
+function keepLayout(view: View): void {
+  if (view !== 'board' && view !== 'list') return
+  try {
+    localStorage.setItem(LAYOUT, view)
+  } catch {
+    // Storage is off, so it's only for this visit.
+  }
+}
 
 export type ReaderOptions = {
   // The level of the workspace's name. The reader's other headings nest under it.
@@ -43,6 +62,9 @@ export type ReaderOptions = {
   // Called when someone picks a file or a folder, or everything.
   onPick?: (scope: string) => void
 }
+
+// The entries that end a claim, which are the ones worth opening a thread at.
+const ENDS = new Set(['response', 'stuck', 'cancel'])
 
 let readers = 0
 
@@ -69,6 +91,7 @@ export class Reader {
   private task: number | null = null
   private sought: number | null = null
   private expanded = new Set<number>()
+  private looked = new Looked(null, 0)
   private detailed = false
   private notice: string | null = null
   private announcement = ''
@@ -110,6 +133,11 @@ export class Reader {
       if (!this.detailed || !(target instanceof Element)) return
       if (!target.closest('.details, .standing')) this.toggleDetails()
     })
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.looked.leave(this.model.last, Date.now())
+      else this.looked.back(this.model.last, Date.now())
+      this.draw()
+    })
     // A workspace can take a while to arrive, so the frame doesn't wait for it.
     this.paint()
   }
@@ -121,7 +149,8 @@ export class Reader {
     this.day = dayName(session.timeZone)
     this.date = dateTime(session.timeZone)
     this.check = new HistoryCheck(session, () => this.draw())
-    this.view = 'board'
+    this.looked = new Looked(this.check.seen, this.model.last)
+    this.view = this.page ? layout() : 'board'
     this.agent = null
     this.query = ''
     this.task = null
@@ -207,6 +236,7 @@ export class Reader {
 
   private setView(view: View): void {
     this.view = view
+    if (this.page) keepLayout(view)
     // The brief is one file's, so it stays on that file even if more arrive.
     if (view === 'brief') this.asked = this.scope
     this.restart()
@@ -226,8 +256,14 @@ export class Reader {
   }
 
   private open(task: number): void {
-    if (task !== this.task) this.talk.reset()
+    if (task !== this.task) {
+      this.talk.reset()
+      // A result or a question is what there is to read, and it can be long, so it starts there.
+      const { turn } = this.model.task(task) ?? {}
+      if (turn && ENDS.has(turn.type)) this.talk.seek(turn.seq)
+    }
     this.task = task
+    this.looked.open(task)
     this.sought = null
     // The panel is far from the card in the page, so focus follows the eye to it.
     this.focus = '.thread'
@@ -309,6 +345,7 @@ export class Reader {
       time: this.time,
       day: this.day,
       place: (path) => (path === scope ? '' : path.slice(folder.length)),
+      isNew: (task) => this.looked.isNew(task),
       current: this.task,
       open: (task) => this.open(task),
       sought: this.sought,
@@ -431,7 +468,7 @@ export class Reader {
   }
 
   private bar(scope: string): TemplateResult {
-    const views = (['board', 'messages', 'brief'] as const).filter(
+    const views = (['board', 'list', 'messages', 'brief'] as const).filter(
       (view) => view !== 'brief' || this.hasBrief(scope),
     )
     const search = { label: 'Search tasks and messages', hint: 'Search', value: this.query }
@@ -441,6 +478,7 @@ export class Reader {
           (view) =>
             html`<button
               type="button"
+              data-view=${view}
               aria-pressed=${String(view === this.showing(scope))}
               @click=${() => this.setView(view)}
             >
@@ -487,13 +525,17 @@ export class Reader {
       </p>`
     }
     switch (this.showing(scope)) {
-      case 'board': {
+      case 'board':
+      case 'list': {
         const tasks = model.tasks(scope).filter((task) => taskMatches(task, filter))
-        return this.board.template(tasks, show, id, level + 1)
+        const list = this.view === 'list'
+        return this.board.template(tasks, show, { id, level: level + 1, list })
       }
       case 'messages': {
+        // Listed before asking where the panel is, since a jump to an entry moves it as it's listed.
+        const list = messages(this.rowsFor(filter, shown), this.feed, show, { label: 'Messages' })
         const { missed, following } = this.feed
-        return html`${messages(this.rowsFor(filter, shown), this.feed, show, { label: 'Messages' })}
+        return html`${list}
         ${
           following
             ? nothing

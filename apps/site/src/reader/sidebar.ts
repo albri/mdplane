@@ -5,6 +5,7 @@ import { heading } from '../dom.ts'
 import { type Agent, folderOf, type Model, titleOf } from '../model.ts'
 import { ago, count } from './format.ts'
 import { avatar, ICONS, menu, searchField } from './parts.ts'
+import { headline } from './words.ts'
 
 // With more files or agents than this, there's a box to find one.
 const MANY = 12
@@ -156,7 +157,7 @@ export class Sidebar {
         ${repeat(
           found,
           ({ name }) => name,
-          ({ name, latest, task }) =>
+          ({ name, latest, task, asks }) =>
             html`<li>
               <button
                 type="button"
@@ -167,9 +168,15 @@ export class Sidebar {
               >
                 ${avatar(name, model.orderOf(name))}
                 <span class="side-name"
-                  ><b>${name}</b>
-                  <small
-                    >${task ? titleOf(task.body) : `Idle, last post ${ago(latest.at, model.now)}`}</small
+                  ><b>${model.shortName(name)}</b>
+                  <small class=${asks && !task ? 'is-asking' : nothing}
+                    >${
+                      task
+                        ? headline(titleOf(task.body))
+                        : asks
+                          ? 'Waiting for an answer'
+                          : `Last post ${ago(latest.at, model.now)}`
+                    }</small
                   ></span
                 >
               </button>
