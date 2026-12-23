@@ -451,7 +451,12 @@ export class Reader {
             id,
             date: this.date,
             theme: this.page?.theme,
-            notify: () => void switchNotifications(session.push).then(() => this.draw()),
+            notify: () =>
+              void switchNotifications(
+                { id: session.workspaceId, name: workspace },
+                session.push,
+                () => this.draw(),
+              ),
           })
         : nothing
     }

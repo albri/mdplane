@@ -12,7 +12,12 @@ export type News = { seq: number; text: string }
 
 // What a push message carries, encrypted, to the reader's service worker: the workspace's ID, what
 // to call it and its news. It can't carry a link, since the server keeps only the hash of one.
-export type PushMessage = { id: string; name: string; text: string }
+// `greeting` marks the one someone gets for turning them on, which they're waiting to see.
+export type PushMessage = { id: string; name: string; text: string; greeting?: true }
+
+// What turning notifications on sends at once, to show that they arrive.
+export const GREETING =
+  "Notifications are on. You'll hear when the work is done, an agent is stuck or a claim runs out."
 
 // A task's first line, which is what its card and its thread are headed with.
 export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''

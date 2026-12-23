@@ -1,7 +1,7 @@
 // Notifications for whoever has turned away from a live workspace. They come by push where the
 // browser and the server have it, so they reach someone who has closed the page. Elsewhere the page
 // makes them itself, for as long as it's open.
-import { type News, news } from '@mdplane/contract/core'
+import { GREETING, news } from '@mdplane/contract/core'
 import type { Task } from './model.ts'
 import type { Push } from './push.ts'
 import { forgetLinks } from './saved-links.ts'
@@ -26,19 +26,34 @@ export function notifications(push?: Push | null): Notifications | null {
   }
 }
 
-// Turns them on or off for every workspace opened in this browser. The browser asks first.
-export async function switchNotifications(push?: Push | null): Promise<void> {
+// Turns them on or off for every workspace opened in this browser. The browser asks first. Turning
+// them on shows one at once, by the way that later ones will come, so it's clear whether they work.
+// `changed` runs at each step, since starting push can take a while.
+export async function switchNotifications(
+  workspace: { id: string; name: string },
+  push: Push | null | undefined,
+  changed: () => void,
+): Promise<void> {
   const on = notifications(push) === 'off' && (await Notification.requestPermission()) === 'granted'
   localStorage.setItem(KEY, on ? 'on' : 'off')
-  if (!on) return endPush()
-  void startPush(push)
+  if (!on) {
+    changed()
+    return endPush()
+  }
+  const starting = startPush(push, true)
+  changed()
+  await starting
+  if (push?.state !== 'on' && canPageNotify() && notifications(push) === 'on') {
+    show(workspace, GREETING, 'on')
+  }
+  changed()
 }
 
 // Has a workspace's news sent by push, if notifications are on. A browser's first subscription can
 // take half a minute. Until then the page makes them, and someone can turn them off again.
-export async function startPush(push?: Push | null): Promise<void> {
+export async function startPush(push?: Push | null, greet = false): Promise<void> {
   if (!push || notifications(push) !== 'on') return
-  const able = await push.start()
+  const able = await push.start(greet)
   // A phone whose browser refused push has nothing else to turn on.
   if (!able && !canPageNotify()) localStorage.setItem(KEY, 'off')
   if (notifications(push) !== 'on') await endPush()
@@ -77,23 +92,23 @@ export function notifier(
     if (asking) return
     const now = look()
     const found = news(was.tasks, now.tasks, was.head)
-    const needed = !push?.on && canPageNotify() && notifications() === 'on'
+    const needed = push?.state !== 'on' && canPageNotify() && notifications() === 'on'
     if (found && needed && !document.hasFocus()) {
       asking = true
       const sure = await current().catch(() => false)
       asking = false
       if (!sure) return
-      show(workspace, found)
+      show(workspace, found.text, found.seq)
     }
     was = now
   }
 }
 
-function show(workspace: { id: string; name: string }, found: News): void {
+function show(workspace: { id: string; name: string }, text: string, about: number | 'on'): void {
   // The tag keeps two tabs on one workspace from saying the same thing twice.
   const notification = new Notification(workspace.name, {
-    body: found.text,
-    tag: `${workspace.id}/${found.seq}`,
+    body: text,
+    tag: `${workspace.id}/${about}`,
   })
   notification.addEventListener('click', () => {
     window.focus()

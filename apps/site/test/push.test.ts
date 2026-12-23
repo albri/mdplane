@@ -42,9 +42,9 @@ test('a workspace that refuses a subscription leaves notifications on', async ()
     const push = pushFor(LINK, WORKSPACE)
     // oxlint-disable-next-line no-await-in-loop -- each stubs the same fetch
     await startPush(push)
-    expect({ status, on: push?.on, choice: notifications(push) }).toEqual({
+    expect({ status, state: push?.state, choice: notifications(push) }).toEqual({
       status,
-      on: false,
+      state: 'failed',
       choice: 'on',
     })
   }

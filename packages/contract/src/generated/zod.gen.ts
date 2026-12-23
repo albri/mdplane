@@ -66,7 +66,8 @@ export const zPushSubscription = z.object({
     keys: z.object({
         p256dh: zPushKey,
         auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/)
-    })
+    }),
+    greet: z.boolean().optional()
 });
 
 export const zCreateWorkspaceRequest = z.strictObject({

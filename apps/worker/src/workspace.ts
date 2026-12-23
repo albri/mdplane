@@ -14,6 +14,7 @@ import {
   fitting,
   type FileView,
   GENESIS,
+  GREETING,
   type Head,
   isTurn,
   isUnfinished,
@@ -1071,7 +1072,11 @@ export class Workspace extends DurableObject<Env> {
   }
 
   // The first look comes soon after, and finds when any lease that is already running ends.
-  subscribe(auth: Auth, { endpoint, keys }: PushSubscription): Result<null> {
+  async subscribe(
+    auth: Auth,
+    { endpoint, keys }: PushSubscription,
+    greet: boolean,
+  ): Promise<Result<null>> {
     const link = this.authorize(auth)
     if (!link) return { ok: false, problem: NOT_FOUND }
     if (!pushKey(this.env)) {
@@ -1104,7 +1109,27 @@ export class Workspace extends DurableObject<Env> {
       this.head().seq,
     )
     this.lookBy(now + SETTLE_MS)
+    if (
+      greet &&
+      (await this.push({ endpoint, keys }, { text: GREETING, greeting: true })) !== 'sent'
+    ) {
+      // The page tells the person instead, so it has to know that nothing will arrive.
+      this.sql.exec(`DELETE FROM push WHERE endpoint = ?`, endpoint)
+      return fail(422, 'invalid_request', 'The push service didn’t take the message.')
+    }
     return ok(null)
+  }
+
+  // Sends a browser one message, which is no use once the workspace has expired.
+  private push(to: PushSubscription, message: Omit<PushMessage, 'id' | 'name'>) {
+    const { id, name, expiresAt } = this.meta()
+    const left = expiresAt ? Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000) : Infinity
+    return deliver(
+      to,
+      JSON.stringify({ id, name: name ?? id, ...message } satisfies PushMessage),
+      Math.min(PUSH_TTL_SECONDS, left),
+      this.env.VAPID_KEY ?? '',
+    )
   }
 
   // Brings the next look for news forward to `time`, if anyone has asked to hear it.
@@ -1137,20 +1162,13 @@ export class Workspace extends DurableObject<Env> {
     this.sql.exec(`UPDATE look SET at = ?, seen = ?, next = ?`, now, this.head().seq, leaseEnd)
     this.setAlarm(leaseEnd)
 
-    const { id, name, expiresAt } = this.meta()
-    const left = expiresAt ? Math.ceil((Date.parse(expiresAt) - now) / 1000) : Infinity
     await Promise.all(
       subscriptions.map(async ({ endpoint, p256dh, auth, folder }) => {
         const visibleTo = (task: { path: string }) => inScope(folder, task.path)
         const found = news(was.filter(visibleTo), is.filter(visibleTo), look.seen)
         if (!found) return
-        const kept = await deliver(
-          { endpoint, keys: { p256dh, auth } },
-          JSON.stringify({ id, name: name ?? id, text: found.text } satisfies PushMessage),
-          Math.min(PUSH_TTL_SECONDS, left),
-          this.env.VAPID_KEY ?? '',
-        )
-        if (!kept) this.sql.exec(`DELETE FROM push WHERE endpoint = ?`, endpoint)
+        const outcome = await this.push({ endpoint, keys: { p256dh, auth } }, { text: found.text })
+        if (outcome === 'gone') this.sql.exec(`DELETE FROM push WHERE endpoint = ?`, endpoint)
       }),
     )
   }
