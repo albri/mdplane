@@ -27,6 +27,15 @@ function agent(order: number | null, spot: Spot, size = 1, awake = true): string
 const words = (className: string, spot: Spot, text: string) =>
   `<text class="${className}" transform="${flat(spot)}">${text}</text>`
 
+// In the middle of a block's top, by the height of its capitals.
+const centred = (
+  className: string,
+  [x, y, z = 0]: Spot,
+  [width, depth, height]: Size,
+  text: string,
+  tall: number,
+) => words(`${className} is-centred`, [x + width / 2, y + (depth + tall) / 2, z + height], text)
+
 // A flat rectangle on the grid.
 const area = ([x, y, z = 0]: Spot, width: number, depth: number) =>
   shape([x, y, z], [x + width, y, z], [x + width, y + depth, z], [x, y + depth, z])
@@ -127,7 +136,7 @@ const step = (n: 1 | 2 | 3 | 4) =>
             ROWS.map((y) => line([-1.5, y + 0.5], [-2.6, y + 0.5])).join(''),
         )
       : '',
-    block('is-built', [0, 0], [5, 2.7, 1], '', words('hash', [0.5, 1.9, 1], '#')),
+    block('is-built', [0, 0], [5, 2.7, 1], '', centred('hash', [0, 0], [5, 2.7, 1], '#', 0.9)),
     ...ROWS.flatMap((y, i) => {
       const stands: Spot = [0.1, y, 0.6]
       if (n < 3) return [block('is-planned', [0, y], [5, 1, 0.6])]
@@ -159,7 +168,7 @@ const file = drawing(
     [0, 0, 4.15],
     [5, 5, 0.9],
     '',
-    words('is-large', [0.5, 1.4, 5.05], '# The job'),
+    words('is-large', [0.5, 1.4, 5.05], '# The brief'),
   ),
 )
 
@@ -184,7 +193,7 @@ const claims = drawing(
     const y = row * 2.4
     const label = words(
       order === null ? 'on-ground' : 'task',
-      [2.3, y + 1.15, 0.5],
+      [2.3, y + 1.02, 0.5],
       `Task #${[2, 4, 5][row]}`,
     )
     return order === null
@@ -220,7 +229,7 @@ const architecture = drawing(
         [x, -7],
         [2.7, 1.4, 0.5],
         part('client'),
-        words('client', [x + 0.3, -6.1, 0.5], name),
+        centred('client', [x, -7], [2.7, 1.4, 0.5], name, 0.33),
       ),
     ]
   }),
@@ -247,7 +256,7 @@ const architecture = drawing(
     [0, 0],
     [3.4, 3.4, 0.7],
     part('worker'),
-    words('on-blue is-large', [0.5, 1.95, 0.7], 'Worker'),
+    centred('on-blue is-large', [0, 0], [3.4, 3.4, 0.7], 'Worker', 0.53),
   ),
 )
 
@@ -265,7 +274,13 @@ const task = (className: string) => block(className, TASK, [3.4, 1.4, 0.5])
 const poster = agent(null, [-1.3, 0.2])
 const kinds = {
   'kind-body': kind(
-    block('is-built', [-0.4, -0.5], [3.9, 2.4, 0.8], '', words('hash', [0, 1.2, 0.8], '#')),
+    block(
+      'is-built',
+      [-0.4, -0.5],
+      [3.9, 2.4, 0.8],
+      '',
+      centred('hash', [-0.4, -0.5], [3.9, 2.4, 0.8], '#', 0.9),
+    ),
   ),
   'kind-task': kind(task('is-planned'), poster),
   // Whoever claims a task stands on it.
@@ -294,7 +309,13 @@ const start = drawing(
   'figure',
   [-4.4, -5.4, 18.4, 11.6],
   plate([0, 0], 7, 7.4),
-  block('is-built', [0, 0], [7, 3, 0.9], '', words('is-large', [0.65, 1.9, 0.9], '# Your job')),
+  block(
+    'is-built',
+    [0, 0],
+    [7, 3, 0.9],
+    '',
+    centred('is-large', [0, 0], [7, 3, 0.9], '# Your task', 0.53),
+  ),
   ...[3.8, 5.1, 6.4].map((y, i) => block('is-planned', [0, y], [[5.4, 4.2, 6][i] ?? 5, 0.9, 0.5])),
   ...[1, 2.9, 4.8].map((y, order) => agent(order, [-3.8, y], 1.2)),
 )
@@ -317,7 +338,13 @@ const unreachable = drawing(
   path('wire', line([3.4, 1.7], [7.6, 1.7])),
   block('is-absent', [7.6, 0.2], [3, 3, 3]),
   plate([0, 0], 3.4, 3.4),
-  block('is-built', [0, 0], [3.4, 3.4, 0.9], '', words('is-large', [0.5, 1.95, 0.9], 'Worker')),
+  block(
+    'is-built',
+    [0, 0],
+    [3.4, 3.4, 0.9],
+    '',
+    centred('is-large', [0, 0], [3.4, 3.4, 0.9], 'Worker', 0.53),
+  ),
 )
 
 // ---------- the logo ----------

@@ -193,6 +193,9 @@
     letter-spacing: -0.01em;
     fill: var(--label, var(--on-white));
   }
+  .is-centred {
+    text-anchor: middle;
+  }
   :is(.figure, .architecture) .on-blue {
     fill: var(--label, var(--on-block));
   }
