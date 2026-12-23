@@ -2,7 +2,6 @@
 // site's (apps/site/src/iso.ts), and so are the class names, which bring the site's colours.
 import type { CSSProperties, ReactNode } from 'react'
 import { faces, flat, line, shape, type Size, type Spot } from '../../apps/site/src/iso.ts'
-import { mix } from './motion.tsx'
 import { H, MONO, SANS, W } from './theme.ts'
 
 export type Kind = 'paper' | 'blue' | 'mid' | 'done' | 'edited' | 'absent' | 'broken'
@@ -13,6 +12,8 @@ export function Block({
   kind,
   agent,
   face,
+  side,
+  top = 1,
 }: {
   at: Spot
   size: Size
@@ -21,12 +22,18 @@ export function Block({
   agent?: number
   // A colour of its own, for a block on its way from one kind to another.
   face?: string | undefined
+  // The colour its sides are shaded with, and how much of its top shows.
+  side?: string
+  top?: number
 }) {
-  const style: CSSProperties & { '--face'?: string } = face ? { '--face': face } : {}
+  const style: CSSProperties & { '--face'?: string; '--side'?: string } = {
+    ...(face && { '--face': face }),
+    ...(side && { '--side': side }),
+  }
   return (
     <g className={`block is-${kind ?? 'agent'}`} data-colour={agent} style={style}>
       {faces(at, size).map((d, i) => (
-        <path key={i} d={d} />
+        <path key={i} d={d} opacity={i === 2 ? top : 1} />
       ))}
     </g>
   )
@@ -87,16 +94,10 @@ export const Lying = ({
   </text>
 )
 
-// Where the origin is on screen, how large a unit is drawn, and how far the sheet has tilted up
-// from its plan (0) into isometric (1).
-export type Camera = { x: number; y: number; scale: number; tilt: number }
+// Where the origin is on screen, and how large a unit is drawn.
+export type Camera = { x: number; y: number; scale: number }
 
-// From the isometric drawing back to its plan, where x runs across and y down.
-const PLAN = [1 / Math.sqrt(3), 1 / Math.sqrt(3), -1, 1] as const
-const LEVEL = [1, 0, 0, 1] as const
-
-const view = ({ x, y, scale, tilt }: Camera) =>
-  `translate(${x} ${y}) scale(${scale}) matrix(${PLAN.map((n, i) => mix(n, LEVEL[i] ?? 0, tilt)).join(' ')} 0 0)`
+const view = ({ x, y, scale }: Camera) => `translate(${x} ${y}) scale(${scale})`
 
 // Everything on the sheet, seen by one camera.
 export const Sheet = ({

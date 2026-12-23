@@ -62,7 +62,7 @@ const Panel = ({ ground, children }: { ground: string; children: ReactNode }) =>
 )
 
 export const HOW = { width: 1600, height: 820 }
-const HOW_CAMERA: Camera = { x: 358, y: 405, scale: 1.56, tilt: 1 }
+const HOW_CAMERA: Camera = { x: 358, y: 405, scale: 1.56 }
 
 const Named = ({ at: [x, y], name, link }: { at: Spot; name: string; link: string }) => (
   <>
@@ -176,7 +176,7 @@ const PARTS = [
 
 export const HowItIsBuilt = () => (
   <Panel ground={DEEP}>
-    <Grid camera={{ x: 700, y: 560, scale: 1.65, tilt: 1 }} />
+    <Grid camera={{ x: 700, y: 560, scale: 1.65 }} />
     <div
       className="built"
       style={{ position: 'absolute', inset: '88px 90px auto' }}
@@ -214,25 +214,24 @@ const CARD = { width: 1200, height: 630, left: 74, right: 72 }
 const CARD_SCALE = W / CARD.width
 export const CARD_SIZE = { width: W, height: CARD.height * CARD_SCALE }
 
-const Mark = ({ size }: { size: number }) => (
-  <svg width={size} height={size} viewBox="0 0 7 7" fill="#ffffff">
-    <path d="M0 0h7v3H0zM0 4h7v1H0z" />
-    <path d="M0 6h4v1H0z" fill="#a9bdff" />
-  </svg>
+const Mark = ({ height }: { height: number }) => (
+  <div
+    style={{ height, width: (height * 14) / 16 }}
+    dangerouslySetInnerHTML={{ __html: figures['mark'] ?? '' }}
+  />
 )
 
-// What an iPhone or iPad shows on its Home Screen. It rounds the corners itself. At this size every
-// edge of the mark is on a whole pixel.
+// What an iPhone or iPad shows on its Home Screen. It rounds the corners itself.
 export const TOUCH_ICON = { width: 180, height: 180 }
 export const TouchIcon = () => (
   <AbsoluteFill style={{ background: BLUE, alignItems: 'center', justifyContent: 'center' }}>
-    <Mark size={112} />
+    <Mark height={118} />
   </AbsoluteFill>
 )
 
 export const Card = () => (
   <AbsoluteFill className="on-band" style={{ background: BLUE }}>
-    <Grid camera={{ x: 1200, y: 460, scale: 1.4, tilt: 1 }} />
+    <Grid camera={{ x: 1200, y: 460, scale: 1.4 }} />
     <div
       style={{
         position: 'absolute',
@@ -251,11 +250,11 @@ export const Card = () => (
           height: 44,
           display: 'flex',
           alignItems: 'center',
-          gap: 20,
+          gap: 18,
           ...words(38, 650),
         }}
       >
-        <Mark size={42} />
+        <Mark height={54} />
         mdplane
       </div>
       <div

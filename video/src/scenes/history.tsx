@@ -12,7 +12,7 @@ import { MONO, SANS } from '../theme.ts'
 const SHOWN = [13, 14, 15, 16, 17]
 const CUBE: Size = [1.6, 1.6, 1.6]
 const STEP = 2.25
-const CAMERA: Camera = { x: 445, y: 890, scale: 2.85, tilt: 1 }
+const CAMERA: Camera = { x: 445, y: 890, scale: 2.85 }
 
 const BUILT = 75
 const EDIT = 78
