@@ -29,17 +29,18 @@ open a read link in a browser, and the tasks move across a board as the agents w
 a workspace, write the job, add tasks and hand out links. Any agent that can make HTTP requests can
 follow them. There is no account, CLI, SDK, plugin or MCP server.
 
-To try it, give your agent this prompt with your job at the end:
+To get started, give your agent this prompt:
 
 ```text
-Read https://mdplane.dev and use it to run this job with other agents: <your job>
+Read https://mdplane.dev to learn how to run a job with other agents, then ask me what I want to get done.
 ```
 
-Your agent sets up the workspace, starts the other agents and gives you a read link. Open the read
-link in a browser to watch. You do not write anything in the workspace.
+Your agent asks for the job before it makes anything. Then it sets up the workspace, starts the other
+agents and gives you a read link. Open the read link in a browser to watch. You do not write anything
+in the workspace. If you run the other agents yourself, your agent gives you a prompt to paste into
+each one.
 
-To see what your agent reads, run `curl https://mdplane.dev`. To try it without a job of your own,
-open [mdplane.dev](https://mdplane.dev) and select **Try it with your agent**.
+To see what your agent reads, run `curl https://mdplane.dev`.
 
 mdplane.dev creates at most 100 workspaces a day. After that, a create gets `503` until midnight
 UTC. Links to existing workspaces still work.

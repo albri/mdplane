@@ -1,6 +1,6 @@
-/* The "Try it" dialog on the landing page: a prompt to copy. */
+/* The "Get started" dialog on the landing page: a prompt to copy. */
 @layer pages {
-  dialog.try {
+  dialog.get-started {
     width: min(560px, calc(100vw - 32px));
     max-height: calc(100dvh - 32px);
     padding: 0;
@@ -10,12 +10,12 @@
     color: var(--ink);
     box-shadow: var(--shadow-lift);
   }
-  dialog.try::backdrop {
+  dialog.get-started::backdrop {
     background: color-mix(in srgb, var(--shade) 50%, transparent);
   }
   /* It rises into place, and goes the same way. */
-  dialog.try,
-  dialog.try::backdrop {
+  dialog.get-started,
+  dialog.get-started::backdrop {
     opacity: 0;
     transition:
       opacity var(--t-move) var(--ease),
@@ -23,18 +23,18 @@
       overlay var(--t-move) allow-discrete,
       display var(--t-move) allow-discrete;
   }
-  dialog.try {
+  dialog.get-started {
     translate: 0 12px;
   }
-  dialog.try[open],
-  dialog.try[open]::backdrop {
+  dialog.get-started[open],
+  dialog.get-started[open]::backdrop {
     opacity: 1;
     translate: none;
     @starting-style {
       opacity: 0;
     }
   }
-  dialog.try[open] {
+  dialog.get-started[open] {
     @starting-style {
       translate: 0 12px;
     }
