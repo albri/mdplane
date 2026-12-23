@@ -621,6 +621,10 @@ paths:
         browser drops it. Sending the same endpoint again replaces it. A
         workspace keeps at most 20 subscriptions. After that, each new one takes
         the place of the oldest from the link that has the most.
+
+        With `greet`, a first message goes at once, so someone who has just
+        turned them on can see that they arrive. If the push service doesn't
+        take it, the browser isn't subscribed and the reply is a 422.
       tags: [Log]
       x-agents: false
       requestBody:
@@ -1034,6 +1038,9 @@ components:
             auth:
               type: string
               pattern: '^[A-Za-z0-9_-]{22}$'
+        greet:
+          type: boolean
+          description: Whether to send a first message now.
 
     CreateWorkspaceRequest:
       type: object

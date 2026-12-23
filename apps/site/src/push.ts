@@ -4,11 +4,12 @@ import { subscribe } from './api.ts'
 import { saveLink } from './saved-links.ts'
 
 export type Push = {
-  // Whether news now comes by push, so the page has none to give.
-  readonly on: boolean
+  // Once it's on, news comes by push and the page has none to give. A browser's first subscription
+  // can take half a minute.
+  readonly state: 'off' | 'starting' | 'on' | 'failed'
   // Resolves to false if this browser refuses push. A server that can't take the subscription now is
-  // no reason to give up on the others.
-  start: () => Promise<boolean>
+  // no reason to give up on the others. `greet` has a first message sent at once.
+  start: (greet?: boolean) => Promise<boolean>
 }
 
 // The DOM types leave out Trusted Types, so here the URL a policy makes is a string like any other.
@@ -37,13 +38,13 @@ export function pushFor(
 ): Push | null {
   if (!pushKey || !('serviceWorker' in navigator) || !('PushManager' in window)) return null
   const options = { userVisibleOnly: true, applicationServerKey: pushKey }
-  let on = false
+  let state: Push['state'] = 'off'
   return {
-    get on() {
-      return on
+    get state() {
+      return state
     },
-    async start() {
-      on = false
+    async start(greet = false) {
+      state = 'starting'
       let subscription: PushSubscription
       try {
         await navigator.serviceWorker.register(script())
@@ -54,13 +55,15 @@ export function pushFor(
           return pushManager.subscribe(options)
         })
       } catch {
+        state = 'failed'
         return false
       }
       try {
-        await subscribe(base, subscription)
-        on = true
+        await subscribe(base, subscription, greet)
+        state = 'on'
         await saveLink(id, base, expiresAt)
       } catch {
+        if (state !== 'on') state = 'failed'
         // The page's own notifications carry on, and the next visit asks again.
       }
       return true

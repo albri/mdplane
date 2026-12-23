@@ -17,8 +17,9 @@ async function mustShow(): Promise<boolean> {
   return !subscription || new URL(subscription.endpoint).host.endsWith('.push.apple.com')
 }
 
-async function show({ id, name, text }: PushMessage): Promise<void> {
-  const looking = (await pagesOf(id)).some(({ focused }) => focused)
+async function show({ id, name, text, greeting }: PushMessage): Promise<void> {
+  // Someone who has just turned them on is looking at the page, and at whether one comes.
+  const looking = !greeting && (await pagesOf(id)).some(({ focused }) => focused)
   if (looking && !(await mustShow())) return
   // One notification for each workspace, which its latest news replaces.
   const options: NotificationOptions & { renotify: boolean } = {
@@ -40,6 +41,9 @@ async function open(id: string): Promise<void> {
   const link = await savedLink(id)
   if (link) await self.clients.openWindow(link)
 }
+
+// It keeps nothing that an open page relies on, so a new version takes over at once.
+self.addEventListener('install', () => void self.skipWaiting())
 
 self.addEventListener('push', (event) => {
   if (!event.data) return

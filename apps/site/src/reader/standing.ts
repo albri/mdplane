@@ -85,6 +85,12 @@ export const maskedLink = (host: string, tier: string, workspaceId: string): Tem
   >`
 
 // Whether the page may call someone back to it, which only a live workspace has reason to.
+// Whoever turned them on is waiting for the first one, and only their device knows if it hid it.
+const firstOne = (push: Push | null | undefined) =>
+  push?.state === 'starting'
+    ? 'Turning on, which can take half a minute.'
+    : "One comes when you turn them on. If you didn't see it, check that this device lets your browser show them."
+
 function notificationsRow(
   push: Push | null | undefined,
   change: () => void,
@@ -98,7 +104,8 @@ function notificationsRow(
         state === 'blocked'
           ? 'This browser blocks them for mdplane. Its settings for this site can allow them.'
           : html`When the work is done, an agent is stuck or a claim runs out,
-              ${push ? 'even with this page closed' : "if you're in another window"}.
+              ${push && push.state !== 'failed' ? 'even with this page closed' : "if you're in another window"}.
+              ${state === 'on' ? firstOne(push) : nothing}
               <button type="button" class="linkbtn" @click=${change}>
                 ${state === 'on' ? 'Turn off' : 'Turn on'}
               </button>`

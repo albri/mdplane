@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { createDecipheriv, createECDH, hkdfSync } from 'node:crypto'
-import { zCreateLinkResult, zWorkspace } from '@mdplane/contract'
+import { GREETING, zCreateLinkResult, zWorkspace } from '@mdplane/contract'
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -76,11 +76,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 const endpointOf = (name: string) => `https://fcm.googleapis.com/fcm/send/${name}`
-const subscribe = (link: string, name = 'one', keys = BROWSER.keys) =>
+const subscribe = (link: string, name = 'one', keys = BROWSER.keys, greet?: boolean) =>
   call(`${link}/push`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ endpoint: endpointOf(name), expirationTime: null, keys }),
+    body: JSON.stringify({ endpoint: endpointOf(name), expirationTime: null, keys, greet }),
   })
 
 const alarm = (id: string) => runDurableObjectAlarm(env.WORKSPACES.getByName(id))
@@ -204,6 +204,31 @@ describe('subscribing', () => {
     const refused = await subscribe(wrong)
     expect(refused.status).toBe(404)
     expect(await refused.text()).toBe(await (await call(wrong)).text())
+  })
+
+  test('sends a first message at once to someone who has just asked for them', async () => {
+    const ws = await workspaceWith('queue.md')
+    expect((await subscribe(ws.read)).status).toBe(204)
+    expect(sent).toEqual([])
+    expect((await subscribe(ws.read, 'one', BROWSER.keys, true)).status).toBe(204)
+    expect(sent.map(({ message }) => message)).toEqual([
+      { id: ws.id, name: 'release', text: GREETING, greeting: true },
+    ])
+  })
+
+  // The page has said nothing yet, so it must hear that nothing will arrive.
+  test('says so when the first message is refused, and keeps only why', async () => {
+    const ws = await workspaceWith('queue.md')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    answer = async () => Response.json({ reason: 'BadJwtToken' }, { status: 403 })
+    expect((await subscribe(ws.read, 'refused', BROWSER.keys, true)).status).toBe(422)
+    expect(logged.mock.calls).toEqual([['fcm.googleapis.com answered a push with 403 BadJwtToken']])
+
+    answer = async () => new Response(null, { status: 201 })
+    const { entry } = await ws.post('task', 'queue.md', { body: 'One.' })
+    await ws.post('response', 'queue.md', { ref: entry.seq, body: 'Done.' })
+    await alarm(ws.id)
+    expect(timesSent('refused')).toBe(1)
   })
 
   test('makes room when it is full, from the link that has the most', async () => {

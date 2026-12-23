@@ -347,11 +347,16 @@ export const append = (base: string, entry: AppendRequest) =>
     body: JSON.stringify(entry),
   })
 
-export async function subscribe(base: string, subscription: PushSubscription): Promise<void> {
+// `greet` has the server send a first message now.
+export async function subscribe(
+  base: string,
+  subscription: PushSubscription,
+  greet: boolean,
+): Promise<void> {
   const response = await fetch(`${base}/push`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(subscription),
+    body: JSON.stringify({ ...subscription.toJSON(), greet }),
   })
   if (!response.ok) throw new ApiError(response.status, null)
 }

@@ -71,6 +71,10 @@ export type PushSubscription = {
         p256dh: PushKey;
         auth: string;
     };
+    /**
+     * Whether to send a first message now.
+     */
+    greet?: boolean;
 };
 
 export type CreateWorkspaceRequest = {

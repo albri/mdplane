@@ -272,6 +272,9 @@ it('a notification calls someone back when the work is done', async ({
   }
   await button.click()
   await expect(details.getByRole('button', { name: 'Turn off' })).toBeVisible()
+  // The first one says they're on, so nobody has to wait for news to find out.
+  await expect(page.locator('html')).toHaveAttribute('data-notified', /: Notifications are on\./)
+  await page.evaluate(() => delete document.documentElement.dataset.notified)
   await expectAccessible(page)
 
   const append = async (type: string, token?: string) => {
@@ -658,6 +661,8 @@ it('a claim renewed while the page heard nothing is not taken for one that ran o
   await expect(badge(page)).toHaveText('Live')
   await reader(page).standing.click()
   await page.locator('.details').getByRole('button', { name: 'Turn on' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-notified', /: Notifications are on\./)
+  await page.evaluate(() => delete document.documentElement.dataset.notified)
 
   deaf = true
   await claim(token)

@@ -133,15 +133,18 @@ async function authorization(endpoint: string, privateKey: string): Promise<stri
   return `vapid t=${token}.${base64url(signature)}, k=${base64url(point)}`
 }
 
-// Posts one message, which the push service keeps for `ttl` seconds if the browser is away. Returns
-// false once the browser has dropped the subscription. Any other failure loses the message: the
+// Apple says why it refused a message, in a word that names nobody.
+const REASON = /"reason":\s*"(\w{1,64})"/
+
+// Posts one message, which the push service keeps for `ttl` seconds if the browser is away. It's
+// gone once the browser has dropped the subscription. Any other failure loses the message: the
 // workspace itself still says what happened.
 export async function deliver(
   { endpoint, keys }: PushSubscription,
   text: string,
   ttl: number,
   privateKey: string,
-): Promise<boolean> {
+): Promise<'sent' | 'lost' | 'gone'> {
   const request: RequestInit = {
     method: 'POST',
     headers: {
@@ -156,14 +159,18 @@ export async function deliver(
   }
   try {
     const response = await fetch(endpoint, request)
-    await response.body?.cancel()
-    // An endpoint is private to its browser, so the log says only which service refused.
-    if (response.status >= 400 && response.status !== 404 && response.status !== 410) {
-      console.error(`${new URL(endpoint).host} answered a push with ${response.status}`)
+    if (response.ok) {
+      await response.body?.cancel()
+      return 'sent'
     }
-    return response.status !== 404 && response.status !== 410
+    const [, reason] = REASON.exec(await response.text()) ?? []
+    if (response.status === 404 || response.status === 410) return 'gone'
+    // An endpoint is private to its browser, so the log says only which service refused, and why.
+    const { host } = new URL(endpoint)
+    console.error(`${host} answered a push with ${response.status}${reason ? ` ${reason}` : ''}`)
+    return 'lost'
   } catch {
     console.error(`${new URL(endpoint).host} didn't take a push`)
-    return true
+    return 'lost'
   }
 }

@@ -533,11 +533,12 @@ app.post(
     if (body instanceof Response) return body
     const parsed = zPushSubscription.safeParse(body.value)
     if (!parsed.success) return invalidFrom(parsed.error)
-    if (!isPushService(parsed.data.endpoint)) {
+    const { greet = false, ...subscription } = parsed.data
+    if (!isPushService(subscription.endpoint)) {
       return invalid('endpoint: must be a push service of Google, Mozilla, Apple or Microsoft.')
     }
-    if (!isUsable(parsed.data)) return invalid('keys.p256dh: must be a point on the P-256 curve.')
-    const result = await stub.subscribe(auth, parsed.data)
+    if (!isUsable(subscription)) return invalid('keys.p256dh: must be a point on the P-256 curve.')
+    const result = await stub.subscribe(auth, subscription, greet)
     return respond(result, () => c.body(null, 204))
   }),
 )

@@ -6,8 +6,8 @@ import { expect, reader, test } from './fixtures.ts'
 test.use({ channel: 'chromium' })
 test.skip(({ browserName }) => browserName !== 'chromium', 'no way to deliver a push')
 
-// A test has no push service to subscribe with, so the subscription is made up. The server takes it
-// and has no news to send it.
+// A test has no push service to subscribe with, so the subscription is made up. The first message goes
+// out as soon as someone turns them on, so the server's part is made up too.
 test('push notifications arrive with the workspace closed', async ({ page, context, request }) => {
   await context.grantPermissions(['notifications'])
   await page.addInitScript(() => {
@@ -50,9 +50,16 @@ test('push notifications arrive with the workspace closed', async ({ page, conte
   await reader(page).standing.click()
   const details = page.locator('.details')
   await expect(details).toContainText('even with this page closed')
+  const greeted: unknown[] = []
+  await page.route(`${links.read}/push`, async (route) => {
+    greeted.push(route.request().postDataJSON().greet)
+    await route.fulfill({ status: 204 })
+  })
   const subscribed = page.waitForResponse(`${links.read}/push`)
   await details.getByRole('button', { name: 'Turn on' }).click()
-  expect((await subscribed).status()).toBe(204)
+  await expect(details).toContainText('Turning on')
+  await subscribed
+  await expect(details).toContainText('One comes when you turn them on')
 
   // Turned off before the browser has finished subscribing, it doesn't stay subscribed.
   await details.getByRole('button', { name: 'Turn off' }).click()
@@ -66,6 +73,11 @@ test('push notifications arrive with the workspace closed', async ({ page, conte
   await expect.poll(saved).toBe(false)
   await details.getByRole('button', { name: 'Turn on' }).click()
   await expect.poll(saved).toBe(true)
+
+  // Only turning them on asks for a first message, not each visit.
+  greeted.length = 0
+  await page.reload()
+  await expect.poll(() => greeted).toEqual([false])
 
   await page.goto('/privacy')
   // The scripts below are strings because the test's types are a page's, not a service worker's.
@@ -100,4 +112,24 @@ test('push notifications arrive with the workspace closed', async ({ page, conte
     })
   `)
   expect(await worker.evaluate('opened')).toBe(links.read)
+
+  // Someone who is looking at the workspace sees its news there. The first message is different:
+  // they have just asked for it. A test can't choose which window has the focus, so it says so.
+  const shownTo = (message: object) =>
+    worker.evaluate(`(async () => {
+      const shown = []
+      registration.showNotification = async (title, { body }) => shown.push(body)
+      registration.pushManager.getSubscription = async () => ({ endpoint: 'https://fcm.googleapis.com/x' })
+      clients.matchAll = async () => [{ url: ${JSON.stringify(links.read)}, focused: true }]
+      const handled = []
+      const data = { json: () => (${JSON.stringify({ id, name: 'release', ...message })}) }
+      const waitUntil = (work) => handled.push(work)
+      dispatchEvent(Object.assign(new ExtendableEvent('push'), { data, waitUntil }))
+      await Promise.all(handled)
+      return shown
+    })()`)
+  expect(await shownTo({ text: 'The task is done.' })).toEqual([])
+  expect(await shownTo({ text: 'Notifications are on.', greeting: true })).toEqual([
+    'Notifications are on.',
+  ])
 })
