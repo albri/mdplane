@@ -191,6 +191,7 @@ paths:
                   id: ln_Bq4Wn8Xc2Rv6
                   tier: a
                   folder: null
+                  name: null
                   createdAt: '2026-11-01T09:00:00.000Z'
                 head:
                   seq: 21
@@ -390,8 +391,11 @@ paths:
         claim. `answer` gives a stuck task what it needs and opens it again.
         `response` completes a task. `cancel` withdraws one.
 
-        An answer is a record, not a lock. Anyone with an append or write
-        link can post one, under any `author`.
+        An `author` is a label, except for the name on a link. Only that link
+        can sign as its name, and it can't sign as anyone else. Any other entry
+        gets 422 `wrong_author`. So an answer from `Alex` came through Alex's
+        own link, if there is one. An answer is still a record, not a lock:
+        anyone with an append or write link can post one as themselves.
 
         A task's steps are a checklist in its `body`: each line after the
         first that starts with `- [ ] `. They're done in order, and a
@@ -673,6 +677,10 @@ paths:
         A new link for any tier, optionally limited to a folder inside this
         link's own folder. The URL is returned once; only its hash is stored.
         A workspace has at most 50 links that haven't been revoked.
+
+        Give a person an append link with their `name` on it. They can answer
+        agents from the reader, and no other link can sign as them while it
+        works. Names are matched in any case, and each can be on one link.
       tags: [Links]
       requestBody:
         required: true
@@ -680,9 +688,17 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreateLinkRequest'
-            example:
-              tier: a
-              folder: release
+            examples:
+              person:
+                summary: For the person who follows the work
+                value:
+                  tier: a
+                  name: Alex
+              folder:
+                summary: For agents that work in one folder
+                value:
+                  tier: a
+                  folder: release
       responses:
         '201':
           description: The link and its URL.
@@ -694,7 +710,8 @@ paths:
                 link:
                   id: ln_Ty7Kc3Wq9Mz1
                   tier: a
-                  folder: release
+                  folder: null
+                  name: Alex
                   createdAt: '2026-11-01T09:30:00.000Z'
                 url: https://mdplane.dev/a/wk_7Qm2x9Lp4Rt8.Xc5Vb8Nm1Qw4Er7Ty0Ui3Op6As9Df2Gh
         '400':
@@ -898,7 +915,8 @@ components:
       description: |
         `invalid_ref` (the task doesn't exist in that file, or one it needs
         or blocks isn't in any file this link can see),
-        `idempotency_key_reused` (the key was used for a different request)
+        `wrong_author` (the author is the name on another link, or isn't the
+        name on this one), `idempotency_key_reused` (the key was used for a different request)
         or `invalid_request` (for example, a step on a task that has none
         left, a folder outside this link's own,
         or a subscription on a server that doesn't send push notifications).
@@ -985,7 +1003,9 @@ components:
       minLength: 1
       maxLength: 64
       pattern: '^[A-Za-z0-9][A-Za-z0-9@._:/+-]*$'
-      description: Who wrote the entry, for example `claude@laptop-7f3a`. A label, not an identity.
+      description: |
+        Who wrote the entry, for example `claude@laptop-7f3a`. A label, not an
+        identity, unless it's the name on a link.
     ClaimToken:
       type: string
       pattern: '^[A-Za-z0-9]{20}$'
@@ -1541,7 +1561,7 @@ components:
     Link:
       type: object
       additionalProperties: false
-      required: [id, tier, folder, createdAt]
+      required: [id, tier, folder, name, createdAt]
       properties:
         id:
           $ref: '#/components/schemas/LinkId'
@@ -1551,6 +1571,11 @@ components:
           description: The folder the link is limited to, or null for the whole workspace.
           oneOf:
             - $ref: '#/components/schemas/Folder'
+            - type: 'null'
+        name:
+          description: The person the link is for, who signs every entry made with it, or null.
+          oneOf:
+            - $ref: '#/components/schemas/Author'
             - type: 'null'
         createdAt:
           type: string
@@ -1573,6 +1598,9 @@ components:
           $ref: '#/components/schemas/Tier'
         folder:
           $ref: '#/components/schemas/Folder'
+        name:
+          $ref: '#/components/schemas/Author'
+          description: Who the link is for. Only an append link can have one.
     CreateLinkResult:
       type: object
       additionalProperties: false
@@ -1664,6 +1692,7 @@ components:
             - steps_left
             - not_stuck
             - invalid_ref
+            - wrong_author
             - idempotency_key_reused
             - precondition_failed
             - precondition_required

@@ -50,6 +50,7 @@ export async function watch(
       mode: 'live',
       push,
       answer: tier === 'r' ? undefined : answer,
+      person: workspace.link.name,
       expiresAt: workspace.expiresAt,
     },
     scope,

@@ -248,6 +248,7 @@ app.post('/workspaces', async (c) => {
       id: linkId,
       tier,
       folder,
+      name: null,
       secretHash,
     })),
   })
@@ -562,6 +563,7 @@ app.post(
       id: newLinkId(),
       tier: parsed.data.tier,
       folder: parsed.data.folder ?? null,
+      name: parsed.data.name ?? null,
       secretHash: await hashSecret(secret),
     })
     const { origin } = new URL(c.req.url)

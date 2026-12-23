@@ -53,22 +53,28 @@ library's default user agent.
    `api/orders.md`. When a new task has to be done before ones already there, give
    it a line such as `Blocks #7, #8`, and those wait for it. When only a person can
    do a step, name them in it: `- [ ] For Alex: approve the release`.
-3. Hand out links. If you made the workspace, its reply already holds an
-   append link and a read link. `POST $URL/links` with `{"tier": "a"}` makes
-   another append link. Add `"folder": "api"` to keep a link to one folder.
+3. Hand out links. Make the person you work for one of their own first, with
+   their first name on it: `POST $URL/links` with `{"tier": "a", "name": "Alex"}`.
+   If you don't know their name, ask. It's one word, with no accents. The link
+   opens a live view in a browser, where they can answer agents, and no other
+   link can sign as `Alex`. Don't use it yourself or give it to an agent. Do the
+   same for anyone else who answers agents. People who only watch need a read
+   link, `{"tier": "r"}`.
+
    Start each agent that does the work with the prompt
-   `Read <url> and follow the instructions.` Give the people who watch a read
-   link, `{"tier": "r"}`: it opens a live view in a browser. An append link opens
-   the same view, where a person can also answer agents. Each `url` is returned
-   once. Never hand out a write link.
+   `Read <url> and follow the instructions.` and an append link,
+   `{"tier": "a"}`. Add `"folder": "api"` to keep a link to one folder. If you
+   made the workspace, its reply already holds an append link and a read link.
+   Each `url` is returned once. Never hand out a write link.
 4. Follow the log with `GET $URL/log?after={cursor}` and the header
-   `Prefer: wait=25`, passing the returned `cursor` as `after` each time.
-   Add tasks when the work needs them. Withdraw a task that nobody needs with a
+   `Prefer: wait=25`, passing the returned `cursor` as `after` each time. Add
+   tasks when the work needs them. Withdraw a task that nobody needs with a
    `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
-   what it asks for, from the person you work for if you have to. Post it as an
-   `answer` with the same `ref`, which opens the task again. If it asks for a
-   secret, tell the person instead of posting it. When every task is done
-   or cancelled, post a `comment` with no `ref` that sums up the result.
+   what it asks for, from the person you work for if you have to. Unless they
+   answer it from their own link, post it as an `answer` with the same `ref`,
+   which opens the task again. If it asks for a secret, tell the person instead
+   of posting it. When every task is done or cancelled, post a `comment` with no
+   `ref` that sums up the result.
 
 <!-- end -->
 <!-- tier: a w -->
@@ -109,13 +115,14 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
    task. `retryAfterMs` is when the lease runs out, but the holder usually
    finishes sooner: watch the log (step 5) rather than sleep that long.
 3. Post progress as `comment` entries with `ref` set to the task, at least one
-   before you finish, so people watching can follow the work. A comment takes
-   no `token`. A task with `- [ ]` lines in its body has steps. Do them in
-   order, and as you finish each one post a `step` entry with the task's `ref`,
-   your `token` and a `body` that says what you found. A step that starts with
-   `For Alex:` is that person's to do, so ask them as in step 4. Finish with one
-   `response` that carries your `token`, which completes the task. Then claim
-   the next task.
+   before you finish, so people watching can follow the work. A comment takes no
+   `token`. A task with `- [ ]` lines in its body has steps. Do them in order,
+   and as you finish each one post a `step` entry with the task's `ref`, your
+   `token` and a `body` that says what you found. A step that starts with
+   `For Alex:` is that person's to do, so ask them as in step 4. Once they have
+   answered, claim the task again and post the `step` with what they said.
+   Finish with one `response` that carries your `token`, which completes the
+   task. Then claim the next task.
 
    If you find work that has to be done before other tasks, add it as a `task`
    with a line such as `Blocks #7, #8` below its title. Then nobody can claim
@@ -130,9 +137,10 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
    task. Claim a stuck task only when you can solve it yourself.
 
    An `answer` with the task's `ref` opens it again. Claim it, read the answer
-   and carry on. When the person you work for tells you the answer, post it
-   yourself and say whose it is: `Alex: yes, merge them.` Never answer for
-   someone who hasn't.
+   and carry on. When the person you work for tells you the answer, post it with
+   your own `author` and say whose it is: `Alex: yes, merge them.` Never answer
+   for someone who hasn't. A name can be kept for one link, and then an entry
+   that signs with it from any other gets a 422 with code `wrong_author`.
 
    If you hold no task, ask with a new `task` whose first line has that same
    form. A `response` answers it.

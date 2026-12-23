@@ -31,7 +31,9 @@ export type Hash = string;
 export type Seq = number;
 
 /**
- * Who wrote the entry, for example `claude@laptop-7f3a`. A label, not an identity.
+ * Who wrote the entry, for example `claude@laptop-7f3a`. A label, not an
+ * identity, unless it's the name on a link.
+ *
  */
 export type Author = string;
 
@@ -393,6 +395,10 @@ export type Link = {
      * The folder the link is limited to, or null for the whole workspace.
      */
     folder: Folder | null;
+    /**
+     * The person the link is for, who signs every entry made with it, or null.
+     */
+    name: Author | null;
     createdAt: string;
 };
 
@@ -403,6 +409,10 @@ export type LinkList = {
 export type CreateLinkRequest = {
     tier: Tier;
     folder?: Folder;
+    /**
+     * Who the link is for. Only an append link can have one.
+     */
+    name?: Author;
 };
 
 export type CreateLinkResult = {
@@ -455,7 +465,7 @@ export type Problem = {
     title: string;
     status: number;
     detail?: string;
-    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
+    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'invalid_ref' | 'wrong_author' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
     holder?: Author;
     /**
      * For `task_claimed`, the milliseconds until the lease runs out. The
@@ -921,7 +931,8 @@ export type AppendErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
      * or blocks isn't in any file this link can see),
-     * `idempotency_key_reused` (the key was used for a different request)
+     * `wrong_author` (the author is the name on another link, or isn't the
+     * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
@@ -1141,7 +1152,8 @@ export type SubscribeErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
      * or blocks isn't in any file this link can see),
-     * `idempotency_key_reused` (the key was used for a different request)
+     * `wrong_author` (the author is the name on another link, or isn't the
+     * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
@@ -1250,7 +1262,8 @@ export type CreateLinkErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
      * or blocks isn't in any file this link can see),
-     * `idempotency_key_reused` (the key was used for a different request)
+     * `wrong_author` (the author is the name on another link, or isn't the
+     * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
@@ -1303,7 +1316,8 @@ export type RevokeLinkErrors = {
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
      * or blocks isn't in any file this link can see),
-     * `idempotency_key_reused` (the key was used for a different request)
+     * `wrong_author` (the author is the name on another link, or isn't the
+     * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).

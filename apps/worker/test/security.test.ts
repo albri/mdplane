@@ -1,5 +1,6 @@
 import {
   verifyChain,
+  zAppendResult,
   zCreateLinkResult,
   zLinkList,
   zLogPage,
@@ -34,6 +35,8 @@ async function createLink(write: string, request: Record<string, unknown>) {
     result: response.status === 201 ? zCreateLinkResult.parse(await json(response)) : null,
   }
 }
+
+const problemCode = async (response: Response) => zProblem.parse(await json(response)).code
 
 const secretOf = (link: string) => link.split('.')[1] ?? ''
 
@@ -228,6 +231,73 @@ describe('revoking', () => {
     )
     const own = await call(`${ws.write}/links/${self.link.id}`, { method: 'DELETE' })
     expect(zProblem.parse(await json(own))).toMatchObject({ status: 422, code: 'invalid_request' })
+  })
+})
+
+// A workspace with a file, and an append link with Alex's name on it.
+async function withNamedLink() {
+  const ws = await createWorkspace()
+  await writeFile(ws.write, 'queue.md', '# Queue\n')
+  const { result } = await createLink(ws.write, { tier: 'a', name: 'Alex' })
+  return { ...ws, id: result?.link.id, alex: (result?.url ?? '').slice(ORIGIN.length) }
+}
+const addTask = (link: string, author: string) =>
+  append(link, { path: 'queue.md', type: 'task', author, body: 'Ship it.' })
+
+describe('a name on a link', () => {
+  test('lets that link alone sign as the name, and as nobody else', async () => {
+    const ws = await withNamedLink()
+    expect((await addTask(ws.alex, 'Alex')).status).toBe(201)
+    // An agent handed the link by mistake can't use it as its own.
+    expect(await problemCode(await addTask(ws.alex, 'claude@laptop'))).toBe('wrong_author')
+    for (const link of [ws.append, ws.write]) {
+      expect(await problemCode(await addTask(link, 'Alex'))).toBe('wrong_author')
+      expect(await problemCode(await addTask(link, 'ALEX'))).toBe('wrong_author')
+      expect((await addTask(link, 'alex@laptop')).status).toBe(201)
+    }
+  })
+
+  test("keeps an agent from answering a question that is someone else's", async () => {
+    const ws = await withNamedLink()
+    const about = { path: 'queue.md', ref: 2, author: 'codex@ci' }
+    await addTask(ws.append, 'codex@ci')
+    const claim = zAppendResult.parse(
+      await json(await append(ws.append, { ...about, type: 'claim' })),
+    )
+    const question = {
+      type: 'stuck',
+      body: 'For Alex: can this go live?',
+      token: claim.lease?.token,
+    }
+    expect((await append(ws.append, { ...about, ...question })).status).toBe(201)
+    const yes = { ...about, type: 'answer', author: 'Alex', body: 'Yes.' }
+    expect(await problemCode(await append(ws.append, yes))).toBe('wrong_author')
+    expect(await (await call(ws.read)).text()).toContain('#2 stuck')
+    expect((await append(ws.alex, yes)).status).toBe(201)
+    expect(await (await call(ws.read)).text()).toContain('#2 open')
+  })
+
+  test('is on one append link at a time, until the link is revoked', async () => {
+    const ws = await withNamedLink()
+    for (const request of [
+      { tier: 'a', name: 'alex' },
+      { tier: 'r', name: 'Jodie' },
+      { tier: 'w', name: 'Jodie' },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each one is refused on its own
+      expect((await createLink(ws.write, request)).response.status).toBe(422)
+    }
+    await call(`${ws.write}/links/${ws.id}`, { method: 'DELETE' })
+    expect((await addTask(ws.append, 'Alex')).status).toBe(201)
+    expect((await createLink(ws.write, { tier: 'a', name: 'alex' })).response.status).toBe(201)
+  })
+
+  test('is in what the link returns, so an agent given it by mistake knows', async () => {
+    const ws = await withNamedLink()
+    const view = await json(await call(ws.alex, { headers: { Accept: 'application/json' } }))
+    expect(zWorkspace.parse(view).link.name).toBe('Alex')
+    expect(await (await call(ws.alex)).text()).toContain("This is Alex's own link")
+    expect(await (await call(ws.append)).text()).not.toContain('own link, and signs')
   })
 })
 

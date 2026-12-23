@@ -95,6 +95,15 @@ function scopeLine(link: Link): string {
   return link.folder === null ? '' : ` This link is limited to the \`${link.folder}\` folder.`
 }
 
+// An agent can be handed a person's link by mistake.
+function nameLines({ name }: Link): string[] {
+  if (name === null) return []
+  return [
+    `This is ${name}'s own link, and signs every entry as \`${name}\`. If you are an agent, don't add entries with it: ask for an append link of your own.`,
+    '',
+  ]
+}
+
 // `counts` covers every task in each file, when `tasks` holds only the unfinished ones.
 export function renderNow(
   workspace: Workspace,
@@ -109,6 +118,7 @@ export function renderNow(
     '',
     `${name} is at log entry ${workspace.head.seq}.${expiry}${scopeLine(workspace.link)}`,
     '',
+    ...nameLines(workspace.link),
   ]
   if (workspace.files.length === 0) {
     lines.push(

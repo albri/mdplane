@@ -47,8 +47,9 @@ async function newLink(
   shared: Links,
   tier: 'r' | 'a',
   folder?: string,
+  name?: string,
 ) {
-  const response = await request.post(`${shared.write}/links`, { data: { tier, folder } })
+  const response = await request.post(`${shared.write}/links`, { data: { tier, folder, name } })
   expect(response.status()).toBe(201)
   return zCreateLinkResult.parse(await response.json())
 }
@@ -483,6 +484,45 @@ it.describe('a question', () => {
     await page.unroute('**/appends')
     await send.click()
     await expect(thread.locator('.msg').last()).toContainText('Answered Only eu-west.')
+  })
+
+  it("a link with someone's name on it is the only one that answers as them", async ({
+    page,
+    request,
+    shared,
+    files,
+  }) => {
+    const path = named('own-link')
+    await files({ [path]: '# Brief' })
+    // The other tests share this workspace, and a name is on one link in it.
+    const person = `Kai-${it.info().workerIndex}-${it.info().repeatEachIndex}`
+    const own = await newLink(request, shared, 'a', undefined, person)
+    const added = await task(request, shared.append, path, 'For kai: can this go out?')
+    expect(added.status()).toBe(201)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const { column, thread, standing } = reader(page)
+    const asks = column('asks').locator('.card')
+    const form = thread.locator('.answer')
+
+    await page.goto(`${shared.append}#${path}`)
+    await asks.click()
+    await form.getByLabel('From').fill(person)
+    await form.getByRole('button', { name: 'Yes' }).click()
+    await expect(form.getByRole('alert')).toContainText('That name has a link of its own.')
+    await expectAccessible(page)
+
+    await page.goto(`${own.url}#${path}`)
+    await standing.click()
+    await expect(page.locator('.details')).toContainText(`add to the log as ${person}`)
+    await page.keyboard.press('Escape')
+    await asks.click()
+    await expect(form).toContainText(`From ${person}`)
+    await expect(form.getByRole('textbox')).toHaveCount(1)
+    await expectAccessible(page)
+    await form.getByRole('button', { name: 'Yes' }).click()
+    const done = column('done').locator('.card')
+    await expect(done).toContainText('Yes.')
+    await expect(done).toContainText(person)
   })
 })
 

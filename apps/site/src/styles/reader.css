@@ -1191,7 +1191,7 @@
     color: var(--on-white-2);
     opacity: 1;
   }
-  .answer label {
+  .answer :is(label, .signed) {
     display: flex;
     flex: 1;
     align-items: center;

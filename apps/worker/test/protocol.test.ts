@@ -680,6 +680,8 @@ describe('idempotency', () => {
       state.storage.sql.exec(`DROP TABLE needs`)
       state.storage.sql.exec(`DROP INDEX entries_that_close`)
       state.storage.sql.exec(`DROP INDEX entries_that_delete`)
+      state.storage.sql.exec(`DROP INDEX links_by_name`)
+      state.storage.sql.exec(`ALTER TABLE links DROP COLUMN name`)
       state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
       Reflect.set(instance, 'exists', false)
     })
