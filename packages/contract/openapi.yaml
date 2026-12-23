@@ -398,8 +398,8 @@ paths:
         response gets 409 `steps_left` until every one is.
 
         A line after the first such as `Needs #3, #4` makes a task wait for
-        others in the same file, named by their `seq`: at most 20. Until each
-        one is done or cancelled, a claim gets 409 `task_waiting`, and so does
+        others, named by their `seq`: at most 20. They can be in any file the
+        link can see. Until each one is done or cancelled, a claim gets 409 `task_waiting`, and so does
         any other entry that takes the task further.
 
         A line such as `Blocks #7, #8` does the reverse, for work found later:
@@ -896,8 +896,8 @@ components:
             $ref: '#/components/schemas/Problem'
     Unprocessable:
       description: |
-        `invalid_ref` (the task, or one it needs or blocks, doesn't exist in
-        that file),
+        `invalid_ref` (the task doesn't exist in that file, or one it needs
+        or blocks isn't in any file this link can see),
         `idempotency_key_reused` (the key was used for a different request)
         or `invalid_request` (for example, a step on a task that has none
         left, a folder outside this link's own,
@@ -1199,7 +1199,10 @@ components:
             takes it up again without one.
         waitingFor:
           type: array
-          description: The tasks it needs, or that block it, that aren't done or cancelled yet.
+          description: |
+            The tasks it needs, or that block it, that aren't done or
+            cancelled yet. One can be in another file, or outside this
+            link's folder.
           items:
             $ref: '#/components/schemas/Seq'
         holder:
