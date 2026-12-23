@@ -38,7 +38,7 @@ const painted = () =>
 
 // What the film sets on the reader's elements. The reader uses an element again for another task, so
 // each beat starts by clearing them.
-const POSED = ['transform', 'visibility', 'background-color', 'opacity', 'translate']
+const POSED = ['transform', 'visibility', 'outline', 'opacity', 'translate']
 
 // Puts the reader at a beat, and waits until it has drawn it and checked the history.
 async function show(reader: Reader, session: Sample, beat: Beat): Promise<void> {
@@ -117,11 +117,11 @@ function pose(root: HTMLElement, moves: Move[], beat: Beat, posted: number | nul
       card.style.visibility = k > 0 ? 'hidden' : ''
     }
   }
-  // The card of the task that was just posted on, in its column's colour.
+  // The card of the task that was just posted on, pointed out the way the reader does it.
   const card = root.querySelector<HTMLElement>(`.card[data-task="${posted}"]`)
   if (card) {
-    const tint = 22 * (1 - Math.min(1, since / 1.8))
-    card.style.backgroundColor = `color-mix(in srgb, var(--dot) ${tint}%, var(--page))`
+    const shown = 100 * (1 - Math.min(1, since / 1.8))
+    card.style.outline = `3px solid color-mix(in srgb, var(--on-ground) ${shown}%, transparent)`
     if (moves.every((move) => move.card !== card)) card.style.opacity = String(ramp(since, 0, 0.4))
   }
   const thread = root.querySelector<HTMLElement>('.thread')
@@ -182,8 +182,8 @@ function useReader(session: Sample, t: number) {
 // Where it's on its way to, in the reader's pixels, and when it clicks.
 const POINTER: Array<[at: number, x: number, y: number, click?: number]> = [
   [62.1, 1010, 150, 63.1],
-  [66.8, 1131, 30, 67.7],
-  [68.1, 372, 27, 68.9],
+  [66.8, 1119, 45, 67.7],
+  [68.1, 515, 33, 68.9],
 ]
 
 function Pointer({ t }: { t: number }) {
@@ -267,14 +267,7 @@ export function Board({ session }: { session: Sample }) {
         exit={72.4}
       />
       <div style={frame}>
-        <div
-          ref={root}
-          style={{
-            height: SIZE.height,
-            borderRadius: 12,
-            boxShadow: '0 32px 64px -32px #06103f99',
-          }}
-        />
+        <div ref={root} style={{ height: SIZE.height }} />
         <div ref={over} style={{ position: 'absolute', inset: 0 }} />
         <Pointer t={t} />
       </div>

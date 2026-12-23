@@ -2,10 +2,12 @@
 import { html, type TemplateResult } from 'lit-html'
 import { heading } from '../dom.ts'
 import { answered, lapsed, leaseEndOf, type Model, type Task } from '../model.ts'
+import { stack } from './blocks.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
 import { awaited, ICONS, progress, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
+import { stackOf } from './stack.ts'
 import { titleIn } from './words.ts'
 
 function standing(task: Task, { time, model }: Show): string {
@@ -39,6 +41,7 @@ export function threadPanel(
   const comma = task.status === 'cancelled' || task.status === 'waiting' ? ' ' : ', '
   return html`<aside class="thread" tabindex="-1" aria-labelledby=${`${id}-thread`}>
     <div class="thread-head">
+      ${stack(stackOf(task, model), task.holder === null ? null : model.orderOf(task.holder))}
       ${heading(level, titleIn(task.body), { id: `${id}-thread` })}
       <button type="button" class="ic" aria-label="Close thread" @click=${close}>
         ${ICONS.close}

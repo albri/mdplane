@@ -23,7 +23,10 @@
     *::after {
       animation-duration: 1ms !important;
       animation-delay: 0ms !important;
-      transition-duration: 1ms !important;
+      /* None at all: even a millisecond's leaves what a script has just moved or coloured as it was
+         until the next frame, and the overview reads its colours at once. */
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
     }
   }
 

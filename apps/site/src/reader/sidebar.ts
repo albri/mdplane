@@ -3,8 +3,10 @@ import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { type Agent, folderOf, type Model, titleOf } from '../model.ts'
+import { cube } from './blocks.ts'
 import { ago, count } from './format.ts'
-import { avatar, ICONS, menu, searchField } from './parts.ts'
+import { ICONS, menu, searchField } from './parts.ts'
+import { doingOf } from './stack.ts'
 import { headline } from './words.ts'
 
 // With more files or agents than this, there's a box to find one.
@@ -98,7 +100,7 @@ export class Sidebar {
           }}
         >
           ${isFolder ? ICONS.fold : nothing}
-          <span class=${key ? 'side-name mono' : 'side-name'}>${name}</span>
+          <span class="side-name">${name}</span>
           ${n > 0 ? html`<span class="n">${n}<span class="visually-hidden"> in progress</span></span>` : nothing}
         </button>
       </li>`
@@ -166,7 +168,7 @@ export class Sidebar {
                 aria-current=${name === picked ? 'true' : nothing}
                 @click=${() => pick({ agent: name === picked ? null : name })}
               >
-                ${avatar(name, model.orderOf(name))}
+                ${cube(model.orderOf(name), { awake: doingOf({ latest, task }, model.now) === 'working' })}
                 <span class="side-name"
                   ><b>${model.shortName(name)}</b>
                   <small class=${asks && !task ? 'is-asking' : nothing}

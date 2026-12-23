@@ -6,9 +6,44 @@
     container: reader / inline-size;
     position: relative;
     overflow: hidden;
-    background: var(--page);
+    /* One ground from edge to edge, with light words on it. Only what's written goes on a sheet. */
+    --ink: var(--on-ground);
+    --ink-2: var(--on-ground-2);
+    --ink-3: var(--on-ground-2);
+    --action: var(--on-ground);
+    --ok: light-dark(#8df5cd, #59cda6);
+    --warn: light-dark(#ffe0a3, #f0a35e);
+    --bad: light-dark(#ffd9d4, #ff8f8f);
+    --line: #ffffff2e;
+    --line-strong: #ffffff59;
+    --sunk: var(--dip);
+    background: var(--ground);
+    color: var(--ink);
     font-size: var(--text-small);
     line-height: 1.45;
+    scrollbar-color: #ffffff66 transparent;
+  }
+  .card[data-status='claimed']:not(.is-asking),
+  .rd-main .msg-body:not([data-bare]),
+  .brief > .prose,
+  .thread,
+  .details,
+  .ov-tip {
+    --ink: light-dark(#0b1222, #ffffff);
+    --ink-2: light-dark(#475165, #c6d0f2);
+    --ink-3: light-dark(#5f687a, #aebbe6);
+    --action: light-dark(#2350ee, #a9bdff);
+    --ok: light-dark(#0b7a53, #7fe0bd);
+    --warn: light-dark(#9a5b00, #ffc27a);
+    --bad: light-dark(#b42318, #ffb0a8);
+    --line: light-dark(#dfe5f2, #33458c);
+    --line-strong: light-dark(#c3cde2, #40549f);
+    --sunk: light-dark(#f3f6fe, #101c49);
+    --built: light-dark(#4c74ff, #dbe4ff);
+    --built-side: light-dark(#0a1a5c, #2c48b8);
+    --plan: light-dark(#2350ee, #ffffff);
+    background: var(--sheet);
+    color: var(--ink);
   }
   .rd-frame {
     position: relative;
@@ -25,7 +60,7 @@
   }
   .none {
     padding: 6px 8px;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-3);
   }
   .notice {
@@ -43,24 +78,32 @@
     }
   }
 
+  /* With no lines around them, lists run out into the ground instead of being cut off by it. */
+  .lists,
+  .cards,
+  .brief,
+  .rd-main .feed {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      #000 8px,
+      #000 calc(100% - 20px),
+      transparent
+    );
+  }
+
   /* ---------- sidebar ---------- */
-  /* Navy in both themes, so it takes the dark one's colours. */
   .rd-side {
-    color-scheme: dark;
-    --sunk: #ffffff14;
-    --line: #ffffff1f;
     position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--deep);
-    color: var(--ink);
   }
   .rd-name {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 53px;
+    min-height: 64px;
     padding: 0 18px;
   }
   .rd-name .brand {
@@ -76,13 +119,24 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 1rem;
+    font-size: 1.1875rem;
     font-weight: 650;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
     line-height: 1.5;
   }
   .rd-side > .search {
-    margin: 0 10px 8px;
+    margin: 0 10px 12px;
+  }
+  .reader .search input {
+    height: 36px;
+    padding-left: 36px;
+    background: var(--dip);
+  }
+  .reader .search svg {
+    left: 12px;
+  }
+  .reader .search input::-webkit-search-cancel-button {
+    filter: brightness(0) invert(1);
   }
   .picker {
     display: none;
@@ -100,15 +154,16 @@
   }
   .lists :is(h2, h3, h4) {
     padding: 0 8px 4px;
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: var(--ink-3);
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
   }
   .side-head {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
     padding-right: 8px;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
   }
   .side-row {
@@ -135,16 +190,16 @@
   .side-row:focus-visible {
     outline-offset: -2px;
   }
-  .side-row > svg {
+  .side-row > svg:not(.av) {
     flex: none;
     width: 12px;
     transition: rotate var(--t-quick) var(--ease);
   }
-  .side-row[aria-expanded='true'] > svg {
+  .side-row[aria-expanded='true'] > svg:not(.av) {
     rotate: 90deg;
   }
   .side-row .n {
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
     color: var(--ink-3);
   }
@@ -154,9 +209,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .side-name.mono {
-    font-size: 0.8125rem;
   }
   .is-inside .side-name {
     padding-left: 20px;
@@ -171,11 +223,11 @@
     text-overflow: ellipsis;
   }
   .side-agent b {
-    font-weight: 550;
+    font-weight: 600;
     color: var(--ink);
   }
   .side-agent small {
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
   }
   .side-agent .is-asking {
@@ -183,7 +235,7 @@
   }
   .side-more {
     margin: 6px 8px;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-2);
   }
 
@@ -191,8 +243,7 @@
      when something is wrong. */
   .rd-foot {
     position: relative;
-    padding: 6px 10px;
-    border-top: 1px solid var(--line);
+    padding: 8px 10px 10px;
   }
   .standing {
     border-radius: var(--radius-sm);
@@ -205,7 +256,7 @@
     padding: 0 8px;
     border: 0;
     background: none;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
     white-space: nowrap;
   }
@@ -213,7 +264,7 @@
     background: var(--sunk);
   }
   .live {
-    font-weight: 550;
+    font-weight: 600;
     color: var(--ink-2);
   }
   .live::before {
@@ -249,11 +300,9 @@
     left: 10px;
     width: 320px;
     padding: 16px 18px;
-    border: 1px solid var(--line);
     border-radius: var(--radius-md);
-    background: var(--deep);
     box-shadow: var(--shadow-lift);
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     transition:
       opacity var(--t-quick) var(--ease),
       translate var(--t-quick) var(--ease);
@@ -270,12 +319,11 @@
   }
   /* A history that doesn't check out: the loudest thing the reader shows. */
   .alarm {
+    margin: 10px 10px 0;
     padding: 12px 18px;
-    border-left: 5px solid var(--bad);
-    background: color-mix(in srgb, var(--bad) 7%, var(--page));
-  }
-  .alarm strong {
-    color: var(--bad);
+    border-radius: var(--radius-md);
+    background: #b42318;
+    color: #ffffff;
   }
 
   /* ---------- the bar over each view ---------- */
@@ -287,26 +335,15 @@
   .rd-bar {
     position: relative;
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
     gap: 20px;
-    height: 53px;
-    padding-left: 20px;
-    border-bottom: 1px solid var(--line);
+    height: 64px;
+    padding: 0 20px;
   }
-  /* As wide as the column under it. */
   .rd-bar .search {
-    align-self: stretch;
-    width: calc((100% + 20px) / 3.2);
-    border-left: 1px solid var(--line);
-  }
-  .rd-bar .search svg {
-    left: 20px;
-  }
-  .rd-bar .search input {
-    border-radius: 0;
-    height: 100%;
-    padding: 0 12px 0 46px;
+    width: 260px;
   }
   .rd-view {
     position: relative;
@@ -323,9 +360,8 @@
     flex: none;
     display: flex;
     gap: 10px;
-    padding: 12px 20px;
-    border-bottom: 1px solid var(--line);
-    font-size: 0.875rem;
+    padding: 0 20px 10px;
+    font-size: var(--text-ui);
   }
   .found button {
     flex: none;
@@ -337,16 +373,176 @@
     color: var(--ink-2);
   }
 
+  /* ---------- overview ---------- */
+  .overview {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+  }
+  /* The drawing runs out into the ground on the sides where there are words, instead of being cut. */
+  .overview::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background:
+      linear-gradient(to right, var(--ground), transparent 48px),
+      linear-gradient(to bottom, var(--ground), transparent 40px);
+    pointer-events: none;
+  }
+  .overview canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    /* Its colours are read from here, and high contrast modes would change them all to one. */
+    forced-color-adjust: none;
+    touch-action: none;
+    cursor: grab;
+  }
+  .overview canvas[data-over='true'] {
+    cursor: pointer;
+  }
+  .overview canvas:active {
+    cursor: grabbing;
+  }
+  .ov-people,
+  .ov-tip {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: 0;
+  }
+  .ov-people button {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 3px 10px 4px;
+    border: 0;
+    border-radius: 99px;
+    background: var(--ask);
+    color: #3a1c00;
+    font-size: var(--text-small);
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .ov-tip {
+    max-width: min(340px, 80%);
+    padding: 6px 10px 7px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-ui);
+    font-weight: 600;
+    line-height: 1.35;
+    pointer-events: none;
+  }
+  .ov-bar {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    pointer-events: none;
+  }
+  .ov-bar > * {
+    display: flex;
+    gap: 4px;
+    pointer-events: auto;
+  }
+  .ov-bar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--on-ground-2);
+    font-size: var(--text-ui);
+    white-space: nowrap;
+    transition: background-color var(--t-quick) var(--ease);
+  }
+  .ov-bar button:hover:not(:disabled) {
+    background: var(--dip);
+  }
+  .ov-bar button:focus-visible {
+    outline-color: var(--on-ground);
+    outline-offset: -2px;
+  }
+  .ov-counts b {
+    font-size: 1.125rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--on-ground);
+  }
+  .ov-counts i {
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid var(--on-ground);
+    border-radius: 2px;
+  }
+  .ov-counts [data-kind='asks'] i {
+    border-color: var(--ask);
+    background: var(--ask);
+  }
+  /* Built in part. */
+  .ov-counts [data-kind='claimed'] i {
+    background: linear-gradient(to top, var(--on-ground) 50%, transparent 0);
+  }
+  .ov-counts [data-kind='done'] i {
+    background: var(--on-ground);
+  }
+  .ov-turn button {
+    padding: 0 9px;
+    color: var(--on-ground);
+  }
+  .ov-turn button:last-child svg {
+    scale: -1 1;
+  }
+  /* Each count over its name, so all four fit across a phone. */
+  @container reader (width < 640px) {
+    .ov-bar {
+      flex-direction: column-reverse;
+      align-items: stretch;
+      gap: 0;
+      padding: 8px;
+    }
+    .ov-counts {
+      display: grid;
+      grid-template-columns: repeat(4, auto);
+      justify-content: space-between;
+    }
+    .ov-counts button {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0 6px;
+      padding: 6px 8px;
+      font-size: var(--text-caption);
+      text-align: left;
+    }
+    .ov-counts span {
+      grid-column: 1 / -1;
+    }
+    .ov-turn {
+      align-self: flex-end;
+    }
+  }
+
   /* ---------- board ---------- */
-  /* What needs an answer goes across the top. The work in progress has the most to say, so it has
-     the most room. */
+  /* Each task is a plate on the ground, made of what it's come to: an outline while it's planned,
+     white while it's worked on, amber while someone has to answer, and part of the ground once it's
+     done. What needs an answer goes across the top. */
   .board {
     flex: 1;
     display: grid;
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    padding: 0 10px;
   }
   .col {
-    --dot: var(--ink-3);
     grid-row: 2;
     display: flex;
     flex-direction: column;
@@ -354,42 +550,29 @@
     min-height: 0;
   }
   .col[data-column='asks'] {
-    --dot: var(--warn);
     grid-area: 1 / 1 / 2 / -1;
-    max-height: 38cqh;
-    border-bottom: 1px solid var(--line);
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / subgrid;
+    max-height: 40cqh;
   }
-  .col[data-column='claimed'] {
-    --dot: var(--action);
-  }
-  .col[data-column='done'] {
-    --dot: var(--ok);
-  }
-  .col:is([data-column='claimed'], [data-column='done']) {
-    border-left: 1px solid var(--line);
-  }
-  .col-head::before {
-    content: '';
-    align-self: center;
-    border: 4px solid var(--dot);
+  .col[data-column='asks'] > * {
+    grid-column: 1 / -1;
   }
   .col-head {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    padding: 14px 20px 8px;
-    font-size: 0.875rem;
+    padding: 14px 10px 4px;
+    font-size: 1.125rem;
   }
   .col-head :is(h2, h3, h4) {
     font-size: inherit;
-    font-weight: 600;
+    font-weight: 650;
+    letter-spacing: -0.02em;
   }
   .col-head span {
     font-variant-numeric: tabular-nums;
-    color: var(--ink-3);
-  }
-  [data-column='asks'] :is(h2, h3, h4) {
-    color: var(--warn);
+    color: var(--on-ground-2);
   }
   .cards {
     flex: 1;
@@ -397,26 +580,40 @@
     overflow-y: auto;
     display: grid;
     align-content: start;
-    padding-bottom: 12px;
+    gap: 8px;
+    /* Room for a card's outline, which the scroll would clip. */
+    padding: 8px 10px 20px;
     scrollbar-width: thin;
   }
+  /* In line with the columns under them, which are 20px apart. */
+  .col[data-column='asks'] .cards {
+    grid-template-columns: subgrid;
+    column-gap: 20px;
+  }
   .cards .none {
-    padding: 6px 20px;
+    padding: 6px 0;
+    color: var(--on-ground-2);
   }
   /* Where the tasks that can't start yet begin. */
   .cards-part {
-    padding: 20px 20px 6px;
-    font-size: 0.8125rem;
-    color: var(--ink-3);
+    padding: 14px 0 2px;
+    font-size: var(--text-ui);
+    color: var(--on-ground-2);
   }
   .card {
+    /* Said again here for a card on its way to another column, which is outside the reader. */
+    --ink: var(--on-ground);
+    --ink-2: var(--on-ground-2);
+    --ink-3: var(--on-ground-2);
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 5px 12px;
+    align-content: start;
     width: 100%;
-    padding: 12px 20px 13px;
-    border: 0;
-    background: var(--page);
+    padding: 12px 14px 12px 12px;
+    border: 1.5px solid #ffffff8c;
+    border-radius: var(--radius-sm);
+    background: none;
     color: var(--ink);
     font-size: var(--text-small);
     line-height: 1.4;
@@ -424,59 +621,103 @@
     overflow-wrap: anywhere;
     transition: background-color var(--t-quick) var(--ease);
   }
-  .cards > li + li:not(.cards-part) .card {
-    border-top: 1px solid var(--line);
+  .card > * {
+    grid-column: 2;
   }
-  .cards > .cards-part + li .card {
-    border-top: 0;
+  .card > .task-stack {
+    grid-area: 1 / 1 / span 5;
+    align-self: start;
+    width: 44px;
+    height: auto;
   }
-  .card:hover,
+  /* Darker, not lighter, so the words on it stay as clear. */
+  .card:hover {
+    background: var(--dip);
+  }
+  .card[data-status='waiting'] {
+    border-color: #ffffff4d;
+    border-style: dashed;
+  }
+  .card[data-status='claimed'] {
+    border-color: transparent;
+  }
+  .card[data-status='claimed']:not(.is-asking):hover {
+    background: color-mix(in srgb, var(--sheet), var(--plate) 12%);
+  }
+  .card.is-asking {
+    --ink: var(--on-ask);
+    --ink-2: var(--on-ask-2);
+    --ink-3: var(--on-ask-2);
+    --built: #ffffff;
+    --built-side: #c77a00;
+    --plan: #7a4300;
+    border-color: transparent;
+    background: var(--ask);
+  }
+  .card.is-asking .is-asks {
+    --face: #ff8a1f;
+    --side: #6b2a00;
+  }
+  .card.is-asking:hover {
+    background: color-mix(in srgb, var(--ask), #ffffff 18%);
+  }
+  .card:is([data-status='done'], [data-status='cancelled']) {
+    border-color: transparent;
+    background: var(--file);
+  }
+  .card:is([data-status='done'], [data-status='cancelled']):hover {
+    background: var(--dip);
+  }
+  .card[data-status='cancelled'] {
+    background: none;
+  }
   .card[aria-current] {
-    background: var(--sunk);
-  }
-  .card[aria-current] {
-    box-shadow: inset 2px 0 var(--action);
+    outline: 2.5px solid var(--on-ground);
+    outline-offset: 1.5px;
   }
   .card:focus-visible {
-    outline-offset: -2px;
+    outline: 2.5px solid var(--on-ground);
+    outline-offset: 1.5px;
   }
   /* A card on its way to another column, above the columns that would clip it. */
   .card.is-crossing {
     position: fixed;
     z-index: 40;
-    outline: 1px solid var(--line);
-    outline-offset: -1px;
+    margin: 0;
     box-shadow: var(--shadow-lift);
   }
   .card-title {
-    font-weight: 550;
+    font-weight: 600;
+    letter-spacing: -0.005em;
   }
-  .card[data-status='waiting'] .card-title {
-    font-weight: 450;
-    color: var(--ink-2);
+  .card.is-asking .card-title {
+    font-size: var(--text-body);
+    font-weight: 650;
+    letter-spacing: -0.015em;
   }
-  .card:is([data-status='done'], [data-status='cancelled']) .card-title {
-    font-weight: 450;
+  .card:is([data-status='waiting'], [data-status='done'], [data-status='cancelled']) .card-title {
+    font-weight: 500;
   }
   .card-say {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 3;
     overflow: hidden;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-2);
   }
   .card-say b {
-    font-weight: 550;
+    font-weight: 600;
     color: var(--ink);
   }
   .card-quiet {
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
+    font-weight: 600;
     color: var(--warn);
   }
   .card-place {
     overflow: hidden;
-    font: 400 0.75rem/1.5 var(--font-mono);
+    font-size: var(--text-caption);
     color: var(--ink-3);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -486,7 +727,7 @@
     display: inline-block;
     margin-right: 7px;
     /* A border, since high contrast modes take backgrounds away. */
-    border: 3.5px solid var(--action);
+    border: 3.5px solid light-dark(#ff5fa8, #ff8cc0);
     border-radius: 50%;
     vertical-align: 0.1em;
   }
@@ -495,7 +736,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
   }
   .card-by {
@@ -505,14 +746,25 @@
     gap: 7px;
     min-width: 0;
   }
-  .card-by > :is(b, span:not(.av, .progress)) {
+  .card-by > :is(b, span:not(.progress)) {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Who asks whom, and about what. */
+  .card-asks {
+    display: flex;
+    gap: 7px;
+    font-size: var(--text-caption);
+    color: var(--ink-2);
+  }
+  .card-asks b {
+    font-weight: 600;
+    color: var(--ink);
+  }
   .card-by b {
-    font-weight: 500;
+    font-weight: 600;
     color: var(--ink-2);
   }
   .when {
@@ -524,7 +776,7 @@
   /* What agents call an entry by. */
   .seq {
     flex: none;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
     color: var(--ink-3);
   }
@@ -543,8 +795,8 @@
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
     background: var(--page);
-    font-size: 0.8125rem;
-    font-weight: 550;
+    font-size: var(--text-caption);
+    font-weight: 600;
     color: var(--ink);
     text-decoration: none;
   }
@@ -561,57 +813,21 @@
     flex: none;
   }
 
-  /* With the reader's width to itself, a card is a row: its number, what it says, whose it is and
-     how long ago. */
-  @container reader (width >= 760px) {
-    [data-column='asks'] .card,
-    .is-list .card {
-      grid-template-columns: 34px minmax(0, 1fr) auto;
-      column-gap: 14px;
-      align-items: baseline;
-    }
-    .is-list .col:not([data-column='asks']) .card {
-      grid-template-columns: 34px minmax(0, 1fr) 214px 30px;
-    }
-    :is([data-column='asks'], .is-list) .card > * {
-      grid-column: 2;
-    }
-    :is([data-column='asks'], .is-list) .card-foot {
-      display: contents;
-    }
-    :is([data-column='asks'], .is-list) .seq {
-      grid-area: 1 / 1;
-      color: var(--ink-3);
-    }
-    :is([data-column='asks'], .is-list) .when {
-      grid-area: 1 / -2;
-      min-width: 30px;
-      font-size: 0.8125rem;
-      color: var(--ink-3);
-    }
-    :is([data-column='asks'], .is-list) .card-by {
-      grid-column: 2;
-      font-size: 0.875rem;
-      color: var(--ink-3);
-    }
-    .is-list .col:not([data-column='asks']) .card-by {
-      grid-area: 1 / 3;
-      font-size: 0.8125rem;
-    }
-    [data-column='asks'] li {
-      position: relative;
-    }
-    [data-column='asks'] .ask-link {
-      position: absolute;
-      top: 50%;
-      right: 72px;
-      translate: 0 -50%;
-    }
-    [data-column='asks'] li:has(.ask-link) .card {
-      grid-template-columns: 34px minmax(0, 1fr) 230px auto;
-    }
+  [data-column='asks'] li {
+    position: relative;
+    display: grid;
+  }
+  [data-column='asks'] li:has(.ask-link) .card {
+    padding-bottom: 52px;
+  }
+  [data-column='asks'] .ask-link {
+    position: absolute;
+    bottom: 12px;
+    left: 69px;
+  }
 
-    /* The same tasks as a list: one scroll, and the width to read a title on a line or two. */
+  /* The same tasks as a list: one scroll, and the width to read a title on a line or two. */
+  @container reader (width >= 760px) {
     .board.is-list {
       display: flex;
       flex-direction: column;
@@ -621,7 +837,6 @@
     .is-list .col {
       flex: none;
       max-height: none;
-      border: 0;
     }
     .is-list [data-column='claimed'] {
       order: -1;
@@ -633,50 +848,64 @@
       position: sticky;
       top: 0;
       z-index: 1;
-      padding: 18px 20px 8px;
-      border-bottom: 1px solid var(--line);
-      background: var(--page);
+      background: var(--ground);
     }
     .is-list .cards {
       flex: none;
+      mask-image: none;
+      gap: 5px;
       overflow: visible;
       padding-bottom: 6px;
+    }
+    .is-list .col:not([data-column='asks']) .card {
+      grid-template-columns: 44px auto minmax(0, 1fr) 190px auto;
+      padding-block: 9px;
+    }
+    .is-list .col:not([data-column='asks']) .card > * {
+      grid-column: 2 / 4;
+    }
+    /* The step it's on and the file it's in share a line. */
+    .is-list .col:not([data-column='asks']) .card > .progress {
+      grid-column: 2;
+    }
+    .is-list .col:not([data-column='asks']) .card > .progress + .card-place {
+      grid-column: 3;
+    }
+    .is-list .col:not([data-column='asks']) .card > .task-stack {
+      grid-column: 1;
+      align-self: center;
+      width: 38px;
+    }
+    .is-list .col:not([data-column='asks']) .card-foot {
+      grid-area: 1 / 4 / span 5 / -1;
+      align-self: center;
+      width: 290px;
     }
     .is-list .card-say {
       max-width: 84ch;
       -webkit-line-clamp: 2;
     }
-    .is-list .card[data-status='waiting'] {
-      padding-block: 8px;
-    }
     .is-list .more-cards {
       display: block;
-      padding: 12px 20px;
+      padding: 12px 0;
     }
   }
 
-  /* A square for each step of a task, filled once it's done. */
+  /* How far through its steps a task is, and which is next. */
   .progress {
     display: flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-2);
   }
-  .squares {
-    flex: none;
-    display: flex;
-    gap: 3px;
-  }
-  .squares i,
   .checklist li::before,
   .did[data-type='step']::before {
     width: 8px;
     height: 8px;
     border: 1px solid var(--ink-3);
   }
-  .squares i[data-done],
   .checklist li[data-done]::before,
   .did[data-type='step']::before {
     border-color: var(--action);
@@ -710,11 +939,39 @@
   .feed .rows {
     max-width: 720px;
   }
+  /* On the ground, what happened is written straight on it and what was said is on a sheet. */
+  .rd-main .rows {
+    max-width: 780px;
+    margin-inline: auto;
+  }
+  .msg-body[data-type='stuck']:not([data-bare]),
+  .rd-main .msg-body:not([data-bare]) {
+    justify-self: start;
+    max-width: 100%;
+    margin-top: 6px;
+    padding: 9px 14px 11px;
+    border-radius: 3px var(--radius-md) var(--radius-md);
+  }
+  .rd-main .is-joined .msg-body:not([data-bare]) {
+    margin-top: 0;
+  }
+  /* A question is amber wherever it's asked. */
+  .feed .msg-body[data-type='stuck']:not([data-bare]) {
+    --ink: var(--on-ask);
+    --ink-2: var(--on-ask-2);
+    --ink-3: var(--on-ask-2);
+    --action: var(--on-ask);
+    --warn: var(--on-ask-2);
+    --line-strong: #a86a00;
+    --sunk: #ffffff59;
+    background: var(--ask);
+    color: var(--ink);
+  }
   .msg {
     display: grid;
     grid-template-columns: 34px minmax(0, 1fr) auto;
     column-gap: 13px;
-    padding-top: 18px;
+    padding-top: 20px;
   }
   .msg.is-joined {
     padding-top: 9px;
@@ -724,7 +981,7 @@
   }
   .msg > .av {
     grid-area: 1 / 1 / span 3;
-    margin-top: 2px;
+    margin-top: 1px;
   }
   /* Beside the first line, whether that says who posted or is already the message. */
   .msg > .seq {
@@ -752,6 +1009,10 @@
     border-left: 2px solid var(--action);
     background: var(--sunk);
   }
+  .rd-main .rows > [aria-current]::before {
+    border-radius: var(--radius-md);
+    border-left: 0;
+  }
   .rows > .is-joined[aria-current]::before {
     top: 0;
   }
@@ -765,18 +1026,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 620;
+    font-weight: 600;
   }
   .feed time {
     flex: none;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
   }
   .msg-about {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-3);
   }
   .msg-body {
@@ -806,7 +1067,7 @@
     height: 10px;
   }
   .msg-text .md-h {
-    font-weight: 620;
+    font-weight: 600;
   }
   /* Carries on from the word that says what the message did. */
   .msg-text > p:first-child {
@@ -838,14 +1099,14 @@
   .feed .linkbtn {
     display: block;
     margin-top: 4px;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-2);
   }
   /* What a message did to its task. */
   .did {
     margin-right: 6px;
-    font-size: 0.875rem;
-    font-weight: 620;
+    font-size: var(--text-ui);
+    font-weight: 600;
   }
   .did[data-type='claim'] {
     color: var(--action);
@@ -867,13 +1128,29 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    padding: 14px 24px 18px;
-    border-top: 1px solid var(--line);
-    font-size: 0.9375rem;
+    padding: 16px 24px 20px;
+    background: var(--ask);
+    font-size: var(--text-small);
+    color: var(--on-ask);
   }
   p.answer {
     display: block;
-    color: var(--ink-2);
+  }
+  .answer .btn {
+    min-width: 96px;
+    border-color: transparent;
+    background: var(--on-ask);
+    color: #ffffff;
+    font-weight: 650;
+  }
+  .answer .btn:hover:not(:disabled) {
+    background: #4a2800;
+  }
+  .answer .btn:disabled {
+    background: #2b150066;
+  }
+  .answer :focus-visible {
+    outline-color: var(--on-ask);
   }
   .answer textarea {
     flex: 1 0 100%;
@@ -884,20 +1161,23 @@
     resize: vertical;
   }
   .answer :is(textarea, input) {
-    border: 1px solid var(--line-strong);
+    border: 1px solid #b37400;
     border-radius: var(--radius-sm);
-    background: var(--page);
+    background: #ffffff;
     font: inherit;
     /* Safari zooms in on a field with smaller text. */
     font-size: max(16px, 1rem);
-    color: var(--ink);
+    color: #0b1222;
+  }
+  .answer ::placeholder {
+    color: #5f687a;
+    opacity: 1;
   }
   .answer label {
     display: flex;
     flex: 1;
     align-items: center;
     gap: 8px;
-    color: var(--ink-2);
   }
   .answer input {
     width: 100%;
@@ -907,7 +1187,7 @@
   }
   .answer [role='alert'] {
     flex: 1 0 100%;
-    color: var(--bad);
+    font-weight: 650;
   }
   .task-link {
     max-width: 100%;
@@ -941,7 +1221,7 @@
   /* What happened around the messages: tasks added, a brief rewritten, a claim kept. */
   .aside {
     padding: 18px 0 0 47px;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-3);
   }
   .aside + .aside {
@@ -959,7 +1239,7 @@
     max-width: 50%;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: 550;
+    font-weight: 600;
     color: var(--ink-2);
   }
   .aside-line > span {
@@ -995,7 +1275,7 @@
   }
   .aside li .status {
     margin-left: 4px;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
   }
   .checklist {
     padding-top: 4px;
@@ -1017,7 +1297,7 @@
     align-items: center;
     gap: 10px;
     padding-top: 22px;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     font-weight: 500;
     color: var(--ink-3);
   }
@@ -1039,8 +1319,9 @@
     bottom: 18px;
     left: 50%;
     translate: -50% 0;
-    background: var(--action);
-    color: var(--on-action);
+    border-color: transparent;
+    background: var(--on-ground);
+    color: light-dark(#1b3fc6, #0b1434);
     box-shadow: var(--shadow-lift);
   }
 
@@ -1048,7 +1329,15 @@
   .brief {
     flex: 1;
     overflow-y: auto;
-    padding: 18px 24px 48px;
+    padding: 12px 24px 48px;
+  }
+  .brief > :is(.brief-head, .prose) {
+    max-width: 780px;
+    margin-inline: auto;
+  }
+  .brief > .prose {
+    padding: 32px clamp(18px, 6cqw, 52px) 40px;
+    border-radius: var(--radius-md);
   }
   .brief-head {
     display: flex;
@@ -1056,7 +1345,7 @@
     align-items: center;
     gap: 6px 12px;
     margin-bottom: 20px;
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
   }
   .prose {
@@ -1120,7 +1409,7 @@
   .md-table {
     overflow-x: auto;
     overflow-wrap: break-word;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     line-height: 1.45;
   }
   .md-table table {
@@ -1165,7 +1454,7 @@
     padding: 10px 12px;
     overflow-x: auto;
     background: var(--sunk);
-    font: 400 0.8125rem/1.6 var(--font-mono);
+    font: 400 var(--text-caption)/1.6 var(--font-mono);
   }
   .md .md-code code {
     padding: 0;
@@ -1183,8 +1472,10 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-left: 1px solid var(--line);
-    background: var(--page);
+    overflow: hidden;
+    margin: 10px 10px 10px 0;
+    border-radius: var(--radius-lg);
+    scrollbar-color: auto;
     transition:
       opacity var(--t-move) var(--ease),
       translate var(--t-move) var(--ease);
@@ -1195,13 +1486,13 @@
   }
   .thread-head {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 10px;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    gap: 4px 14px;
     max-height: 40%;
-    padding: 16px 14px 16px 24px;
+    padding: 18px 14px 18px 24px;
     border-bottom: 1px solid var(--line);
     overflow-y: auto;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
     color: var(--ink-2);
     overflow-wrap: anywhere;
   }
@@ -1213,10 +1504,18 @@
     line-height: 1.3;
   }
   .thread-head :is(p, .progress) {
-    grid-column: 1 / -1;
+    grid-column: 2 / -1;
+  }
+  .thread-head .task-stack {
+    grid-area: 1 / 1 / span 5;
+    align-self: start;
+    width: 56px;
+    height: auto;
+  }
+  .thread-head .task-stack .is-planned.is-person path:nth-child(n) {
+    stroke: light-dark(#a86a00, var(--ask));
   }
   .thread-path {
-    font: 400 0.8125rem/1.5 var(--font-mono);
     color: var(--ink-3);
   }
   .thread .feed {
@@ -1232,8 +1531,9 @@
     }
     .thread {
       position: absolute;
-      inset: 0 0 0 auto;
+      inset: 10px 10px 10px auto;
       z-index: 2;
+      margin: 0;
       width: min(600px, 62%);
       box-shadow: var(--shadow-lift);
     }
@@ -1244,8 +1544,49 @@
       grid-template-columns: 236px minmax(0, 1fr);
     }
   }
-  /* A phone: the sidebar becomes a row across the top, and the columns stack in one scroll, as flat
-     rows with work in progress first. */
+  /* Too narrow for three columns, so they stack in one scroll, with work in progress first. */
+  @container reader (width < 1020px) {
+    .board {
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 0 8px 24px;
+    }
+    .col[data-column] {
+      flex: none;
+      max-height: none;
+    }
+    .col[data-column='claimed'] {
+      order: -1;
+    }
+    .col[data-column='asks'] {
+      order: -2;
+    }
+    .col-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: 16px 8px 8px;
+      background: var(--ground);
+    }
+    .cards {
+      overflow: visible;
+      mask-image: none;
+      padding: 4px 6px 6px;
+    }
+    .more-cards {
+      display: block;
+      padding: 12px 0;
+      color: var(--on-ground-2);
+    }
+    .ov-bar {
+      padding-inline: 6px;
+    }
+    .ov-bar button {
+      padding-inline: 7px;
+    }
+  }
+  /* A phone: the sidebar becomes a row across the top. */
   @container reader (width < 760px) {
     .rd-frame,
     .rd-frame.has-thread {
@@ -1308,23 +1649,32 @@
       width: auto;
     }
     .rd-bar {
-      height: 44px;
-      padding: 0 8px 0 16px;
+      gap: 8px;
+      height: 48px;
+      padding: 0 8px 0 14px;
     }
     .found {
       padding-inline: 16px;
     }
+    /* Five views and the search on one row, down to the narrowest phones, where they scroll. */
     .tabs {
-      gap: 22px;
+      min-width: 0;
+      gap: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tabs button {
+      flex: none;
+      padding-inline: clamp(4px, calc((100cqw - 318px) / 10), 12px);
     }
     /* An icon until it's used, then what the tabs leave of the bar. */
     .rd-bar .search {
       flex: none;
       width: 40px;
-      border-left: 0;
     }
     .rd-bar .search input {
       padding: 0;
+      background: none;
       cursor: pointer;
     }
     .rd-bar .search svg {
@@ -1340,64 +1690,21 @@
     }
     .rd-bar .search:is(:focus-within, :has(input:not(:placeholder-shown))) input {
       padding-left: 36px;
-      background: var(--sunk);
+      background: var(--dip);
       cursor: auto;
-    }
-    .board {
-      display: flex;
-      flex-direction: column;
-      overflow-y: auto;
-      padding-bottom: 24px;
-    }
-    .col[data-column] {
-      flex: none;
-      max-height: none;
-      border: 0;
-    }
-    .col[data-column='claimed'] {
-      order: -1;
-    }
-    .col[data-column='asks'] {
-      order: -2;
-    }
-    .col-head {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      padding: 16px 16px 10px;
-      background: var(--page);
-    }
-    .cards {
-      overflow: visible;
-      padding-bottom: 6px;
-    }
-    .card,
-    .cards .none {
-      padding: 13px 16px;
-    }
-    .cards-part {
-      padding-inline: 16px;
-    }
-    .ask-link {
-      width: fit-content;
-      margin: 0 16px 14px;
     }
     /* With one column either way, the list is the short version: what there is and whose it is. */
     .is-list :is(.card-say, .card > .progress) {
       display: none;
-    }
-    .more-cards {
-      display: block;
-      padding: 12px 16px;
-      color: var(--ink-2);
     }
     .feed,
     .brief {
       padding-inline: 16px;
     }
     .thread {
+      inset: 0;
       width: 100%;
-      border-left: 0;
+      border-radius: 0;
       /* A screen of its own here, so it comes in from the edge like one. */
       @starting-style {
         opacity: 1;

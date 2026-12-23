@@ -1,7 +1,10 @@
 /* Layout: a left-aligned editorial column on a 1240px wrap, set out like a drawing: ruled margins,
    hatching where a section starts, and an isometric grid under each figure. Depth belongs to the
-   figures. The interface itself stays flat: hairlines, small radii and one soft shadow.
-   Type: Schibsted Grotesk for words; Fragment Mono for paths, URLs, hashes and log metadata.
+   figures. The interface itself stays flat: hairlines, small radii and one soft shadow. The reader's
+   views stand on the same blue ground as the figures, and what's written goes on sheets.
+   Type: Schibsted Grotesk for words, and for paths in the reader; Fragment Mono for code, URLs and
+   hashes. Four weights: 400 to read, 500 for what's done with, 600 for names and labels, 650 for
+   headings.
    Colour: ink on cool neutrals, with blue for actions, the brief and work in progress. Green is
    done, amber needs a look and red is wrong. Each colour is a light-dark() pair, so the theme
    follows color-scheme: the system's, or the one picked with the theme button. */
@@ -33,6 +36,37 @@
     --code-c: light-dark(#5f687a, #a0a7b8);
     --shade: light-dark(#0b1222, #000000);
 
+    /* The reader's ground and the solids on it. A person's part is amber wherever it's drawn. */
+    --ground: light-dark(#2350ee, #0b1434);
+    --ground-cast: light-dark(#0b2596, #040818);
+    --on-ground: #ffffff;
+    --on-ground-2: light-dark(#dde5ff, #bac6ee);
+    /* What's picked or pointed at on it, and its fields. */
+    --dip: light-dark(#183bc6, #17235a);
+    --file: light-dark(#1c45dc, #101c49);
+    --file-side: light-dark(#122f9f, #070d26);
+    --plate: light-dark(#2f5bf5, #16245a);
+    --plate-side: light-dark(#0a1a5c, #050a20);
+    --block: light-dark(#f3f6ff, #dbe4ff);
+    --block-side: light-dark(#4c6ff0, #2c48b8);
+    --ask: #ffbd3d;
+    --ask-side: #a34d00;
+    --held: light-dark(#e9a02c, #c07f1c);
+    --held-side: light-dark(#6b3300, #3d1d00);
+    /* What's written on it: white by day, and a lighter blue than the ground by night. */
+    --sheet: light-dark(#ffffff, #1a2965);
+    --on-ask: #2b1500;
+    --on-ask-2: #5c3500;
+    --agent-0: #ff5fa8;
+    --agent-1: #19c3a6;
+    --agent-2: #ff7a45;
+    --agent-3: #a98bff;
+    --agent-4: #7ed957;
+    --agent-5: #5cc8ff;
+    --agent-6: #c98d62;
+    --agent-7: #8f3fc2;
+    --agent-8: #a5f0dc;
+
     --font-sans:
       'Schibsted Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial,
       sans-serif;
@@ -42,6 +76,8 @@
     --text-lead: clamp(1.1875rem, 1.05rem + 0.45vw, 1.375rem);
     --text-body: 1.0625rem;
     --text-small: 0.9375rem;
+    /* The reader's cards, tabs and lists. */
+    --text-ui: 0.875rem;
     --text-caption: 0.8125rem;
 
     --radius-sm: 6px;
