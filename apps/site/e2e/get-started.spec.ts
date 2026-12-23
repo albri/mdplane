@@ -9,17 +9,27 @@ const clipboard: Record<string, string[]> = {
 }
 test.use({ permissions: async ({ browserName }, use) => use(clipboard[browserName] ?? []) })
 
+// On one line, however the page wraps it, so that it pastes into a terminal as one prompt. It ends by
+// having the agent ask for the job, so nobody spends tokens on one that isn't theirs.
+const PROMPT = /^Read https:\/\/mdplane\.dev [^\n]+, then ask me what I want to get done\.$/
+
 test('the dialog gives you one prompt to copy', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Try it with your agent' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Try it with your agent' })
+  await page.getByRole('button', { name: 'Get started' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Get started' })
   await expect(dialog.getByRole('button', { name: 'Copy prompt' })).toBeFocused()
   await expectAccessible(page)
   await dialog.getByRole('button', { name: 'Copy prompt' }).click()
   await expect(dialog.getByRole('status')).toHaveText('Prompt copied.')
-  // On one line, however the page wraps it, so that it pastes into a terminal as one prompt.
-  const prompt = await page.evaluate(() => navigator.clipboard.readText())
-  expect(prompt).toMatch(/^Read https:\/\/mdplane\.dev and use it to run [^\n]+ so I can watch\.$/)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(PROMPT)
+})
+
+test('the end of the page copies the prompt without the dialog', async ({ page }) => {
+  await page.goto('/')
+  const closing = page.getByRole('region', { name: 'Give your agent a job and watch the work.' })
+  await closing.getByRole('button', { name: 'Copy prompt' }).click()
+  await expect(closing.getByRole('status')).toHaveText('Prompt copied.')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(PROMPT)
 })
 
 test('a prompt the browser will not copy is selected instead', async ({ page }) => {
@@ -27,8 +37,8 @@ test('a prompt the browser will not copy is selected instead', async ({ page }) 
     navigator.clipboard.writeText = () => Promise.reject(new Error('Blocked'))
   })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Try it with your agent' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Try it with your agent' })
+  await page.getByRole('button', { name: 'Get started' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Get started' })
   await dialog.getByRole('button', { name: 'Copy prompt' }).click()
   await expect(dialog.getByRole('status')).toContainText('The prompt is selected')
   expect(await page.evaluate(() => getSelection()?.toString())).toContain(
@@ -36,7 +46,7 @@ test('a prompt the browser will not copy is selected instead', async ({ page }) 
   )
 })
 
-// The prompt asks for the read link before the work starts, so people open it on nothing.
+// The agent hands over the read link before the work starts, so people open it on nothing.
 test('a read link opened early shows the work as it arrives', async ({ page, request }) => {
   const created = await request.post('/workspaces', { data: {} })
   const { links } = zCreateWorkspaceResponse.parse(await created.json())

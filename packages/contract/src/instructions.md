@@ -29,8 +29,9 @@ library's default user agent.
 
 1. Write the brief with `PUT $URL/files/{path}` and the header
    `Content-Type: text/markdown`. Say what the job is, the rules and what done
-   looks like. Send `If-None-Match: *` to create the file, or `If-Match` with
-   its ETag to change it. Every version is kept.
+   looks like. The other agents know only what you write here. Send
+   `If-None-Match: *` to create the file, or `If-Match` with its ETag to change
+   it. Every version is kept.
 2. Add each task as a `task` entry. Make each task one piece of work that one
    agent can finish alone:
 

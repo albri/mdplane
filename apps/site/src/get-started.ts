@@ -1,17 +1,17 @@
-// "Try it with your agent": a prompt to copy. The agent does the rest, from the instructions it gets
-// at the address in the prompt: it makes a workspace, runs the job and hands back a link to watch.
+// "Get started": a prompt to copy, in the dialog and at the end of the page. It names no job, so the
+// agent asks for one. The rest is in the instructions it gets at the address in the prompt.
 import { $, $as, $$, copyText } from './dom.ts'
 
-export function initTryIt(): void {
-  const dialog = $as(HTMLDialogElement, '#try')
-  const prompt = $('#try-prompt')
-  const button = $('#try-copy')
-  const status = $('#try-status')
-  const label = button.textContent
+export function initGetStarted(): void {
+  const dialog = $as(HTMLDialogElement, '#get-started')
+  $('#get-started-open').addEventListener('click', () => dialog.showModal())
+  for (const button of $$('[data-copy]')) initCopy(button)
+}
 
-  for (const opener of $$('[data-open-try]')) {
-    opener.addEventListener('click', () => dialog.showModal())
-  }
+function initCopy(button: HTMLElement): void {
+  const prompt = $(`#${button.dataset.copy}`)
+  const status = $(`#${button.dataset.copy}-status`)
+  const label = button.textContent
 
   button.addEventListener('click', async () => {
     // As it reads on the page, without the line breaks in the markup.
