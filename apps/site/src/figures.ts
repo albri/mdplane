@@ -3,6 +3,8 @@
 // planned, a cube with eyes is an agent in its own colour, and what waits for a person is amber, under
 // their name. A dashed outline is something that isn't there.
 import { eyes, faces, flat, line, place, shape, type Size, type Spot, UNIT } from './iso.ts'
+import { CUBE as CUBED, ENTRY, FRONT, LANE, type Link, LINKS, LOG, SEAT } from './links-demo.ts'
+import { APART, cameraOf, GROUND, nameOf, PARTS, ROW, sheetOf, SIZES } from './workspace-demo.ts'
 
 const path = (className: string, d: string, attributes = '') =>
   `<path class="${className}" d="${d}"${attributes} />`
@@ -172,17 +174,55 @@ const file = drawing(
   ),
 )
 
-// What each link allows, a layer for each thing: every link has all of the one before it. On top is
-// whoever is given it.
-const LAYERS = ['is-low', 'is-mid', 'is-built']
-const tier = (layers: 1 | 2 | 3, ...holders: string[]) =>
-  drawing(
+// What each link can change: a file, its brief beside its log, and glass over whatever is closed to
+// whoever holds the link. src/links-demo.ts has them try it.
+const tier = (link: Link) => {
+  const { colour, open } = LINKS[link]
+  const brief: Size = [6, 2.6, 0.8]
+  const title = `# Release 2.${open.includes('brief') ? 5 : 4}`
+  const cover = (part: 'brief' | 'log', y: number, depth: number, height: number) =>
+    `<g data-glass="${part}"${open.includes(part) ? ' opacity="0"' : ''}>${block('is-glass', [-0.25, y], [6.5, depth, height])}</g>`
+  const added = open.includes('log')
+  const top = LOG.entries * LOG.step
+  const at: Spot = added ? [SEAT, FRONT.log, top + ENTRY[2]] : [LANE, FRONT.log]
+  return drawing(
     'figure',
-    [-1.04, -6.6, 8.3, 9.2],
-    plate([0, 0], 3.6, 3.6),
-    ...LAYERS.slice(0, layers).map((layer, z) => block(layer, [0, 0, z], [3.6, 3.6, 0.9])),
-    ...holders,
+    [-1.9, -4.9, 14.1, 9.4],
+    plate([0, 0], 6, 6.8),
+    block('is-built', [0, 0], brief, '', centred('is-large', [0, 0], brief, title, 0.53)),
+    cover('brief', -0.25, 3.1, 1.5),
+    `<g data-log>${Array.from({ length: LOG.entries }, (_, i) =>
+      block('is-mid', [0, LOG.y, i * LOG.step], ENTRY),
+    ).join(
+      '',
+    )}${added ? block('is-agent', [0, LOG.y, top], ENTRY, ` data-colour="${colour}"`) : ''}</g>`,
+    cover('log', 3.75, 3.3, 2.6),
+    agent(colour, at, CUBED),
   )
+}
+
+// A workspace that has grown: a folder for each part of the work, with two files in it, and each file's
+// tasks. src/workspace-demo.ts plays how it got there from one file.
+const TASKS = ['1101', '1000', '1110', '0100', '1100', '0000']
+const doc = (i: number, [x, y]: Spot, name: string) =>
+  `<g class="doc" transform="translate(${place([x, y]).join(' ')})">${block('is-plate', [0, 0], [3.2, 3.2, 0.16])}${[
+    0, 1, 2, 3,
+  ]
+    .map((n) =>
+      block(
+        TASKS[i]?.[n] === '1' ? 'is-built' : 'is-planned',
+        [0.3 + (n % 2) * 1.4, 0.3 + (n >> 1) * 1.4, 0.16],
+        [1.2, 1.2, 0.5],
+      ),
+    )
+    .join('')}${words('on-ground', [0.02, 3.8], name)}</g>`
+const workspace = `<svg class="figure" viewBox="-330 -205 660 410" aria-hidden="true"><g class="camera" transform="${cameraOf(SIZES.folders)}">${path('sheet', sheetOf(SIZES.folders.sheet))}<text class="on-ground is-large" transform="${nameOf(SIZES.folders.sheet)}">Workspace</text>${PARTS.map(
+  ({ folder }, i) =>
+    `<g class="folder" transform="translate(${place([i * APART, 0]).join(' ')})">${block('is-folder', [-0.5, -0.5, GROUND], [4.2, 10.2, 0.3], '', words('on-ground is-large', [0, 9.35, GROUND + 0.3], folder))}</g>`,
+).join('')}${[
+  ...PARTS.map(({ first }, i) => doc(i, [i * APART, 0], first)),
+  ...PARTS.map(({ second }, i) => doc(i + PARTS.length, [i * APART, ROW], second)),
+].join('')}</g></svg>`
 
 // Three tasks: two held by one agent each, and one free. With room for the agents that come and go:
 // src/claims-demo.ts takes over from here.
@@ -215,32 +255,27 @@ const BUS = -4.4
 const part = (...names: string[]) => ` data-part="${names.join(' ')}"`
 const architecture = drawing(
   'architecture',
-  [-8.8, -9, 22.4, 10.8],
+  [-9.5, -9, 22.3, 10.8],
   path(
     'wire',
-    line([-1.7, BUS], [5.1, BUS]) + line([1.7, BUS], [1.7, 0]),
+    line([-2.2, BUS], [5.6, BUS]) + line([1.7, BUS], [1.7, 0]),
     part('client', 'worker'),
   ),
   ...['Watcher', 'Browser', 'Agent'].flatMap((name, i) => {
-    const x = 3.75 - i * 3.4
+    const x = 4 - i * 3.9
+    const size: Size = [3.2, 1.5, 0.5]
     return [
-      path('wire', line([x + 1.35, BUS], [x + 1.35, -5.6]), part('client', 'worker')),
-      block(
-        'is-mid',
-        [x, -7],
-        [2.7, 1.4, 0.5],
-        part('client'),
-        centred('client', [x, -7], [2.7, 1.4, 0.5], name, 0.33),
-      ),
+      path('wire', line([x + 1.6, BUS], [x + 1.6, -5.5]), part('client', 'worker')),
+      block('is-mid', [x, -7], size, part('client'), centred('', [x, -7], size, name, 0.47)),
     ]
   }),
   ...[2, 1, 0].flatMap((i) =>
     [0, 1, 2].flatMap((j) => {
-      const spot: Spot = [8 + i * 2, -2.95 + j * 2]
+      const spot: Spot = [7 + i * 2, -2.95 + j * 2]
       if (i > 0 || j < 2) return [block('is-quiet', spot, [1.3, 1.3, 1.3])]
       // Its log, files, search, sockets and alarm, one on another.
       return [
-        path('wire', line([3.4, 1.7], [8, 1.7]), part('worker', 'object')),
+        path('wire', line([3.4, 1.7], [7, 1.7]), part('worker', 'object')),
         ...[0, 1, 2, 3, 4].map((layer) =>
           block(
             layer % 2 === 0 ? 'is-paper' : 'is-mid',
@@ -259,6 +294,7 @@ const architecture = drawing(
     part('worker'),
     centred('on-blue is-large', [0, 0], [3.4, 3.4, 0.7], 'Worker', 0.53),
   ),
+  `<g${part('object')}>${words('on-ground', [7, 3.2], 'Workspaces')}</g>`,
 )
 
 // ---------- small ones, for lists ----------
@@ -369,18 +405,10 @@ export const figures: Record<string, string> = {
   grid,
   model,
   file,
-  'tier-read': tier(1, person([1.1, 1.1, 0.9], 1.4, 'You')),
-  'tier-append': tier(
-    2,
-    ...(
-      [
-        [1, [2.1, 0.4]],
-        [2, [0.4, 0.6]],
-        [3, [1.7, 2.1]],
-      ] as const
-    ).map(([order, [x, y]]) => agent(order, [x, y, 1.9], 1.1)),
-  ),
-  'tier-write': tier(3, agent(0, [1.1, 1.1, 2.9], 1.4)),
+  'tier-read': tier('read'),
+  'tier-append': tier('append'),
+  'tier-write': tier('write'),
+  workspace,
   claims,
   architecture,
   cube,

@@ -552,18 +552,18 @@
     }
   }
 
-  /* What each link allows. Its list reads down its stack, each line marked with its layer. */
+  /* What each link allows. Each line of its list is marked as the part of the file it's about. */
   #link h2 {
     max-width: 34ch;
   }
   .tiers > li {
     display: grid;
-    grid-template-columns: clamp(88px, 24vw, 150px) minmax(0, 1fr);
-    align-items: end;
-    gap: 6px clamp(14px, 4vw, 32px);
+    align-content: start;
+    gap: 6px;
   }
   .tiers .figure {
-    grid-row: 1 / span 2;
+    max-width: 400px;
+    margin-bottom: 20px;
   }
   .tiers h3 {
     font-size: var(--text-body);
@@ -598,18 +598,12 @@
     border: 1px solid color-mix(in srgb, var(--face), var(--side, var(--block-shade)) 30%);
     background: var(--face);
   }
+  .tiers .is-glass::before {
+    border-color: var(--white);
+  }
   @media (min-width: 760px) {
     .tiers {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .tiers > li {
-      grid-template-columns: none;
-      align-content: start;
-    }
-    .tiers .figure {
-      grid-row: auto;
-      max-width: 230px;
-      margin-bottom: 20px;
     }
   }
 
@@ -720,6 +714,10 @@
       align-self: center;
     }
   }
+  /* One that plays by itself has no buttons. */
+  .play > :first-child:nth-last-child(2) {
+    align-self: center;
+  }
   .play-ctl {
     display: flex;
     flex-wrap: wrap;
@@ -792,10 +790,10 @@
       color: var(--label);
     }
   }
-  /* Too small to read on a phone, where the parts are named right below it. */
   @media (max-width: 759.98px) {
-    .architecture text {
-      display: none;
+    .architecture {
+      width: calc(100% + var(--gutter));
+      margin-inline: calc(var(--gutter) / -2);
     }
   }
   /* The reference part of the page, a cell for each thing. */

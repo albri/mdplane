@@ -81,6 +81,55 @@ test.describe('with less motion', () => {
   })
 })
 
+test('a workspace grows from one file into folders', async ({ page }) => {
+  await page.goto('/')
+  const picture = page.locator('#workspace .figure')
+  const shown = picture.locator('.doc[opacity="1"]')
+  await expect(shown).toHaveText(['gift-cards.md'])
+  await picture.scrollIntoViewIfNeeded()
+  await expect(shown).toHaveText(['api.md', 'web.md', 'app.md'])
+  const folders = picture.locator('.folder[opacity="1"]')
+  await expect(folders).toHaveText(['api/', 'web/', 'app/'], { timeout: 10_000 })
+  await expect(shown).toContainText(['cards.md', 'cart.md', 'ios.md', 'limits.md'])
+})
+
+test('each link changes only what it can', async ({ page }) => {
+  await page.goto('/')
+  const parts = (link: string) => {
+    const cell = page.locator(`#tier-${link}`)
+    const closed = cell.locator('[data-glass][opacity="1"]')
+    return { cell, closed, brief: cell.locator('text'), log: cell.locator('[data-log] > *') }
+  }
+  const [read, append, write] = [parts('read'), parts('append'), parts('write')]
+  // Before anyone has tried, they're all the same.
+  for (const { closed, brief, log } of [read, append, write]) {
+    // oxlint-disable no-await-in-loop -- one after another is easier to follow when it fails
+    await expect(closed).toHaveCount(2)
+    await expect(brief).toHaveText('# Release 2.4')
+    await expect(log).toHaveCount(3)
+    // oxlint-enable no-await-in-loop
+  }
+
+  // Side by side they go together, and on a phone each goes as it comes into view.
+  for (const { cell } of [read, append, write]) {
+    // oxlint-disable-next-line no-await-in-loop -- in the order they're scrolled to
+    await cell.locator('.figure').scrollIntoViewIfNeeded()
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await expect(cell.locator('.is-agent[data-colour] .eye')).toHaveCount(1)
+  }
+  await expect(append.log).toHaveCount(4, { timeout: 15_000 })
+  await expect(append.brief).toHaveText('# Release 2.4')
+  await expect(append.closed).toHaveAttribute('data-glass', 'brief')
+
+  await expect(write.log).toHaveCount(4, { timeout: 15_000 })
+  await expect(write.brief).toHaveText('# Release 2.5')
+  await expect(write.closed).toHaveCount(0)
+
+  await expect(read.log).toHaveCount(3)
+  await expect(read.brief).toHaveText('# Release 2.4')
+  await expect(read.closed).toHaveCount(2)
+})
+
 test('only one agent at a time gets a task, and loses it by going quiet', async ({ page }) => {
   await page.goto('/')
   const agents = page.locator('#claims .figure .is-agent')
@@ -91,9 +140,11 @@ test('only one agent at a time gets a task, and loses it by going quiet', async 
   // Nobody asked for it, so it isn't read out.
   await expect(said).toHaveAttribute('aria-live', 'off')
 
-  // Pressed twice at once, they still go one after the other.
-  await send.click()
-  await send.click()
+  // Pressed many times at once, one waits for the other and the rest are let go.
+  for (let i = 0; i < 6; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- one press after another
+    await send.click({ delay: 0 })
+  }
   await expect(said).toHaveText('All three are taken, so claude@laptop waits.', { timeout: 15_000 })
   await expect(agents).toHaveCount(4)
   const places = await agents
@@ -108,9 +159,25 @@ test('only one agent at a time gets a task, and loses it by going quiet', async 
   await expect(agents).toHaveCount(3)
 })
 
-test('agents take their tasks at once for people who prefer less motion', async ({ page }) => {
+test('the diagram under the hood is labelled at every width', async ({ page }) => {
+  await page.goto('/')
+  for (const width of [360, 700, 1280]) {
+    // oxlint-disable no-await-in-loop -- one width after another
+    await page.setViewportSize({ width, height: 900 })
+    const labels = page.locator('.architecture text')
+    await labels.first().scrollIntoViewIfNeeded()
+    await expect(labels).toHaveText(['Watcher', 'Browser', 'Agent', 'Worker', 'Workspaces'])
+    for (const label of await labels.all()) await expect(label).toBeVisible()
+    // oxlint-enable no-await-in-loop
+  }
+})
+
+test('the pictures are already finished for people who prefer less motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
+  await expect(page.locator('#workspace .doc')).toContainText(['cards.md', 'cart.md', 'ios.md'])
+  await expect(page.locator('#tier-write text')).toHaveText('# Release 2.5')
+  await expect(page.locator('#tier-append [data-log] > *')).toHaveCount(4)
   const said = page.locator('#claims-out')
   await expect(said).toHaveText('codex@ci got to #2 first, so opencode@vps claims #4.')
   await page.getByRole('button', { name: 'Send an agent' }).click()

@@ -38,8 +38,28 @@
   .is-mid {
     --face: light-dark(#8ba4ff, #6b88f2);
   }
-  .is-low {
-    --face: #6684fb;
+  /* What a link can't change is under this. */
+  .is-glass {
+    --face: transparent;
+  }
+  .is-glass path:nth-child(n) {
+    fill: var(--white);
+    fill-opacity: 0.16;
+    stroke: var(--white);
+    stroke-opacity: 0.85;
+    stroke-width: 1.25;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  /* The side that's bumped into lights up. */
+  .is-glass path:nth-child(1) {
+    fill-opacity: calc(0.1 + 0.4 * var(--hit, 0));
+  }
+  .is-glass path:nth-child(2) {
+    fill-opacity: 0.06;
+  }
+  .is-folder {
+    --face: light-dark(#4468f7, #3d5fe4);
   }
   /* A file's plate, whose sides are in its shade. */
   .is-plate {
@@ -214,6 +234,23 @@
   }
   :is(.figure, .kind) .on-ground {
     fill: var(--on-ground);
+  }
+  /* Large enough to read on a phone, where the whole drawing is as wide as the screen. */
+  .architecture text {
+    font-size: 27px;
+  }
+  .architecture .on-ground {
+    fill: var(--label, var(--on-ground));
+  }
+  /* A workspace, seen from further off, so what's written on it is bigger. */
+  .figure .sheet {
+    fill: none;
+    stroke: var(--white);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+  .figure .doc text {
+    font-size: 27px;
   }
   /* The log as a tower, whose blocks turn as they fall, so each side is lit by the way it faces. */
   .tower .block {
