@@ -107,8 +107,7 @@ export type Script = {
   // When each entry is seen, by its number.
   when: (seq: number) => number
   view: (t: number) => View
-  // The tasks in view, if not all of them, and the one that's open.
-  shown: (t: number) => number[] | null
+  // The task that's open.
   current: (t: number) => number | null
   // Agents the log says nothing about yet: where they are, until when.
   extras: Array<{ from: number; until: number; worker: Worker }>
@@ -173,10 +172,9 @@ export class Player {
       if (entry) model.add(entry)
     }
     const extras = script.extras.filter(({ from, until }) => from <= t && t < until)
-    const [shown, current] = [script.shown(t), script.current(t)]
+    const current = script.current(t)
     const key = [
       this.seen,
-      shown,
       current,
       ...extras.map(({ worker }) => `${worker.name}${worker.task}`),
     ].join(' ')
@@ -191,7 +189,7 @@ export class Player {
         ...extras.map(({ worker }) => worker).filter(({ name }) => !known.has(name)),
       ],
       current,
-      shown: shown && new Set(shown),
+      shown: null,
       places: job.places,
     }
     if (picture.stacks.length === 0) return

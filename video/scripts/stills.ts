@@ -7,8 +7,8 @@ import { inlineFonts } from '../webpack.ts'
 
 // A frame from each beat, once it has settled.
 const BEATS = [
-  0, 2.4, 3.3, 8, 15.5, 21.5, 25.6, 27.6, 33, 37, 38.8, 46, 49.8, 52.5, 57.2, 62, 63.9, 66.5, 72,
-  74.6, 77.5, 81.5, 84.8, 87, 90,
+  0, 2.4, 3.3, 8, 10, 12, 15, 19, 21.6, 24.2, 27.8, 30, 32.4, 35.5, 38.5, 41, 44, 48.8, 54.8, 57.2,
+  62.8, 66.4, 68, 71, 76, 79.5, 82, 84.8, 87, 93,
 ]
 const times = process.argv.length > 2 ? process.argv.slice(2).map(Number) : BEATS
 const AT_ONCE = 4
