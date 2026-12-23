@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { GENESIS, LEASE_MS } from '@mdplane/contract/core'
-import { inScope, lapsed, Model } from '../src/model.ts'
+import { askedIn, inScope, lapsed, Model, questionOf } from '../src/model.ts'
 import { columnsOf } from '../src/reader/board.ts'
 import { foldersOf } from '../src/reader/sidebar.ts'
 import { CLAUDE, CODEX, entries, LEAD, LINK, START } from './entries.ts'
@@ -184,7 +184,7 @@ describe('a workspace', () => {
 
 const ref = (n: number) => ({ ref: n })
 
-test('the board puts abandoned and stuck work first, then the oldest, then what waits, and the newest result on top', () => {
+test('the board sets stuck work apart, and puts abandoned work first, then the oldest, then what waits, and the newest result on top', () => {
   const model = new Model(
     entries([
       [0, 'task', LEAD],
@@ -205,10 +205,81 @@ test('the board puts abandoned and stuck work first, then the oldest, then what 
       [6 + LEASE, 'task', LEAD],
     ]),
   )
-  const { open, claimed, done } = columnsOf(model.tasks())
+  const { asks, open, claimed, done } = columnsOf(model.tasks())
+  expect(asks.map((t) => t.seq)).toEqual([12])
   expect(open.map((t) => t.seq)).toEqual([2, 1, 15, 14])
-  expect(claimed.map((t) => t.seq)).toEqual([12, 4, 3])
+  expect(claimed.map((t) => t.seq)).toEqual([4, 3])
   expect(done.map((t) => t.seq)).toEqual([6, 5])
+})
+
+describe('a question', () => {
+  test('is a task whose first line names who should answer', () => {
+    expect(questionOf('For sam: can we merge?\nDetails')).toEqual({
+      who: 'sam',
+      what: 'can we merge?',
+    })
+    expect(questionOf('For each service: ')).toBeNull()
+    expect(questionOf('Deploy for sam: billing')).toBeNull()
+    expect(questionOf('Deploy billing\nFor sam: ask first')).toBeNull()
+  })
+
+  test('needs an answer until someone takes it up, and says who replied', () => {
+    const rows = entries([
+      [0, 'task', CLAUDE, { body: 'For sam: can we merge?' }],
+      [1, 'comment', CLAUDE, ref(1)],
+      [2, 'comment', LEAD, ref(1)],
+      [3, 'claim', LEAD, ref(1)],
+    ])
+    const model = new Model(rows.slice(0, 3))
+    const [asked] = columnsOf(model.tasks()).asks
+    expect(asked && askedIn(asked)).toMatchObject({ asked: { seq: 1 }, reply: { seq: 3 } })
+    expect(model.agents()).toMatchObject([
+      { name: CLAUDE, task: null, asks: { seq: 1 } },
+      { name: LEAD, task: null, asks: null },
+    ])
+    const { asks, claimed } = columnsOf(new Model(rows).tasks())
+    expect(asks).toEqual([])
+    expect(claimed.map((t) => t.seq)).toEqual([1])
+  })
+
+  test('counts only replies since the agent got stuck', () => {
+    const model = new Model(
+      entries([
+        [0, 'task', LEAD],
+        [1, 'claim', CODEX, ref(1)],
+        [2, 'comment', LEAD, ref(1)],
+        [3, 'stuck', CODEX, ref(1)],
+      ]),
+    )
+    const [stuck] = columnsOf(model.tasks()).asks
+    expect(stuck && askedIn(stuck)).toMatchObject({ asked: { seq: 4 }, reply: null })
+  })
+})
+
+test('a task found along the way says who added it, and one from whoever set up the file does not', () => {
+  const model = new Model(
+    entries([
+      [0, 'task', LEAD],
+      [1, 'task', CODEX],
+      [2, 'task', LEAD],
+      [3, 'task', CODEX, { path: 'other.md' }],
+    ]),
+  )
+  expect(model.tasks().map((task) => model.broughtBy(task))).toEqual([null, CODEX, null, null])
+})
+
+test('an agent goes by its name without the random end, unless another shares the rest', () => {
+  const model = new Model(
+    entries([
+      [0, 'task', 'claude@laptop-7f3a'],
+      [0, 'task', 'claude@laptop-7f3a'],
+      [0, 'task', 'codex@ci-a1b2'],
+      [0, 'task', 'codex@ci-c3d4'],
+      [0, 'task', 'gemini@home-desk'],
+    ]),
+  )
+  const names = model.agents().map(({ name }) => model.shortName(name))
+  expect(names).toEqual(['claude@laptop', 'codex@ci-a1b2', 'codex@ci-c3d4', 'gemini@home-desk'])
 })
 
 test('files are listed by folder, with the ones at the top first', () => {

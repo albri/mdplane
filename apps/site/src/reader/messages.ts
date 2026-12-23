@@ -8,8 +8,9 @@ import { draw, linesOf, parse } from '../markdown.ts'
 import { stepsOf, titleOf } from '../model.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
-import { avatar, numbered, type Show, STATUS } from './parts.ts'
+import { agentName, avatar, numbered, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
+import { titleIn } from './words.ts'
 
 // A message longer than either is cut to its first lines, with a button for the rest.
 const LONG = { characters: 700, lines: 10 }
@@ -26,7 +27,7 @@ const DID: Partial<Record<Entry['type'], string>> = {
 
 // A task's title as a way to open it. A deleted file's tasks can't be opened.
 function taskLink(seq: number, show: Show, extra = ''): TemplateResult {
-  const title = `${titleOf(show.model.added.get(seq)?.body ?? null)}${extra}`
+  const title = `${titleIn(show.model.added.get(seq)?.body ?? null)}${extra}`
   return show.model.has(seq)
     ? html`<button type="button" class="task-link" @click=${() => show.open(seq)}>${title}</button>`
     : html`<span class="task-link">${title}</span>`
@@ -39,11 +40,11 @@ function refer(seq: number, name: string, show: Show): TemplateResult | null {
     : null
 }
 
-function text(entry: Entry, show: Show): unknown {
+function text(entry: Entry, show: Show, whole = false): unknown {
   const body = entry.body?.trimEnd()
   if (!body) return nothing
   const { seq } = entry
-  const expanded = show.expanded.has(seq)
+  const expanded = whole || show.expanded.has(seq)
   // Parsed once for as long as the row is drawn, since every entry that arrives draws them all again.
   return guard([seq, body, expanded], () => {
     const blocks = parse(body)
@@ -71,6 +72,10 @@ function subject(entry: Entry, show: Show): TemplateResult | typeof nothing {
   return html`<p class="msg-about">${taskLink(entry.ref, show, place && `, ${place}`)}</p>`
 }
 
+// What a task came to, or what it needs. Its thread shows all of it.
+const isResult = ({ seq, ref, type }: Entry, { model }: Show) =>
+  type !== 'claim' && ref !== null && model.task(ref)?.turn.seq === seq
+
 const current = ({ seq }: Entry, show: Show) => (show.sought === seq ? 'true' : nothing)
 
 function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): TemplateResult {
@@ -86,14 +91,15 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
         ? html`<span class="visually-hidden">${entry.author}, ${show.time(entry.at)}</span>`
         : html`${avatar(entry.author, show.model.orderOf(entry.author))}
             <p class="msg-who">
-              <b>${entry.author}</b> <time datetime=${entry.at}>${show.time(entry.at)}</time>
+              ${agentName(entry.author, show.model)}
+              <time datetime=${entry.at}>${show.time(entry.at)}</time>
             </p>
             ${inThread ? nothing : subject(entry, show)}`
     }
     ${numbered(entry.seq)}
     <div class="msg-body">
       ${did ? html`<span class="did" data-type=${entry.type}>${did}</span>` : nothing}
-      ${text(entry, show)}
+      ${text(entry, show, inThread && isResult(entry, show))}
     </div>
   </li>`
 }
@@ -104,7 +110,8 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
   const place = show.place(first.path)
   const line = (what: unknown) =>
     html`<p class="aside-line">
-      <b>${first.author}</b> ${what} <time datetime=${first.at}>${show.time(first.at)}</time>
+      ${agentName(first.author, show.model)} ${what}
+      <time datetime=${first.at}>${show.time(first.at)}</time>
       ${entries.length === 1 ? numbered(first.seq) : nothing}
     </p>`
   if (inThread) {

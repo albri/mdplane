@@ -53,7 +53,7 @@ export async function expectAccessible(page: Page): Promise<void> {
   )
 }
 
-export type View = 'Board' | 'Messages' | 'Brief'
+export type View = 'Board' | 'List' | 'Messages' | 'Brief'
 
 // The reader's parts, found as someone using it finds them.
 export const reader = (root: Page | Locator) => ({
@@ -64,7 +64,8 @@ export const reader = (root: Page | Locator) => ({
   // The button both are on, which opens the details.
   standing: root.locator('.standing'),
   said: root.locator('.reader > [role="status"], :scope > [role="status"]'),
-  column: (name: 'open' | 'claimed' | 'done') => root.locator(`.col[data-column="${name}"]`),
+  column: (name: 'asks' | 'open' | 'claimed' | 'done') =>
+    root.locator(`.col[data-column="${name}"]`),
   card: (task: number) => root.locator(`.card[data-task="${task}"]`),
   thread: root.locator('.thread'),
   messages: root.getByRole('region', { name: 'Messages' }),

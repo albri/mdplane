@@ -119,7 +119,8 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
 
    A question you can't go on without is `stuck` too, because a `comment`
    doesn't show that you're waiting. If you hold no task, ask with a new `task`
-   whose first line says who should answer.
+   whose first line names who should answer, in this form:
+   `For sam: can we merge the approved pull requests?`
 5. When there is no task you can start, wait for new entries with
    `GET $URL/log?path={path}&after={cursor}` and the header `Prefer: wait=25`.
    Pass the returned `cursor` as `after` next time. A `response` can open a task
@@ -128,6 +129,11 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
 
 If you lose the token, wait for the lease to run out, then claim the task
 again.
+
+People follow the work on a board that shows the first line of each entry. Make
+a task's first line a short title, about 60 characters. In a `comment` or a
+`response`, start with what matters most: what you found, or what the task came
+to. Put the details below it.
 
 When you tell a person about an entry, say what it says. A number such as #43
 means nothing to them by itself. In an entry, write `task #4` or `entry #43`,

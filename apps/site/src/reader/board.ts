@@ -3,14 +3,24 @@
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
-import { lapsed, type Task, titleOf } from '../model.ts'
+import { askedIn, lapsed, needsAnswer, questionOf, type Task, titleOf } from '../model.ts'
 import { age, ago, count } from './format.ts'
-import { avatar, awaited, numbered, progress, type Show, spaced, STATUS } from './parts.ts'
+import {
+  agentName,
+  awaited,
+  avatar,
+  ICONS,
+  numbered,
+  progress,
+  type Show,
+  spaced,
+} from './parts.ts'
+import { gist, headline, linkIn, plain } from './words.ts'
 
 type Name = 'open' | 'claimed' | 'done'
 
 const COLUMNS: ReadonlyArray<{ name: Name; title: string; empty: string }> = [
-  { name: 'open', title: 'Open', empty: 'Nothing waiting.' },
+  { name: 'open', title: 'Open', empty: 'Nothing left to start.' },
   { name: 'claimed', title: 'In progress', empty: 'Nobody is working right now.' },
   { name: 'done', title: 'Done', empty: 'Nothing finished yet.' },
 ]
@@ -30,69 +40,148 @@ const COLUMN: Record<Task['status'], Name> = {
   cancelled: 'done',
 }
 
-const isStuck = (task: Task) => task.status === 'stuck'
 const openOrder = (task: Task) => (lapsed(task) ? 0 : task.status === 'open' ? 1 : 2)
 
-// Open tasks someone gave up on come first, then the oldest, then any that can't start yet. A stuck task stays with the work in
-// progress, above the rest. That is oldest first too, so a card keeps its place while it's worked
-// on. The newest result is at the top.
-export function columnsOf(tasks: Task[]): Record<Name, Task[]> {
-  const columns: Record<Name, Task[]> = { open: [], claimed: [], done: [] }
-  for (const task of tasks) columns[COLUMN[task.status]].push(task)
+// Tasks that need an answer come before all the others, whoever has waited longest first. Of the open
+// ones, those someone gave up on come first, then the oldest, then any that can't start yet. Work in
+// progress is oldest first too, so a card keeps its place while it's worked on. The newest result is
+// at the top.
+export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] } {
+  const columns: Record<Name, Task[]> & { asks: Task[] } = {
+    asks: [],
+    open: [],
+    claimed: [],
+    done: [],
+  }
+  for (const task of tasks) columns[needsAnswer(task) ? 'asks' : COLUMN[task.status]].push(task)
+  columns.asks.sort(byTurn)
   columns.open.sort((a, b) => openOrder(a) - openOrder(b) || a.seq - b.seq)
-  columns.claimed.sort((a, b) => Number(isStuck(b)) - Number(isStuck(a)) || byTurn(a, b))
+  columns.claimed.sort(byTurn)
   columns.done.sort((a, b) => byTurn(b, a))
   return columns
 }
 
-const who = (name: string, when: string, show: Show) =>
-  html`<span class="card-who"
-    >${avatar(name, show.model.orderOf(name), true)}<b>${name}</b
-    ><span class="when">${spaced(when)}</span></span
-  >`
+const who = (name: string, show: Show) =>
+  html`${avatar(name, show.model.orderOf(name), true)}${agentName(name, show.model)}`
 
-function card(task: Task, show: Show): TemplateResult {
+// Which file a task is in, when what's in view has more than one.
+const where = (task: Task, show: Show) => {
+  const place = show.place(task.path)
+  return place ? html`<span class="card-place">${place}</span>` : nothing
+}
+
+// The last line of a card: whose it is or what it waits for, then its number and how long ago.
+const foot = (task: Task, by: unknown, at: string | null, show: Show) =>
+  html`${where(task, show)}<span class="card-foot"
+      ><span class="card-by">${by}</span>${numbered(task.seq)}${
+        at ? html`<span class="when">${spaced(age(at, show.now))}</span>` : nothing
+      }</span
+    >`
+
+const say = (text: string) => (text ? html`<span class="card-say">${text}</span>` : nothing)
+
+function about(task: Task, show: Show): TemplateResult {
   const { status, turn, latest } = task
-  const about = [show.place(task.path)]
-  let news: TemplateResult | typeof nothing = nothing
-  if (status === 'claimed') {
-    news = html`${who(turn.author, age(latest.at, show.now), show)}
-      <span class="card-say">${latest.body || 'No update yet.'}</span>`
-  } else if (status === 'stuck') {
-    news = html`${who(turn.author, age(turn.at, show.now), show)}
-      <span class="card-say"
-        ><b class="status" data-status="stuck">${STATUS.stuck}</b> ${turn.body}</span
-      >`
-  } else if (status === 'done') {
-    news = who(turn.author, age(turn.at, show.now), show)
-  } else if (status === 'cancelled') {
-    about.unshift(`Cancelled ${ago(turn.at, show.now)}`)
-  } else {
-    if (status === 'waiting') {
-      news = html`<span class="card-say">Waits for ${awaited(task, show.model)}</span>`
-    } else if (lapsed(task)) {
-      news = html`<span class="card-quiet"
-        >${turn.author} went quiet, so it's free to take again.</span
-      >`
+  switch (status) {
+    case 'claimed': {
+      const { author, body, type } = latest
+      const text = gist(body)
+      const other = author !== turn.author && type !== 'task'
+      return html`${
+        other && text
+          ? html`<span class="card-say"><b>${show.model.shortName(author)}:</b> ${text}</span>`
+          : say(text)
+      }
+      ${progress(task)} ${foot(task, who(turn.author, show), latest.at, show)}`
     }
-    about.push(`added ${ago(task.createdAt, show.now)}`)
+    case 'done':
+      return html`${say(gist(turn.body))} ${foot(task, who(turn.author, show), turn.at, show)}`
+    case 'cancelled':
+      return html`${say(gist(turn.body))} ${foot(task, 'Cancelled', turn.at, show)}`
+    case 'waiting':
+      return foot(task, `After ${awaited(task)}`, null, show)
+    default: {
+      const quiet = lapsed(task)
+        ? html`<span class="card-quiet"
+            >${show.model.shortName(turn.author)} went quiet, so it's free to take again</span
+          >`
+        : nothing
+      const by = show.model.broughtBy(task)
+      return html`${quiet} ${by ? progress(task) : nothing}
+      ${foot(task, by ? html`<span>Added by ${agentName(by, show.model)}</span>` : progress(task), null, show)}`
+    }
   }
-  const meta = about.filter(Boolean).join(', ')
+}
+
+const fresh = (task: Task, show: Show) =>
+  show.isNew(task)
+    ? html`<i class="fresh"></i><span class="visually-hidden">New since you last looked: </span>`
+    : nothing
+
+function button(
+  task: Task,
+  show: Show,
+  content: TemplateResult,
+  beside: TemplateResult | typeof nothing = nothing,
+): TemplateResult {
   return html`<li>
     <button
       type="button"
       class="card"
       data-task=${task.seq}
-      data-status=${status}
+      data-status=${task.status}
       aria-current=${show.current === task.seq ? 'true' : nothing}
       @click=${() => show.open(task.seq)}
     >
-      <span class="card-top"
-        ><span class="card-title">${titleOf(task.body)}</span>${numbered(task.seq)}</span
-      >
-      ${news} ${progress(task)} ${meta ? html`<span class="card-meta">${meta}</span>` : nothing}
+      ${content}
     </button>
+    ${beside}
   </li>`
+}
+
+const card = (task: Task, show: Show) =>
+  button(
+    task,
+    show,
+    html`<span class="card-title">${fresh(task, show)}${headline(titleOf(task.body))}</span>
+      ${about(task, show)}`,
+  )
+
+// A question follows "For sam:", so it can start in lower case. A first word with anything but letters
+// is a name in code, which keeps its own.
+const sentence = (text: string) => text.replace(/^[a-z](?=[a-z]*\s)/, (c) => c.toUpperCase())
+
+// What someone needs, in place of the title, since that's what there is to act on.
+function ask(task: Task, show: Show): TemplateResult {
+  const { asked, reply } = askedIn(task)
+  const question = task.status === 'stuck' ? null : questionOf(task.body)
+  const title = headline(titleOf(task.body))
+  const name = html`<b>${show.model.shortName(asked.author)}</b>`
+  const link = linkIn(asked.body)
+  return button(
+    task,
+    show,
+    html`<span class="card-title"
+        >${fresh(task, show)}${question ? headline(sentence(question.what)) : gist(asked.body) || title}</span
+      >
+      ${where(task, show)}<span class="card-foot"
+        ><span class="card-by"
+          >${avatar(asked.author, show.model.orderOf(asked.author), true)}<span
+            >${
+              question
+                ? html`${name} asks ${plain(question.who)}`
+                : html`${name} is stuck on “${title}”`
+            }${reply ? `. ${show.model.shortName(reply.author)} replied ${ago(reply.at, show.now)}` : ''}</span
+          ></span
+        >${numbered(task.seq)}<span class="when">${spaced(age(asked.at, show.now))}</span></span
+      >`,
+    // What it's about is often a pull request, so that's one click away.
+    link
+      ? html`<a class="ask-link" href=${link.href} target="_blank" rel="noopener noreferrer"
+          ><span>${link.name}</span>${ICONS.out}</a
+        >`
+      : nothing,
+  )
 }
 
 export class Board {
@@ -108,21 +197,49 @@ export class Board {
     this.drawn = { open: PAGE, claimed: PAGE, done: PAGE }
   }
 
-  template(tasks: Task[], show: Show, id: string, level: number): TemplateResult {
+  template(
+    tasks: Task[],
+    show: Show,
+    { id, level, list }: { id: string; level: number; list: boolean },
+  ): TemplateResult {
     const columns = columnsOf(tasks)
-    return html`<div class="board">
+    const { asks } = columns
+    const head = (name: string, title: string, n: number) =>
+      html`<div class="col-head">
+        ${heading(level, title, { id: `${id}-${name}` })} <span>${count(n)}</span>
+      </div>`
+    return html`<div class=${list ? 'board is-list' : 'board'}>
+      ${
+        asks.length > 0
+          ? html`<section class="col" data-column="asks" aria-labelledby=${`${id}-asks`}>
+              ${head('asks', 'Needs an answer', asks.length)}
+              <ol class="cards">
+                ${repeat(
+                  asks,
+                  (task) => task.seq,
+                  (task) => ask(task, show),
+                )}
+              </ol>
+            </section>`
+          : nothing
+      }
       ${COLUMNS.map(({ name, title, empty }) => {
         const all = columns[name]
+        // Where the ones that can't start yet begin.
+        const waiting = name === 'open' ? all.findIndex((task) => task.status === 'waiting') : -1
         return html`<section class="col" data-column=${name} aria-labelledby=${`${id}-${name}`}>
-          <div class="col-head">
-            ${heading(level, title, { id: `${id}-${name}` })}
-            <span>${count(all.length)}</span>
-          </div>
+          ${head(name, title, all.length)}
           <ol class="cards" @scroll=${(event: Event) => this.onScroll(event, name, all.length)}>
             ${repeat(
               all.slice(0, this.drawn[name]),
               (task) => task.seq,
-              (task) => card(task, show),
+              (task, i) =>
+                i === waiting
+                  ? html`<li class="cards-part">
+                        Waiting for other tasks ${count(all.length - i)}
+                      </li>
+                      ${card(task, show)}`
+                  : card(task, show),
             )}
             ${all.length === 0 ? html`<li class="none">${empty}</li>` : nothing}
             ${
