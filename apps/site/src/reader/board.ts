@@ -1,5 +1,5 @@
-// The board: every task in one of three columns, each with its own scroll. A phone stacks them in
-// one.
+// The board: every task in one of three columns, each with its own scroll. What needs an answer is at
+// the top of the middle one, over what's in progress. A phone stacks them in one.
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
@@ -11,12 +11,6 @@ import { stackOf } from './stack.ts'
 import { gist, headline, linkIn, plain } from './words.ts'
 
 type Name = 'open' | 'claimed' | 'done'
-
-const COLUMNS: ReadonlyArray<{ name: Name; title: string; empty: string }> = [
-  { name: 'open', title: 'Open', empty: 'Nothing left to start.' },
-  { name: 'claimed', title: 'In progress', empty: 'Nobody is working right now.' },
-  { name: 'done', title: 'Done', empty: 'Nothing finished yet.' },
-]
 
 // Cards a column draws at first, and again each time its scroll nears the last one.
 const PAGE = 30
@@ -213,52 +207,61 @@ export class Board {
       html`<div class="col-head">
         ${heading(level, title, { id: `${id}-${name}` })} <span>${count(n)}</span>
       </div>`
+    const column = (name: Name, title: string, empty: string) => {
+      const all = columns[name]
+      const rows: Array<Task | null> = all.slice(0, this.drawn[name])
+      // Where the ones that can't start yet begin.
+      const waiting = name === 'open' ? all.findIndex((task) => task.status === 'waiting') : -1
+      if (waiting !== -1 && waiting < rows.length) rows.splice(waiting, 0, null)
+      return html`<section class="col" data-column=${name} aria-labelledby=${`${id}-${name}`}>
+        ${head(name, title, all.length)}
+        <ol class="cards" @scroll=${(event: Event) => this.onScroll(event, name, all.length)}>
+          ${repeat(
+            rows,
+            (task) => task?.seq,
+            (task) =>
+              task
+                ? card(task, show)
+                : html`<li class="cards-part">
+                    Waiting for other tasks ${count(all.length - waiting)}
+                  </li>`,
+          )}
+          ${all.length === 0 ? html`<li class="none">${filtered ? 'None match.' : empty}</li>` : nothing}
+          ${
+            all.length > this.drawn[name]
+              ? html`<li class="more-cards">
+                  <button type="button" class="linkbtn" @click=${() => this.more(name)}>
+                    Show more
+                  </button>
+                </li>`
+              : nothing
+          }
+        </ol>
+      </section>`
+    }
     return html`<div class=${list ? 'board is-list' : 'board'}>
-      ${
-        asks.length > 0
-          ? html`<section class="col" data-column="asks" aria-labelledby=${`${id}-asks`}>
-              ${head('asks', 'Needs an answer', asks.length)}
-              <ol class="cards">
-                ${repeat(
-                  asks,
-                  (task) => task.seq,
-                  (task) => ask(task, show),
-                )}
-              </ol>
-            </section>`
-          : nothing
-      }
-      ${COLUMNS.map(({ name, title, empty }) => {
-        const all = columns[name]
-        // Where the ones that can't start yet begin.
-        const waiting = name === 'open' ? all.findIndex((task) => task.status === 'waiting') : -1
-        return html`<section class="col" data-column=${name} aria-labelledby=${`${id}-${name}`}>
-          ${head(name, title, all.length)}
-          <ol class="cards" @scroll=${(event: Event) => this.onScroll(event, name, all.length)}>
-            ${repeat(
-              all.slice(0, this.drawn[name]),
-              (task) => task.seq,
-              (task, i) =>
-                i === waiting
-                  ? html`<li class="cards-part">
-                        Waiting for other tasks ${count(all.length - i)}
-                      </li>
-                      ${card(task, show)}`
-                  : card(task, show),
-            )}
-            ${all.length === 0 ? html`<li class="none">${filtered ? 'None match.' : empty}</li>` : nothing}
-            ${
-              all.length > this.drawn[name]
-                ? html`<li class="more-cards">
-                    <button type="button" class="linkbtn" @click=${() => this.more(name)}>
-                      Show more
-                    </button>
-                  </li>`
-                : nothing
-            }
-          </ol>
-        </section>`
-      })}
+      ${column('open', 'Open', 'Nothing left to start.')}
+      <div
+        class="working"
+        @scroll=${(event: Event) => this.onScroll(event, 'claimed', columns.claimed.length)}
+      >
+        ${
+          asks.length > 0
+            ? html`<section class="col" data-column="asks" aria-labelledby=${`${id}-asks`}>
+                ${head('asks', 'Needs an answer', asks.length)}
+                <ol class="cards">
+                  ${repeat(
+                    asks,
+                    (task) => task.seq,
+                    (task) => ask(task, show),
+                  )}
+                </ol>
+              </section>`
+            : nothing
+        }
+        ${column('claimed', 'In progress', 'Nobody is working right now.')}
+      </div>
+      ${column('done', 'Done', 'Nothing finished yet.')}
     </div>`
   }
 

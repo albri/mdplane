@@ -116,7 +116,8 @@ export class Reader {
   private rows: { key: string; list: Row[] } = { key: '', list: [] }
   // Drawing waits for the next frame, so a burst of entries draws once.
   private frame: number | null = null
-  // What the last draw showed. Cards move only between draws of the same thing.
+  // What the last draw showed, and what was open beside it. Cards move only between draws of the same
+  // thing, not to make room for a thread.
   private drawn = ''
   // Entries that have arrived since the last draw.
   private arrived: Entry[] = []
@@ -336,8 +337,9 @@ export class Reader {
   private paint(): void {
     const { session, scope } = this
     const shown = [this.view, scope, this.agent, this.query].join('\n')
-    const places = shown === this.drawn ? placesIn(this.root) : null
-    this.drawn = shown
+    const drawn = [shown, this.task, this.detailed].join('\n')
+    const places = drawn === this.drawn ? placesIn(this.root) : null
+    this.drawn = drawn
     this.feed.measure()
     this.talk.measure()
     render(session ? this.template(session, scope, shown) : this.bare(), this.root)
@@ -345,7 +347,7 @@ export class Reader {
     this.talk.settle(this.root.querySelector('.thread .feed'))
     this.overview.settle(this.root)
     if (places) {
-      moveFrom(places, this.root)
+      moveFrom(places, this.arrived, this.root)
       arrive(this.arrived, this.root)
     }
     this.arrived = []

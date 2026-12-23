@@ -63,12 +63,17 @@ export async function expectAccessible(page: Page): Promise<void> {
       ),
     )
     .toBe(0)
-  const { violations } = await new AxeBuilder({ page })
+  const { violations, incomplete } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze()
   expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((n) => n.target) }))).toEqual(
     [],
   )
+  // Text in the same colour as what's behind it is only something for a person to check, says axe.
+  const unseen = incomplete
+    .flatMap(({ nodes }) => nodes)
+    .filter(({ any }) => any.some(({ data }) => data?.messageKey === 'equalRatio'))
+  expect(unseen.map(({ target }) => target)).toEqual([])
 }
 
 export type View = 'Overview' | 'Board' | 'List' | 'Messages' | 'Brief'

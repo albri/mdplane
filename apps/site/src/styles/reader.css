@@ -82,6 +82,7 @@
   /* With no lines around them, lists run out into the ground instead of being cut off by it. */
   .lists,
   .cards,
+  .working,
   .brief,
   .rd-main .feed {
     mask-image: linear-gradient(
@@ -540,34 +541,34 @@
   /* ---------- board ---------- */
   /* Each task is a plate on the ground, made of what it's come to: an outline while it's planned,
      white while it's worked on, amber while someone has to answer, and part of the ground once it's
-     done. What needs an answer goes across the top. */
+     done. */
   .board {
     flex: 1;
     display: grid;
-    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
     padding: 0 10px;
   }
   .col {
-    grid-row: 2;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
   }
-  .col[data-column='asks'] {
-    grid-area: 1 / 1 / 2 / -1;
-    display: grid;
-    grid-template: auto minmax(0, 1fr) / subgrid;
-    max-height: 40cqh;
-  }
-  .col[data-column='asks'] > * {
-    grid-column: 1 / -1;
+  /* What needs an answer and what's in progress share a column, and its scroll. */
+  .working {
+    min-width: 0;
+    overflow: hidden auto;
+    scrollbar-width: thin;
   }
   .col-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
     align-items: baseline;
     gap: 8px;
     padding: 14px 10px 4px;
+    background: var(--ground);
     font-size: var(--text-heading);
   }
   .col-head :is(h2, h3, h4) {
@@ -580,9 +581,11 @@
     color: var(--on-ground-2);
   }
   .cards {
+    /* For a card on its way out. */
+    position: relative;
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    overflow: hidden auto;
     display: grid;
     align-content: start;
     gap: 8px;
@@ -590,10 +593,16 @@
     padding: 8px 10px 20px;
     scrollbar-width: thin;
   }
-  /* In line with the columns under them, which are 20px apart. */
-  .col[data-column='asks'] .cards {
-    grid-template-columns: subgrid;
-    column-gap: 20px;
+  .working .cards {
+    overflow: visible;
+    mask-image: none;
+  }
+  /* The reader keeps the cards being read where they are by itself. */
+  :is(.board, .working, .cards) {
+    overflow-anchor: none;
+  }
+  .working [data-column='asks'] .cards {
+    padding-bottom: 6px;
   }
   .cards .none {
     padding: 6px 0;
@@ -606,14 +615,13 @@
     color: var(--on-ground-2);
   }
   .card {
-    /* Said again here for a card on its way to another column, which is outside the reader. */
     --ink: var(--on-ground);
     --ink-2: var(--on-ground-2);
     --ink-3: var(--on-ground-2);
     --edge: #ffffff8c;
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr);
-    gap: 4px 12px;
+    column-gap: 12px;
     align-content: start;
     width: 100%;
     padding: 12px 14px 12px 12px;
@@ -629,6 +637,10 @@
   }
   .card > * {
     grid-column: 2;
+  }
+  /* Not a gap, which the rows the drawing spans and nothing's in would have too. */
+  .card > .card-title ~ * {
+    margin-top: 4px;
   }
   .card > .task-stack {
     grid-area: 1 / 1 / span 5;
@@ -684,13 +696,6 @@
   .card:focus-visible {
     outline: 2.5px solid var(--on-ground);
     outline-offset: 1.5px;
-  }
-  /* A card on its way to another column, above the columns that would clip it. */
-  .card.is-crossing {
-    position: fixed;
-    z-index: 40;
-    margin: 0;
-    box-shadow: var(--shadow-lift);
   }
   .card-title {
     font-weight: 600;
@@ -765,6 +770,12 @@
     font-size: var(--text-caption);
     color: var(--ink-2);
   }
+  .card-asks > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
   .card-asks b {
     font-weight: 600;
     color: var(--ink);
@@ -791,19 +802,21 @@
   .more-cards {
     display: none;
   }
-  /* What a question is about, beside it. */
+  /* What a question is about. It's a link of its own, so it lies over the card and isn't in it. */
   .ask-link {
+    position: absolute;
+    bottom: 11px;
+    left: 69px;
     display: flex;
     align-items: center;
     gap: 4px;
-    max-width: 220px;
-    padding: 6px 8px 6px 12px;
-    border: 1px solid var(--line-strong);
+    max-width: 180px;
+    padding: 2px 6px 2px 10px;
+    border: 1px solid var(--on-ask-2);
     border-radius: var(--radius-sm);
-    background: var(--page);
     font-size: var(--text-caption);
     font-weight: 600;
-    color: var(--ink);
+    color: var(--on-ask);
     text-decoration: none;
   }
   .ask-link span {
@@ -812,24 +825,24 @@
     white-space: nowrap;
   }
   .ask-link:hover {
-    border-color: var(--action);
-    color: var(--action);
+    border-color: var(--on-ask);
+    background: var(--ask-hover);
+  }
+  .ask-link:focus-visible {
+    outline-color: var(--on-ask);
   }
   .ask-link svg {
     flex: none;
   }
-
   [data-column='asks'] li {
     position: relative;
-    display: grid;
   }
-  [data-column='asks'] li:has(.ask-link) .card {
-    padding-bottom: 52px;
+  /* It shares the last line with the number, unless the file's name is there. */
+  [data-column='asks'] li:has(.ask-link) .card-foot {
+    min-height: 26px;
   }
-  [data-column='asks'] .ask-link {
-    position: absolute;
-    bottom: 12px;
-    left: 69px;
+  [data-column='asks'] li:has(.ask-link):has(.card-place) .card {
+    padding-bottom: 44px;
   }
 
   /* The same tasks as a list: one scroll, and the width to read a title on a line or two. */
@@ -837,24 +850,16 @@
     .board.is-list {
       display: flex;
       flex-direction: column;
-      overflow-y: auto;
+      overflow: hidden auto;
       padding-bottom: 32px;
     }
-    .is-list .col {
+    .is-list > * {
       flex: none;
-      max-height: none;
     }
-    .is-list [data-column='claimed'] {
+    .is-list .working {
       order: -1;
-    }
-    .is-list [data-column='asks'] {
-      order: -2;
-    }
-    .is-list .col-head {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      background: var(--ground);
+      overflow: visible;
+      mask-image: none;
     }
     .is-list .cards {
       flex: none;
@@ -863,29 +868,34 @@
       overflow: visible;
       padding-bottom: 6px;
     }
-    .is-list .col:not([data-column='asks']) .card {
+    .is-list .card {
       grid-template-columns: 44px auto minmax(0, 1fr) 190px auto;
       padding-block: 8px;
     }
-    .is-list .col:not([data-column='asks']) .card > * {
+    .is-list .card > * {
       grid-column: 2 / 4;
     }
     /* The step it's on and the file it's in share a line. */
-    .is-list .col:not([data-column='asks']) .card > .progress {
+    .is-list .card > .progress {
       grid-column: 2;
     }
-    .is-list .col:not([data-column='asks']) .card > .progress + .card-place {
+    .is-list .card > .progress + .card-place {
       grid-column: 3;
     }
-    .is-list .col:not([data-column='asks']) .card > .task-stack {
+    .is-list .card > .task-stack {
       grid-column: 1;
       align-self: center;
       width: 38px;
     }
-    .is-list .col:not([data-column='asks']) .card-foot {
+    .is-list .card-foot {
       grid-area: 1 / 4 / span 5 / -1;
       align-self: center;
       width: 290px;
+      margin: 0;
+    }
+    /* The number is at the end of the row here, so there's no last line to share. */
+    .is-list li:has(.ask-link) .card {
+      padding-bottom: 44px;
     }
     .is-list .card-say {
       max-width: 84ch;
@@ -1556,25 +1566,19 @@
     .board {
       display: flex;
       flex-direction: column;
-      overflow-y: auto;
+      overflow: hidden auto;
       padding: 0 8px 24px;
     }
-    .col[data-column] {
+    .board > * {
       flex: none;
-      max-height: none;
     }
-    .col[data-column='claimed'] {
+    .working {
       order: -1;
-    }
-    .col[data-column='asks'] {
-      order: -2;
+      overflow: visible;
+      mask-image: none;
     }
     .col-head {
-      position: sticky;
-      top: 0;
-      z-index: 1;
       padding: 16px 8px 8px;
-      background: var(--ground);
     }
     .cards {
       overflow: visible;

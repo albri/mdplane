@@ -342,6 +342,81 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
   await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
 })
 
+// Cards used to snap to a new place when another entry arrived while they were moving, and everything
+// under a row that joined a section of the list jumped down by it.
+for (const view of ['Board', 'List'] as const) {
+  it(`the ${view.toLowerCase()} moves from where it was, and keeps what is being read in place`, async ({
+    page,
+    request,
+    shared,
+    files,
+  }) => {
+    const path = named(`moves-${view.toLowerCase()}`)
+    await files({ [path]: '# Brief' })
+    const post = async (type: string, more: object) => {
+      const data = { path, type, author: 'codex@ci', ...more }
+      const response = await request.post(`${shared.append}/appends`, { data })
+      expect(response.status()).toBe(201)
+      return zAppendResult.parse(await response.json())
+    }
+    const tasks: number[] = []
+    for (let i = 1; i <= 16; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- tasks are numbered in order
+      tasks.push((await post('task', { body: `Task ${i}` })).entry.seq)
+    }
+    const [first = 0, second = 0, third = 0] = tasks
+    await post('claim', { ref: first })
+    // Holds every movement at its start, so a card is seen where it sets off from.
+    await page.addInitScript(() => {
+      // oxlint-disable-next-line typescript/unbound-method -- it's called on the element again
+      const { animate } = Element.prototype
+      Element.prototype.animate = function (...options) {
+        const animation = animate.apply(this, options)
+        if (Reflect.has(window, 'held')) animation.pause()
+        return animation
+      }
+    })
+    await page.goto(`${shared.read}#${path}`)
+    const { card, column, show } = reader(page)
+    await show(view)
+    await expect(card(third)).toBeVisible()
+    // Where every card and heading is, but for cards that have gone to another column.
+    const tops = async (...gone: number[]) => {
+      const all = await page.locator('.card[data-task], .col-head').evaluateAll((els) =>
+        els.map((el): [string, number] => {
+          const name = el.dataset.task ?? el.textContent.replace(/\d+/, '').trim()
+          return [name, Math.round(el.getBoundingClientRect().top)]
+        }),
+      )
+      return Object.fromEntries(all.filter(([name]) => !gone.includes(Number(name))))
+    }
+
+    await page.evaluate(() => Reflect.set(window, 'held', true))
+    const before = await tops()
+    await post('claim', { ref: second })
+    await expect(column('claimed').locator('.card')).toHaveCount(2)
+    expect(before).toMatchObject(await tops(second))
+    // They're all on their way now, and set off again from where they are.
+    await post('claim', { ref: third })
+    await expect(column('claimed').locator('.card')).toHaveCount(3)
+    expect(before).toMatchObject(await tops(second, third))
+
+    // Scrolled down, there's nothing to move: the page goes with what's being read.
+    await page.reload()
+    await expect(column('claimed').locator('.card')).toHaveCount(3)
+    const read = card(tasks[12] ?? 0)
+    await read.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    const top = await read.evaluate((el) => el.getBoundingClientRect().top)
+    await post('claim', { ref: tasks[3] })
+    await expect(column('claimed').locator('.card')).toHaveCount(4)
+    await expect
+      .poll(async () =>
+        Math.abs((await read.evaluate((el) => el.getBoundingClientRect().top)) - top),
+      )
+      .toBeLessThan(2)
+  })
+}
+
 it.describe('a question', () => {
   // Someone else's answer gets there first.
   it.use({ failing: [/\/appends$/] })
