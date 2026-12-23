@@ -129,7 +129,7 @@
     stroke-width: 5;
   }
 
-  /* ---------- the model ---------- */
+  /* ---------- the model, on the card that links to the site show ---------- */
   .model {
     display: block;
     overflow: visible;
@@ -137,37 +137,6 @@
   .sheet {
     fill: #ffffff;
     fill-opacity: 0.1;
-  }
-  /* It's put together once, as the page opens: the file lands, its link is drawn, the agents arrive
-     by it and their first lines slide out. */
-  @media (prefers-reduced-motion: no-preference) {
-    #model-file {
-      animation: land 700ms var(--ease) both;
-    }
-    .model > .shadow {
-      animation: appear-late 700ms var(--ease) both;
-    }
-    .model > .wire {
-      animation: draw 900ms 350ms var(--ease) backwards;
-    }
-    #model-agents > g {
-      animation: land 500ms calc(550ms + var(--order, 0) * 90ms) var(--ease) both;
-    }
-    #model-agents > :nth-child(2) {
-      --order: 1;
-    }
-    #model-agents > :nth-child(3) {
-      --order: 2;
-    }
-    #model-agents > :nth-child(4) {
-      --order: 3;
-    }
-    #model-agents > :nth-child(5) {
-      --order: 4;
-    }
-    #model-log {
-      animation: slide-out 700ms 1000ms var(--ease) both;
-    }
   }
   .model text {
     font-size: 13.75px;
@@ -188,12 +157,7 @@
     font: 400 15px var(--font-mono);
     fill: #ffffff;
   }
-  /* The log's rows, counted from the newest. When a line arrives the others move up one, and the
-     oldest goes into the file. */
-  .line {
-    transform: translate(69.3px, 40px);
-    transition: transform 700ms cubic-bezier(0.5, 0, 0.1, 1);
-  }
+  /* The log's rows, counted from the newest. */
   .line:nth-last-child(2) {
     transform: translate(138.6px, 80px);
   }
@@ -279,23 +243,6 @@
   @keyframes appear-late {
     from {
       opacity: 0;
-    }
-  }
-  @keyframes draw {
-    from {
-      stroke-dasharray: 1;
-      stroke-dashoffset: 1;
-    }
-    to {
-      stroke-dasharray: 1;
-      stroke-dashoffset: 0;
-    }
-  }
-  /* From under the brief, one row up. */
-  @keyframes slide-out {
-    from {
-      opacity: 0;
-      transform: translate(-69.3px, -40px);
     }
   }
 

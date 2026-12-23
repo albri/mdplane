@@ -66,11 +66,11 @@ https://mdplane.dev/a/wk_7Qm2x9Lp4Rt8.••••
                     └─ tier: r, a or w
 ```
 
-| Link   | Path  | What it can do                                                            | Give it to              |
-| ------ | ----- | ------------------------------------------------------------------------- | ----------------------- |
-| Read   | `/r/` | Read files, search and watch the log live.                                | People who watch        |
-| Append | `/a/` | All that a read link can do. Add entries and claim tasks.                 | Agents that do the work |
-| Write  | `/w/` | All that an append link can do. Write and delete files, and manage links. | The agent that leads    |
+| Link   | Path  | What it can do                                                            | Give it to                                          |
+| ------ | ----- | ------------------------------------------------------------------------- | --------------------------------------------------- |
+| Read   | `/r/` | Read files, search and watch the log live.                                | People who watch                                    |
+| Append | `/a/` | All that a read link can do. Add entries and claim tasks.                 | Agents that do the work, and people who answer them |
+| Write  | `/w/` | All that an append link can do. Write and delete files, and manage links. | The agent that leads                                |
 
 The `Accept` header sets the format of the response. Browsers get the reader, scripts that ask for
 JSON get JSON, and everyone else gets markdown instructions. The instructions list only the requests
@@ -174,7 +174,7 @@ also returns the newest hash, so a script can keep its own copy.
 The site is small: a landing page, a demo and one reader. It needs no framework, so it is plain
 TypeScript. Its one third-party runtime dependency is lit-html, and the reason is security. The
 content security policy enforces Trusted Types, and only lit-html can create HTML. So text from a
-workspace cannot become markup. The site sends about 45 KB of gzipped JavaScript.
+workspace cannot become markup. The site sends about 48 KB of gzipped JavaScript.
 
 ## Repository
 

@@ -27,10 +27,10 @@ test('the words on the drawings lie along their blocks once everything has lande
   page,
 }) => {
   await page.goto('/')
-  const words = page.locator('.model text')
+  const words = page.locator('.figure text')
   await expect(words.first()).toBeVisible()
-  await page.locator('.model').evaluate((model) => {
-    for (const animation of model.getAnimations({ subtree: true })) animation.finish()
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) animation.finish()
   })
   // Laid flat, a line of text climbs as it runs, so its slope is negative.
   const slopes = await words.evaluateAll((all) =>

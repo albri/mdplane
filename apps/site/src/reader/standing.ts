@@ -71,7 +71,7 @@ export function standing(
     @click=${toggle}
   >
     <span class="live" data-status=${live ? status : 'recorded'}
-      >${live ? LIVE[status] : 'Recorded'}</span
+      >${live ? LIVE[status] : 'Sample'}</span
     >
     <span class="standing-note">${note(verdict, entries)}</span>
   </button>`

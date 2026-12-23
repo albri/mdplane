@@ -1,12 +1,10 @@
-// The reader on the landing page, which plays the sample session.
-import { post } from './art.ts'
-import { $, motionOK } from './dom.ts'
+// The session that plays on the landing page, in the picture at the top and in the reader under it.
+import { $, $$ } from './dom.ts'
+import { Hero } from './hero.ts'
 import { Playback, type PlaybackState } from './playback.ts'
-import { Reader } from './reader/reader.ts'
-import type { Sample } from './sample.ts'
+import { isView, Reader } from './reader/reader.ts'
 
-// Where the sample opens: the brief and its tasks are written, and the first agent has just started.
-// The model at the top of the page is drawn with the last two of these entries, shortened.
+// The job is planned and the first few agents have started.
 const OPENING = 6
 
 const PLAY: Record<PlaybackState, string> = {
@@ -15,30 +13,35 @@ const PLAY: Record<PlaybackState, string> = {
   ended: 'Play again',
 }
 
-// `orderOf` is where an agent comes among those in the sample, which sets its colour.
-export function initStage(sample: Sample, orderOf: (name: string) => number): void {
+export async function initStage(): Promise<void> {
+  const stage = $('#stage')
   const playButton = $('#stage-play')
-
   const reader = new Reader($('#stage-reader'), { level: 3 })
-  const playback = new Playback(reader, sample, {
-    changed: (state) => {
-      playButton.textContent = PLAY[state]
-    },
-    played: (entry) => post(entry, orderOf(entry.author)),
+  const hero = new Hero($('#hero-picture'), (task) => {
+    stage.scrollIntoView()
+    reader.open(task)
   })
-  // Plays while the board or the model above it is on screen, until someone pauses it. With less
-  // motion asked for, the session opens finished instead.
-  let wanted = motionOK()
-  playback.load(wanted ? OPENING : sample.log.length)
+  const playback = new Playback([hero, reader], (state) => {
+    playButton.textContent = PLAY[state]
+  })
+  await playback.start(OPENING)
 
-  playButton.addEventListener('click', () => {
+  // Plays while either is on screen, until someone pauses it.
+  let wanted = true
+  playButton.addEventListener('click', async () => {
     wanted = playback.state !== 'playing'
-    if (!wanted) playback.pause()
-    else {
-      if (playback.state === 'ended') playback.load(OPENING)
-      playback.play()
-    }
+    if (!wanted) return playback.pause()
+    if (playback.state === 'ended') await playback.start(OPENING)
+    playback.play()
   })
+
+  for (const button of $$('#stage-views button')) {
+    button.addEventListener('click', () => {
+      const { view, file } = button.dataset
+      if (isView(view)) reader.setView(view, file)
+      stage.scrollIntoView()
+    })
+  }
 
   const seen = new Set<Element>()
   const onScreen = new IntersectionObserver((changes) => {

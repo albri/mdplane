@@ -5,7 +5,7 @@ test.use({ opensOn: 'overview' })
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/demo')
+  await page.goto('/demo?session=release-2-4')
   await expect(reader(page).checked).toHaveText(/21 entries checked/)
 })
 

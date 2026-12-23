@@ -8,6 +8,7 @@ import { $$ } from '../dom.ts'
 import { type Agent, askedIn, type Model, needsAnswer, type Task, titleOf } from '../model.ts'
 import { count } from './format.ts'
 import { type Show, spaced, STATUS } from './parts.ts'
+import type { Place } from './places.ts'
 import { type Label, type Picture, Scene, type Target, type Worker } from './scene.ts'
 import type { Spot } from './solid.ts'
 import { doingOf, stackOf, statusOf } from './stack.ts'
@@ -60,17 +61,22 @@ type Options = {
   wheel: boolean
 }
 
+// Nothing narrowed, and nothing to press but the tasks.
+const PLAIN: Options = {
+  shown: null,
+  pick: () => undefined,
+  close: () => undefined,
+  wheel: false,
+}
+
+type Shown = Pick<Show, 'model' | 'now' | 'current' | 'open'>
+
 export class Overview {
   private scene: Scene | null = null
   private canvas: HTMLCanvasElement | null = null
-  private picture: Picture = { stacks: [], workers: [], current: null, shown: null }
+  private drawing: Picture = { stacks: [], workers: [], current: null, shown: null }
   private tasks = new Map<number, Task>()
-  private options: Options = {
-    shown: null,
-    pick: () => undefined,
-    close: () => undefined,
-    wheel: false,
-  }
+  private options = PLAIN
   private open: (task: number) => void = () => undefined
   // The last task each count led to, so pressing it again leads to the next.
   private readonly visited = new Map<Kind, number>()
@@ -92,50 +98,19 @@ export class Overview {
     document.addEventListener('visibilitychange', () => this.scene?.look())
   }
 
-  template(tasks: Task[], show: Show, options: Options): TemplateResult {
-    const { model } = show
-    this.options = options
-    this.open = show.open
-    this.tasks = new Map(tasks.map((task) => [task.seq, task]))
-    this.picture = {
-      stacks: tasks.map((task) => stackOf(task, model)),
-      workers: workersOf(model.agents(), model, show.now),
-      current: show.current,
-      shown: options.shown,
-    }
-    const seen = tasks.filter(({ seq }) => options.shown?.has(seq) ?? true)
-    const asks = tasks.filter(needsAnswer)
+  template(tasks: Task[], show: Shown, options: Options): TemplateResult {
+    const { shown } = options
+    const seen = tasks.filter(({ seq }) => shown?.has(seq) ?? true)
     const listed = [
-      ...asks,
+      ...tasks.filter(needsAnswer),
       ...seen.filter((task) => isUnfinished(task) && !needsAnswer(task)),
       ...seen.filter((task) => task.status === 'done').toReversed(),
     ].slice(0, LISTED)
-    return html`<section class="overview" aria-label="Overview">
-      <canvas
-        aria-hidden="true"
-        @pointerdown=${this.press}
-        @pointermove=${this.move}
-        @pointerup=${this.release}
-        @pointercancel=${this.release}
-        @pointerleave=${() => this.name(null)}
-        @wheel=${{ handleEvent: this.scroll, passive: false }}
-      ></canvas>
-      <div class="ov-people" aria-hidden="true">
-        ${repeat(
-          asks,
-          (task) => task.seq,
-          (task) =>
-            html`<button
-              type="button"
-              tabindex="-1"
-              data-person=${task.seq}
-              @click=${() => this.open(task.seq)}
-            >
-              ${personIn(task)}
-            </button>`,
-        )}
-      </div>
-      <p class="ov-tip" aria-hidden="true" hidden></p>
+    return html`<section
+      class=${options.wheel ? 'overview is-page' : 'overview'}
+      aria-label="Overview"
+    >
+      ${this.picture(tasks, show, options)}
       <ul class="ov-list" aria-label="Tasks">
         ${repeat(
           listed,
@@ -182,9 +157,58 @@ export class Overview {
     </section>`
   }
 
+  // The drawing by itself, with the names on it. With `places` it's set out by hand, without the lines
+  // between tasks.
+  picture(
+    tasks: Task[],
+    show: Shown,
+    options: Options = PLAIN,
+    places?: ReadonlyMap<number, Place>,
+  ): TemplateResult {
+    const { model } = show
+    this.options = options
+    this.open = show.open
+    this.tasks = new Map(tasks.map((task) => [task.seq, task]))
+    this.drawing = {
+      stacks: tasks.map((task) => ({
+        ...stackOf(task, model),
+        ...(places && { needs: [] }),
+      })),
+      workers: workersOf(model.agents(), model, show.now),
+      current: show.current,
+      shown: options.shown,
+      ...(places && { places }),
+    }
+    return html`<canvas
+        aria-hidden="true"
+        @pointerdown=${this.press}
+        @pointermove=${this.move}
+        @pointerup=${this.release}
+        @pointercancel=${this.release}
+        @pointerleave=${() => this.name(null)}
+        @wheel=${{ handleEvent: this.scroll, passive: false }}
+      ></canvas>
+      <div class="ov-people" aria-hidden="true">
+        ${repeat(
+          tasks.filter(needsAnswer),
+          (task) => task.seq,
+          (task) =>
+            html`<button
+              type="button"
+              tabindex="-1"
+              data-person=${task.seq}
+              @click=${() => this.open(task.seq)}
+            >
+              ${personIn(task)}
+            </button>`,
+        )}
+      </div>
+      <p class="ov-tip" aria-hidden="true" hidden></p>`
+  }
+
   // After each draw, once the canvas is in the page.
   settle(root: HTMLElement): void {
-    const canvas = root.querySelector<HTMLCanvasElement>('.overview canvas')
+    const canvas = root.querySelector<HTMLCanvasElement>('.overview > canvas')
     if (canvas !== this.canvas) {
       this.scene?.stop()
       this.watching.disconnect()
@@ -194,21 +218,29 @@ export class Overview {
     }
     if (!this.scene) return
     this.fit()
-    this.scene.show(this.picture)
+    this.scene.show(this.drawing)
   }
 
   // Keeps the picture clear of the counts under it, and of a thread that lies over it.
   private fit(): void {
     const { canvas } = this
-    if (!canvas) return
+    const parent = canvas?.parentElement
+    if (!parent) return
     const { width, height, right } = canvas.getBoundingClientRect()
     const thread = canvas.closest('.reader')?.querySelector('.thread')?.getBoundingClientRect()
     const over = thread ? Math.max(0, right - thread.left) : 0
     const edge = width > 640 ? 36 : 12
-    const bar = canvas.parentElement?.querySelector('.ov-bar')?.clientHeight ?? 0
+    const bar = parent.querySelector('.ov-bar')?.clientHeight ?? 0
     // A thread over all of it leaves nothing to keep clear.
     const free = over < width * 0.7 ? over : 0
-    this.scene?.resize(width, height, { top: 24, right: edge + free, bottom: bar + 8, left: edge })
+    // Where it runs on past what stands on it, the page pads it.
+    const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(parent)
+    this.scene?.resize(width, height, {
+      top: 24 + parseFloat(paddingTop),
+      right: edge + free + parseFloat(paddingRight),
+      bottom: bar + 8 + parseFloat(paddingBottom),
+      left: edge + parseFloat(paddingLeft),
+    })
   }
 
   // Puts each person's name over the task that waits for them.
@@ -301,7 +333,7 @@ export class Overview {
     if (event.type === 'pointercancel') return
     const target = scene.find([event.offsetX, event.offsetY])
     if (target?.seq !== undefined) this.open(target.seq)
-    else if (this.picture.current !== null) this.options.close()
+    else if (this.drawing.current !== null) this.options.close()
     // A file's ground leads to it, and anywhere else leads back out.
     else this.options.pick(target?.path ?? '')
     scene.recentre()

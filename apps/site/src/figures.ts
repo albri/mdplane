@@ -48,7 +48,7 @@ const pattern = `<svg class="grid-source" width="0" height="0" aria-hidden="true
 const grid = (id: string) =>
   `<svg class="grid" aria-hidden="true"><rect width="100%" height="100%" fill="url(#${id})" /></svg>`
 
-// ---------- the model at the top of the page ----------
+// ---------- the model on the card that links to the site show ----------
 
 // Where each agent stands, and the line they all join the file by.
 const STATIONS = [-0.5, 1.25, 3, 4.75, 6.5]
@@ -71,18 +71,14 @@ const model = drawing(
     line([TRUNK, -0.05], [TRUNK, 6.95]) +
       line([TRUNK, 6.5], [0, 6.5]) +
       STATIONS.map((y) => line([TRUNK, y + 0.45], [-3.2, y + 0.45])).join(''),
-    // So the stylesheet can draw it from end to end.
-    ' pathLength="1"',
   ),
-  `<g id="model-log">${entry(0, 'le', 'Update the API reference.', 4.7)}${entry(1, 'co', 'Taking this.', 2.6)}</g>`,
+  `<g>${entry(0, 'le', 'Update the API reference.', 4.7)}${entry(1, 'co', 'Taking this.', 2.6)}</g>`,
   shadow([0, 0], 7, 3),
-  // They land as one. Text that moves by itself loses its angle in Safari, where an animation of
-  // `transform` replaces the attribute that lays it flat.
-  `<g id="model-file">${block('is-paper', [0, 0], [7, 3, 0.9])}${words('title', [0.65, 1.9, 0.9], '<tspan>#</tspan> Release 2.4')}</g>`,
-  `<g id="model-agents">${STATIONS.map(
-    (y, order) =>
-      `<g data-y="${y}">${shadow([-4, y], 0.9, 0.9)}${agent(order, [-4, y], [0.9, 0.9, 0.9])}</g>`,
-  ).join('')}</g>`,
+  block('is-paper', [0, 0], [7, 3, 0.9]),
+  words('title', [0.65, 1.9, 0.9], '<tspan>#</tspan> Release 2.4'),
+  STATIONS.map(
+    (y, order) => shadow([-4, y], 0.9, 0.9) + agent(order, [-4, y], [0.9, 0.9, 0.9]),
+  ).join(''),
 )
 
 // ---------- how it works ----------

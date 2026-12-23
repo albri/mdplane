@@ -28,7 +28,9 @@ what keeps appends ordered and claims safe without locks.
   drawn from the log by `src/model.ts`. The overview is a canvas: `stack.ts`
   turns a task into a stack with a block for each step, `places.ts` decides
   where it stands and `scene.ts` draws it. The board draws the same stacks as
-  SVG with `blocks.ts`. `src/figures.ts` draws the site's isometric
+  SVG with `blocks.ts`. `src/crew.ts` plays the job in `src/job.ts` with made-up
+  agents that follow the real rules, and `/` and `/demo` show it. The short
+  recorded session that `/` explains is `src/sample.ts`. `src/figures.ts` draws the site's isometric
   figures as SVG with `src/iso.ts`, and the build writes them into the pages as
   `{{> figure-name}}`. `sw/sw.ts` is the service worker, which only shows push
   notifications. `pnpm build` bundles everything into `dist/`,

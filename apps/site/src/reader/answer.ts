@@ -52,9 +52,9 @@ export class Answers {
   }
 
   template(session: Session, task: Task, sent: () => void): TemplateResult | typeof nothing {
-    if (!needsAnswer(task) || session.mode !== 'live') return nothing
+    const { answer, mode } = session
+    if (!needsAnswer(task) || (mode !== 'live' && !answer)) return nothing
     const { asked, question } = askedIn(task)
-    const { answer } = session
     if (!answer) {
       return html`<p class="answer">
         This link can only read. Tell your agent the answer, or open an append link to give it here.
