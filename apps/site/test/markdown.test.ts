@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { linesOf, parse, parseInline } from '../src/markdown.ts'
+import { linesOf, numbersIn, parse, parseInline } from '../src/markdown.ts'
 
 const text = (t: string) => [{ type: 'text', text: t }]
 const paragraph = (t: string) => ({ type: 'paragraph', children: text(t) })
@@ -319,4 +319,22 @@ describe('the markdown parser', () => {
       { type: 'link', href: '/y', children: text('https://x.dev') },
     ])
   })
+})
+
+const names = (line: string) => numbersIn(line).map(({ name }) => name)
+
+test('a number is an entry only when the text says so', () => {
+  expect(names('See entry #43, then task #4.')).toEqual(['#43', '#4'])
+  expect(names('Tasks #3, #4 and #5, or entries #6, and #7')).toEqual([
+    '#3',
+    '#4',
+    '#5',
+    '#6',
+    '#7',
+  ])
+  // Pull requests and issues, which agents write about all the time.
+  expect(names('Merge #10, #8 and Helm #1507. PR #12 closes issue #9.')).toEqual([])
+  expect(names('After task #4, merge #10. subtask #2')).toEqual(['#4'])
+  const line = 'See entry #43.'
+  expect(numbersIn(line).map(({ at }) => line.slice(at))).toEqual(['#43.'])
 })

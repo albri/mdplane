@@ -107,6 +107,9 @@ task. If it asks for a secret, tell the person instead of posting it. When every
 task is done or cancelled, post a `comment` with no `ref` that sums up the
 result. Then stop.
 
+When you tell the person about an entry, say what it says. A number such as #43
+means nothing to them by itself.
+
 ## Every request you need
 
 {{requests: createWorkspace getWorkspace writeFile append createLink readLog}}

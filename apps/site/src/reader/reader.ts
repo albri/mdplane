@@ -15,11 +15,12 @@ import {
   Model,
   type Session,
   type Task,
+  titleOf,
 } from '../model.ts'
 import { switchNotifications } from '../notify.ts'
 import { Board } from './board.ts'
 import { brief } from './brief.ts'
-import { feed, type Filter, type Row, taskMatches } from './feed.ts'
+import { feed, type Filter, numberIn, type Row, taskMatches } from './feed.ts'
 import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
 import { messages } from './messages.ts'
@@ -66,6 +67,7 @@ export class Reader {
   private query = ''
   private version: number | null = null
   private task: number | null = null
+  private sought: number | null = null
   private expanded = new Set<number>()
   private detailed = false
   private notice: string | null = null
@@ -123,6 +125,7 @@ export class Reader {
     this.agent = null
     this.query = ''
     this.task = null
+    this.sought = null
     this.expanded = new Set()
     this.notice = null
     this.announcement = ''
@@ -216,6 +219,7 @@ export class Reader {
 
   // What the views list has changed, so each starts from its beginning.
   private restart(): void {
+    this.sought = null
     this.board.reset()
     this.feed.reset()
     this.draw()
@@ -224,8 +228,33 @@ export class Reader {
   private open(task: number): void {
     if (task !== this.task) this.talk.reset()
     this.task = task
+    this.sought = null
     // The panel is far from the card in the page, so focus follows the eye to it.
     this.focus = '.thread'
+    this.draw()
+  }
+
+  // Shows an entry where it was posted: in its task's thread, or else among the messages.
+  private readonly go = (seq: number): void => {
+    const { model } = this
+    const entry = model.entry(seq)
+    if (!entry) return
+    const task = entry.type === 'task' ? seq : entry.ref
+    if (task !== null && model.has(task)) {
+      this.open(task)
+      this.talk.seek(seq)
+    } else {
+      // Whatever narrows the messages could leave it out.
+      if (!inScope(this.scope, entry.path)) this.pick({ scope: entry.path })
+      this.agent = null
+      this.query = ''
+      this.task = null
+      this.setView('messages')
+      this.feed.seek(seq)
+      this.focus = '.rd-main .feed'
+    }
+    this.sought = seq
+    this.announcement = `#${seq}. ${describe(entry)}.`
     this.draw()
   }
 
@@ -282,6 +311,8 @@ export class Reader {
       place: (path) => (path === scope ? '' : path.slice(folder.length)),
       current: this.task,
       open: (task) => this.open(task),
+      sought: this.sought,
+      go: this.go,
       expanded: this.expanded,
       expand: (seq) => {
         this.feed.hold()
@@ -371,7 +402,7 @@ export class Reader {
             ? this.main(
                 html`${alarm(verdict)}${this.bar(scope)}`,
                 html`<div class="rd-view" data-view=${this.showing(scope)}>
-                  ${keyed(shown, this.content(session, scope, shown, show))}
+                  ${this.found()} ${keyed(shown, this.content(session, scope, shown, show))}
                 </div>`,
               )
             : this.main(nothing, html`<p class="notice" role="status">${this.notice}</p>`)
@@ -417,8 +448,30 @@ export class Reader {
             </button>`,
         )}
       </div>
-      ${searchField(search, (text) => this.search(text))}
+      ${searchField(
+        search,
+        (text) => this.search(text),
+        () => {
+          const seq = numberIn(this.query.trim())
+          if (seq !== null) this.go(seq)
+        },
+      )}
     </div>`
+  }
+
+  // The entry a search asks for by its number. It may not be about a task, and then the board has
+  // nothing to show for it.
+  private found(): TemplateResult | typeof nothing {
+    const seq = numberIn(this.query.trim())
+    const entry = seq === null ? null : this.model.entry(seq)
+    if (!entry) return nothing
+    const { author, body } = entry
+    return html`<p class="found">
+      <button type="button" class="linkbtn" @click=${() => this.go(entry.seq)}>
+        Go to #${entry.seq}
+      </button>
+      <span>${body ? `${author}: ${titleOf(body)}` : describe(entry)}</span>
+    </p>`
   }
 
   private content(session: Session, scope: string, shown: string, show: Show): TemplateResult {

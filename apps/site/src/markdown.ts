@@ -358,17 +358,52 @@ export const linesOf = (blocks: Block[]): string[] =>
     }
   })
 
-const inline = (nodes: Inline[]): TemplateResult[] =>
-  nodes.map((node) => {
+// The numbers of log entries that text names, as in "task #4" or "entries #43 and #44". A number on its
+// own isn't one, since agents write about pull requests and issues too.
+const NAMED = /\b(?:tasks?|entry|entries) #\d+(?:(?:,? (?:and|or)|,) #\d+)*/gi
+
+export const numbersIn = (text: string): Array<{ at: number; name: string }> =>
+  Array.from(text.matchAll(NAMED)).flatMap((run) =>
+    Array.from(run[0].matchAll(/#\d+/g), (number) => ({
+      at: run.index + number.index,
+      name: number[0],
+    })),
+  )
+
+// Draws an entry's name, such as "#43", as a way to it, or returns null when there's no such entry.
+export type Refer = (seq: number, name: string) => TemplateResult | null
+
+const seqOf = (name: string) => Number(name.slice(1))
+
+function words(text: string, refer: Refer | undefined): TemplateResult {
+  const parts: unknown[] = []
+  let from = 0
+  for (const { at, name } of refer ? numbersIn(text) : []) {
+    const drawn = refer?.(seqOf(name), name)
+    if (!drawn) continue
+    parts.push(text.slice(from, at), drawn)
+    from = at + name.length
+  }
+  return html`${parts}${text.slice(from)}`
+}
+
+// An entry's name in code, as in "entry `#43`", is still its name.
+const isNamed = (code: string, before: Inline | undefined) =>
+  /^#\d+$/.test(code) && before?.type === 'text' && /\b(?:task|entry) $/i.test(before.text)
+
+const inline = (nodes: Inline[], refer?: Refer): TemplateResult[] =>
+  nodes.map((node, i) => {
     switch (node.type) {
       case 'text':
-        return html`${node.text}`
-      case 'code':
-        return html`<code>${node.text}</code>`
+        return words(node.text, refer)
+      case 'code': {
+        const drawn = isNamed(node.text, nodes[i - 1]) ? refer?.(seqOf(node.text), node.text) : null
+        return drawn ?? html`<code>${node.text}</code>`
+      }
       case 'strong':
-        return html`<strong>${inline(node.children)}</strong>`
+        return html`<strong>${inline(node.children, refer)}</strong>`
       case 'em':
-        return html`<em>${inline(node.children)}</em>`
+        return html`<em>${inline(node.children, refer)}</em>`
       case 'link':
         return html`<a href=${node.href} rel="noopener noreferrer">${inline(node.children)}</a>`
     }
@@ -381,21 +416,21 @@ const box = (done: boolean) =>
 
 // `level` is the heading level a body's top heading takes, so its outline sits inside the page's. A
 // message has none, since its headings say nothing about the page.
-function block(node: Block, level: number | null): TemplateResult {
+function block(node: Block, level: number | null, refer?: Refer): TemplateResult {
   switch (node.type) {
     case 'heading':
       return level === null
-        ? html`<p class="md-h">${inline(node.children)}</p>`
-        : heading(level + node.depth - 1, inline(node.children), {
+        ? html`<p class="md-h">${inline(node.children, refer)}</p>`
+        : heading(level + node.depth - 1, inline(node.children, refer), {
             className: `md-h md-h${node.depth}`,
           })
     case 'paragraph':
-      return html`<p>${inline(node.children)}</p>`
+      return html`<p>${inline(node.children, refer)}</p>`
     case 'list': {
       const items = node.items.map(
         ({ number, done, children }) =>
           html`<li value=${number ?? nothing} class=${done === null ? nothing : 'md-task'}>
-            ${done === null ? nothing : box(done)}${children.map((child) => block(child, level))}
+            ${done === null ? nothing : box(done)}${children.map((child) => block(child, level, refer))}
           </li>`,
       )
       return node.ordered
@@ -407,7 +442,9 @@ function block(node: Block, level: number | null): TemplateResult {
           </ul>`
     }
     case 'quote':
-      return html`<blockquote>${node.children.map((child) => block(child, level))}</blockquote>`
+      return html`<blockquote>
+        ${node.children.map((child) => block(child, level, refer))}
+      </blockquote>`
     case 'table': {
       // Set through a class, since the content security policy allows no `style` attribute.
       const side = (column: number) => {
@@ -419,14 +456,14 @@ function block(node: Block, level: number | null): TemplateResult {
         <table>
           <thead>
             <tr>
-              ${node.head.map((cell, n) => html`<th scope="col" class=${side(n)}>${inline(cell)}</th>`)}
+              ${node.head.map((cell, n) => html`<th scope="col" class=${side(n)}>${inline(cell, refer)}</th>`)}
             </tr>
           </thead>
           <tbody>
             ${node.rows.map(
               (row) =>
                 html`<tr>
-                  ${row.map((cell, n) => html`<td class=${side(n)}>${inline(cell)}</td>`)}
+                  ${row.map((cell, n) => html`<td class=${side(n)}>${inline(cell, refer)}</td>`)}
                 </tr>`,
             )}
           </tbody>
@@ -460,8 +497,8 @@ function parseCached(source: string, key: string | undefined): Block[] {
   return blocks
 }
 
-export const draw = (blocks: Block[], level: number | null): TemplateResult[] =>
-  blocks.map((node) => block(node, level))
+export const draw = (blocks: Block[], level: number | null, refer?: Refer): TemplateResult[] =>
+  blocks.map((node) => block(node, level, refer))
 
 // `key` names the source, such as a write's content hash, so the same body isn't parsed twice.
 export const markdown = (source: string, level = 1, key?: string): TemplateResult[] =>

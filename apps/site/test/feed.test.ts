@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Entry } from '@mdplane/contract/core'
 import { Model } from '../src/model.ts'
-import { feed, type Filter, type Row, thread } from '../src/reader/feed.ts'
+import { feed, type Filter, type Row, taskMatches, thread } from '../src/reader/feed.ts'
 import { CLAUDE, CODEX, entries, LEAD, LINK } from './entries.ts'
 
 const ALL: Filter = { scope: '', agent: null, query: '' }
@@ -25,6 +25,12 @@ const list = (log: Entry[], filter: Partial<Filter> = {}, seen: number | null = 
   shape(feed(new Model(log), { ...ALL, ...filter }, { seen, day: (at) => at.slice(0, 10) })).filter(
     ([kind]) => kind !== 'day',
   )
+
+const tasksFor = (query: string) =>
+  new Model(log)
+    .tasks()
+    .filter((task) => taskMatches(task, { ...ALL, query }))
+    .map(({ seq }) => seq)
 
 const log = entries([
   [0, 'write', LINK],
@@ -74,6 +80,19 @@ describe('the messages', () => {
     // A search finds what was said about a task by the task's own words.
     expect(list(log, { query: 'upgrade' }).at(-1)).toEqual(['message', 9])
     expect(list(log, { query: 'changelog' })).toEqual([['added', 3]])
+  })
+
+  test('narrow to an entry by its number', () => {
+    // One that keeps the lease isn't among the messages, so nothing is found for it.
+    expect(['#9', '#3', '3', '#7', '#99'].map((query) => list(log, { query }))).toEqual([
+      [['message', 9]],
+      [['added', 3]],
+      [['added', 3]],
+      [],
+      [],
+    ])
+    // The task that an entry is about, and none for an entry that's about no task.
+    expect(['#2', '#9', '#10'].map(tasksFor)).toEqual([[2], [2], []])
   })
 
   test('mark what is new since the last visit, unless everything is', () => {

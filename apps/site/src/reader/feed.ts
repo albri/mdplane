@@ -24,12 +24,27 @@ const JOIN_WITHIN = 5 * 60_000
 const says = (text: string | null | undefined, query: string) =>
   text?.toLowerCase().includes(query) ?? false
 
+// The entry a search asks for by its number, as in "#43".
+export function numberIn(query: string): number | null {
+  const digits = /^#?(\d{1,9})$/.exec(query)?.[1]
+  return digits === undefined ? null : Number(digits)
+}
+
+// Whether a row shows the entry with this number.
+export const showsEntry = (row: Row, seq: number): boolean =>
+  row.kind === 'added'
+    ? row.entries.some((entry) => entry.seq === seq)
+    : 'entry' in row && row.entry.seq === seq
+
 // `query` is in lower case.
 export const taskMatches = (task: Task, { agent, query }: Filter) =>
   (agent === null ||
     task.holder === agent ||
     (task.status !== 'open' && task.status !== 'waiting' && task.turn.author === agent)) &&
-  (query === '' || task.thread.some((e) => says(e.body, query) || says(e.author, query)))
+  (query === '' ||
+    task.thread.some(
+      (e) => says(e.body, query) || says(e.author, query) || e.seq === numberIn(query),
+    ))
 
 const soonAfter = (last: Entry, entry: Entry) =>
   Date.parse(entry.at) - Date.parse(last.at) < JOIN_WITHIN
@@ -60,6 +75,7 @@ export function feed(
   { seen, day }: { seen: number | null; day: (at: string) => string },
 ): Row[] {
   const { scope, agent, query } = filter
+  const number = numberIn(query)
   const rows: Row[] = []
   let minute = ''
   let date = ''
@@ -69,7 +85,9 @@ export function feed(
     if (model.renewals.has(entry.seq) || !inScope(scope, entry.path)) continue
     if (agent !== null && entry.author !== agent) continue
     const about = entry.ref === null ? undefined : model.added.get(entry.ref)?.body
-    if (query && ![entry.body, entry.author, about].some((text) => says(text, query))) continue
+    const found =
+      entry.seq === number || [entry.body, entry.author, about].some((text) => says(text, query))
+    if (query && !found) continue
     // Naming a day is slow next to the rest of this, and entries a minute apart share one.
     if (minute === '' || !entry.at.startsWith(minute)) {
       minute = entry.at.slice(0, 16)
