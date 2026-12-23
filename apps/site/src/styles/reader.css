@@ -845,8 +845,9 @@
     padding-bottom: 44px;
   }
 
-  /* The same tasks as a list: one scroll, and the width to read a title on a line or two. */
-  @container reader (width >= 760px) {
+  /* The same tasks as a list: one scroll, and the width to read a title on a line or two. Narrower
+     than this the board is one column too, so the reader leaves the list out. */
+  @container reader (width >= 1020px) {
     .board.is-list {
       display: flex;
       flex-direction: column;
@@ -1666,7 +1667,7 @@
     .found {
       padding-inline: 16px;
     }
-    /* Five views and the search on one row, down to the narrowest phones, where they scroll. */
+    /* Four views and the search on one row, down to the narrowest phones, where they scroll. */
     .tabs {
       min-width: 0;
       gap: 0;
@@ -1675,9 +1676,9 @@
     }
     .tabs button {
       flex: none;
-      /* What the five names measure. */
-      --words: 318px;
-      padding-inline: clamp(4px, calc((100cqw - var(--words)) / 10), 12px);
+      /* What the four names and the search measure. */
+      --words: 294px;
+      padding-inline: clamp(4px, calc((100cqw - var(--words)) / 8), 12px);
     }
     /* An icon until it's used, then what the tabs leave of the bar. */
     .rd-bar .search {
@@ -1704,10 +1705,6 @@
       padding-left: 36px;
       background: var(--dip);
       cursor: auto;
-    }
-    /* With one column either way, the list is the short version: what there is and whose it is. */
-    .is-list :is(.card-say, .card > .progress) {
-      display: none;
     }
     .feed,
     .brief {

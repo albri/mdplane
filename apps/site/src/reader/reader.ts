@@ -44,6 +44,10 @@ const VIEWS = {
 type View = keyof typeof VIEWS
 export const isView = (name = ''): name is View => Object.hasOwn(VIEWS, name)
 
+// Narrower than this the board is one column (styles/reader.css), so it and the list would be the
+// same thing twice.
+const ONE_COLUMN = 1020
+
 // Whoever likes the board or the list better gets it next time too.
 const LAYOUT = 'mdplane-layout'
 const LAYOUTS = ['overview', 'board', 'list'] as const
@@ -94,6 +98,7 @@ export class Reader {
   private date = dateTime()
 
   private view: View = 'board'
+  private narrow = false
   // The file or folder asked for. It may not be there yet, or any more.
   private asked = ''
   private agent: string | null = null
@@ -153,6 +158,13 @@ export class Reader {
       else this.looked.back(this.model.last, Date.now())
       this.draw()
     })
+    // This is told before anything is on screen, so the list never shows where it shouldn't.
+    new ResizeObserver(() => {
+      const narrow = root.clientWidth < ONE_COLUMN
+      if (narrow === this.narrow) return
+      this.narrow = narrow
+      this.paint()
+    }).observe(root)
     // A workspace can take a while to arrive, so the frame doesn't wait for it.
     this.paint()
   }
@@ -336,7 +348,7 @@ export class Reader {
 
   private paint(): void {
     const { session, scope } = this
-    const shown = [this.view, scope, this.agent, this.query].join('\n')
+    const shown = [this.showing(scope), scope, this.agent, this.query].join('\n')
     const drawn = [shown, this.task, this.detailed].join('\n')
     const places = drawn === this.drawn ? placesIn(this.root) : null
     this.drawn = drawn
@@ -496,12 +508,14 @@ export class Reader {
   }
 
   private showing(scope: string): View {
-    return this.view === 'brief' && !this.hasBrief(scope) ? 'board' : this.view
+    if (this.view === 'brief' && !this.hasBrief(scope)) return 'board'
+    // The choice is kept, for when there's room for it again.
+    return this.view === 'list' && this.narrow ? 'board' : this.view
   }
 
   private bar(scope: string): TemplateResult {
     const views = (['overview', 'board', 'list', 'messages', 'brief'] as const).filter(
-      (view) => view !== 'brief' || this.hasBrief(scope),
+      (view) => (view !== 'brief' || this.hasBrief(scope)) && (view !== 'list' || !this.narrow),
     )
     const search = { label: 'Search tasks and messages', hint: 'Search', value: this.query }
     return html`<div class="rd-bar">
@@ -577,7 +591,7 @@ export class Reader {
       case 'board':
       case 'list': {
         const tasks = model.tasks(scope).filter((task) => taskMatches(task, filter))
-        const list = this.view === 'list'
+        const list = this.showing(scope) === 'list'
         return this.board.template(tasks, show, { id, level: level + 1, list, filtered })
       }
       case 'messages': {

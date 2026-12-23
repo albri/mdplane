@@ -350,7 +350,9 @@ for (const view of ['Board', 'List'] as const) {
     request,
     shared,
     files,
+    isMobile,
   }) => {
+    it.skip(isMobile && view === 'List', 'There is no list without room for columns')
     const path = named(`moves-${view.toLowerCase()}`)
     await files({ [path]: '# Brief' })
     const post = async (type: string, more: object) => {
