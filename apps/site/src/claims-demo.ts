@@ -1,7 +1,9 @@
 // The claims demo: agents hop onto the release checklist's tasks. There's room for one on each, so
 // whoever gets there second bounces off and tries the next, and one that goes quiet loses its place.
-import { $, $as, motionOK } from './dom.ts'
-import { eyes, faces, flat, type Size, type Spot } from './iso.ts'
+import { Agent, make, outline } from './agents.ts'
+import { $, $as } from './dom.ts'
+import { faces, flat, type Size, type Spot } from './iso.ts'
+import { all, type Director, later, over, type Play } from './play.ts'
 
 const CUBE = 1.2
 const TASK: Size = [6, 1.7, 0.5]
@@ -17,46 +19,17 @@ const CREW = [
   ['gemini@desktop', 4],
   ['claude@laptop', 2],
 ] as const
+type Who = (typeof CREW)[number]
 
-interface Pose {
-  x: number
-  y: number
-  z: number
-  // Less than nothing is a stretch.
-  squash: number
-  shown: number
-}
-
-const make = (name: string, className = '') => {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', name)
-  el.setAttribute('class', className)
-  return el
-}
-
-const outline = (els: Element[], shapes: string[]) => {
-  for (const [i, el] of els.entries()) el.setAttribute('d', shapes[i] ?? '')
-}
-
-class Agent {
+class Racer extends Agent {
   readonly name: string
-  readonly el = make('g', 'block is-agent')
-  readonly pose: Pose
-  awake = true
-  private readonly parts = ['', '', '', 'eye', 'look'].map((name) => make('path', name))
+  readonly who: Who
 
-  constructor(name: string, colour: number, y: number) {
+  constructor(who: Who, y: number) {
+    const [name, colour] = who
+    super(colour, CUBE, [LANE, y])
+    this.who = who
     this.name = name
-    this.pose = { x: LANE, y, z: 2.4, squash: 0, shown: 0 }
-    this.el.setAttribute('data-colour', String(colour))
-    this.el.append(...this.parts)
-  }
-
-  draw(): void {
-    const { x, y, z, squash, shown } = this.pose
-    const [wide, tall] = [CUBE * (1 + squash * 0.35), CUBE * (1 - squash)]
-    const spot: Spot = [x - (wide - CUBE) / 2, y - (wide - CUBE) / 2, z]
-    outline(this.parts, [...faces(spot, [wide, wide, tall]), ...eyes(spot, wide, this.awake, tall)])
-    this.el.setAttribute('opacity', String(shown))
   }
 }
 
@@ -64,7 +37,7 @@ class Task {
   readonly name: string
   readonly y: number
   // Whoever has claimed it, from the moment they jump.
-  holder: Agent | null = null
+  holder: Racer | null = null
   // How much of the claim is left, once they've landed.
   left = 0
   readonly els: Element[]
@@ -86,7 +59,7 @@ class Task {
     blocks[0]?.setAttribute('class', `block ${left ? 'is-mid' : 'is-planned'}`)
     for (const [i, share] of [1, left].entries()) {
       outline(
-        Array.from(blocks[i]?.children ?? []),
+        blocks[i]?.children ?? [],
         share ? faces([0, this.y], [length * share, depth, height]) : [],
       )
     }
@@ -95,38 +68,18 @@ class Task {
   }
 }
 
-export function initClaimsDemo(): void {
-  const picture = $as(SVGSVGElement, '#claims .figure')
-  const out = $('#claims-out')
+export function race(picture: SVGSVGElement, say: (text: string) => void) {
   const tasks = ['#2', '#4', '#5'].map((name, row) => new Task(name, row))
-  const agents: Agent[] = []
-  let aside: Agent | null = null
+  const agents: Racer[] = []
+  // Whoever goes quiet joins the end, so it isn't the next to come.
+  const away: Who[] = [...CREW]
+  let aside: Racer | null = null
 
   // The file's plate stays.
   picture.replaceChildren(
     ...Array.from(picture.children).slice(0, 1),
     ...tasks.flatMap(({ els }) => els),
   )
-
-  // Presses wait for each other, and hurry the ones before them.
-  let presses = 0
-  const run = (ms: number, step: (k: number) => void) =>
-    new Promise<void>((resolve) => {
-      let k = 0
-      let last: number | null = null
-      const next = (now: number) => {
-        k = Math.min(1, k + (Math.min(50, now - (last ?? now)) * Math.max(1, presses)) / ms)
-        last = now
-        step(k)
-        if (k < 1) requestAnimationFrame(next)
-        else resolve()
-      }
-      if (motionOK()) requestAnimationFrame(next)
-      else {
-        step(1)
-        resolve()
-      }
-    })
 
   // Whoever is further down the picture is in front.
   const arrange = () => {
@@ -136,151 +89,105 @@ export function initClaimsDemo(): void {
       picture.append(...els)
     }
   }
-  const move = (agent: Agent, to: Partial<Pose>, ms: number, high = 0) => {
-    const { pose } = agent
-    const from = { ...pose }
-    return run(ms, (k) => {
-      for (const key of ['x', 'y', 'z', 'squash', 'shown'] as const) {
-        const end = to[key]
-        if (end !== undefined) pose[key] = from[key] + (end - from[key]) * k
-      }
-      if (high) pose.z = from.z + ((to.z ?? from.z) - from.z) * k + high * 4 * k * (1 - k)
-      agent.draw()
-      arrange()
-    })
-  }
-  const land = async (agent: Agent) => {
-    await move(agent, { squash: 0.28 }, 70)
-    await move(agent, { squash: 0 }, 140)
-  }
-  const hop = async (agent: Agent, to: Partial<Pose>, ms: number, high: number) => {
-    await move(agent, { squash: 0.2 }, 80)
-    await move(agent, { ...to, squash: -0.08 }, ms, high)
-  }
 
-  const enter = async (y = 0.25) => {
-    const [name, colour] =
-      CREW.find(([who]) => !agents.some((agent) => agent.name === who)) ?? CREW[0]
-    const agent = new Agent(name, colour, y)
+  const add = (y = 0.25) => {
+    const agent = new Racer(away.shift() ?? CREW[0], y)
+    agent.drawn = arrange
     agents.push(agent)
-    await move(agent, { z: 0, shown: 1 }, 340, 0.6)
-    await land(agent)
     return agent
   }
-  const take = async (agent: Agent, task: Task) => {
+  function* take(agent: Racer, task: Task): Play {
     task.holder = agent
-    await hop(agent, { x: SEAT, y: task.y + 0.25, z: TASK[2] }, 420, 1.3)
+    yield* agent.hop({ x: SEAT, y: task.y + 0.25, z: TASK[2] }, 420, 1.3)
     task.left = 1
     task.draw()
-    await land(agent)
+    yield* agent.land()
   }
-  // Into whoever has it, and back down with its eyes shut. It's straight off again, so it lands on the
-  // crouch before its next hop.
-  const bounce = async (agent: Agent, task: Task) => {
-    await hop(agent, { x: SEAT - CUBE, y: task.y + 0.25, z: 0.9 }, 220, 0.5)
-    agent.awake = false
-    if (task.holder) {
-      const { holder } = task
-      void move(holder, { x: SEAT + 0.16 }, 60).then(() => move(holder, { x: SEAT }, 180))
-    }
-    await move(agent, { x: LANE - 0.4, z: 0 }, 320, 0.6)
-    agent.awake = true
+  function* nudge(agent: Racer): Play {
+    yield* agent.move({ x: SEAT + 0.16 }, 60)
+    yield* agent.move({ x: SEAT }, 180)
   }
-
-  // Tries each task until one is free, and says how that went.
-  const claim = async (agent: Agent): Promise<string> => {
+  // Tries each task until one is free, and says how that went. It's straight off again when it bounces,
+  // so it lands on the crouch before its next hop.
+  function* claim(agent: Racer): Generator<undefined, string, number> {
     const taken: string[] = []
     for (const task of tasks) {
-      // oxlint-disable no-await-in-loop -- it tries them one after another
-      if (taken.length > 0) await hop(agent, { x: LANE, y: task.y + 0.25 }, 240, 0.5)
+      if (taken.length > 0) yield* agent.hop({ x: LANE, y: task.y + 0.25 }, 240, 0.5)
       if (!task.holder) {
-        await take(agent, task)
+        yield* take(agent, task)
         const others = `${taken.join(' and ')} ${taken.length > 1 ? 'are' : 'is'} taken, so `
         return `${taken.length > 0 ? others : ''}${agent.name} claims ${task.name} for 10 minutes.`
       }
-      await bounce(agent, task)
+      yield* agent.hop({ x: SEAT - CUBE, y: task.y + 0.25, z: 0.9 }, 220, 0.5)
+      yield* all(agent.recoil({ x: LANE - 0.4 }), nudge(task.holder))
       taken.push(task.name)
-      // oxlint-enable no-await-in-loop
     }
     aside = agent
-    await hop(agent, { x: ASIDE[0], y: ASIDE[1] }, 300, 0.6)
-    await land(agent)
+    yield* agent.hop({ x: ASIDE[0], y: ASIDE[1] }, 300, 0.6)
+    yield* agent.land()
     return `All three are taken, so ${agent.name} waits.`
   }
-  const lapse = async (task: Task, agent: Agent): Promise<string> => {
-    agent.awake = false
-    agent.draw()
-    say(`${agent.name} goes quiet, and its 10 minutes run out.`)
-    await run(2200, (k) => {
-      task.left = 1 - k
-      task.draw()
-    })
-    task.holder = null
-    await move(agent, { x: LANE + 0.1, z: 0 }, 340, 0.3)
-    await land(agent)
-    await move(agent, { shown: 0 }, 260)
-    agents.splice(agents.indexOf(agent), 1)
-    agent.el.remove()
-    if (!aside) return `${agent.name} went quiet, so ${task.name} is free again.`
-    const next = aside
-    aside = null
-    await take(next, task)
-    return `${agent.name} went quiet, so ${next.name} claims ${task.name}.`
-  }
 
-  const say = (text: string) => {
-    out.textContent = text
-  }
-
-  // The first two go for the same task.
-  let begun = false
-  const begin = async () => {
-    if (begun) return
-    begun = true
-    const [first, second] = await Promise.all([enter(), enter(2)])
-    const [task] = tasks
-    if (!task) return
-    const taking = take(first, task)
-    await run(230, () => {})
-    await Promise.all([taking, claim(second)])
-    say(`${first.name} got to #2 first, so ${second.name} claims #4.`)
-  }
-  const send = async () => say(await claim(aside ?? (await enter())))
-  const quiet = async () => {
-    // The last to claim one, so that everyone has a turn.
-    const agent = agents.findLast((one) => tasks.some(({ holder }) => holder === one))
-    const task = tasks.find(({ holder }) => holder === agent)
-    if (agent && task) say(await lapse(task, agent))
-    else await send()
-  }
-
-  let turns: Promise<unknown> = Promise.resolve()
-  const press = (does: () => Promise<unknown>) => () => {
-    // Only what people ask for is read out.
-    out.ariaLive = 'polite'
-    if (presses > 3) return
-    presses++
-    turns = turns.then(async () => {
-      await begin()
-      await does()
-      presses--
-    })
-  }
-  $('[data-claims="send"]').addEventListener('click', press(send))
-  $('[data-claims="quiet"]').addEventListener('click', press(quiet))
-
-  // They come by themselves the first time all of the picture is in view.
-  if (!motionOK()) {
-    turns = begin()
-    return
-  }
-  const seen = new IntersectionObserver(
-    ([entry]) => {
-      if (!entry?.isIntersecting) return
-      seen.disconnect()
-      turns = turns.then(begin)
+  return {
+    // The first two go for the same task.
+    *begin(): Play {
+      const [first, second] = [add(), add(2)]
+      const [task] = tasks
+      yield* all(first.enter(), second.enter())
+      if (!task) return
+      const claimed = function* (): Play {
+        yield* claim(second)
+      }
+      yield* all(take(first, task), later(230, claimed()))
+      say(`${first.name} got to #2 first, so ${second.name} claims #4.`)
     },
-    { threshold: 0.95 },
-  )
-  seen.observe(picture)
+
+    *send(): Play {
+      const agent = aside ?? add()
+      if (agent !== aside) yield* agent.enter()
+      say(yield* claim(agent))
+    },
+
+    // The last to claim one, so that everyone has a turn.
+    *quiet(): Play {
+      const agent = agents.findLast((one) => tasks.some(({ holder }) => holder === one))
+      const task = tasks.find(({ holder }) => holder === agent)
+      if (!agent || !task) return yield* this.send()
+      agent.awake = false
+      agent.draw()
+      say(`${agent.name} goes quiet, and its 10 minutes run out.`)
+      yield* over(2200, (k) => {
+        task.left = 1 - k
+        task.draw()
+      })
+      task.holder = null
+      yield* agent.move({ x: LANE + 0.1, z: 0 }, 340, 0.3)
+      yield* agent.land()
+      yield* agent.move({ shown: 0 }, 260)
+      agents.splice(agents.indexOf(agent), 1)
+      away.push(agent.who)
+      agent.el.remove()
+      if (!aside) return say(`${agent.name} went quiet, so ${task.name} is free again.`)
+      const next = aside
+      aside = null
+      yield* take(next, task)
+      say(`${agent.name} went quiet, so ${next.name} claims ${task.name}.`)
+    },
+  }
+}
+
+export function initClaimsDemo(director: Director): void {
+  const picture = $as(SVGSVGElement, '#claims .figure')
+  const out = $('#claims-out')
+  const scene = race(picture, (text) => {
+    out.textContent = text
+  })
+  director.show(picture, () => scene.begin())
+  for (const name of ['send', 'quiet'] as const) {
+    $(`[data-claims="${name}"]`).addEventListener('click', () => {
+      // Only what people ask for is read out.
+      out.ariaLive = 'polite'
+      director.press(picture, () => scene[name]())
+    })
+  }
 }

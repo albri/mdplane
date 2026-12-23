@@ -31,8 +31,11 @@ what keeps appends ordered and claims safe without locks.
   SVG with `blocks.ts`. `src/crew.ts` plays the job in `src/job.ts` with made-up
   agents that follow the real rules, and `/` and `/demo` show it. The short
   recorded session that `/` explains is `src/sample.ts`, and `src/tower.ts` is the tower its log falls
-  down as when an old entry is changed: a small simulation of solid blocks. `src/claims-demo.ts` has
-  agents race each other for its tasks. `src/figures.ts` draws the
+  down as when an old entry is changed: a small simulation of solid blocks. Three more
+  pictures on `/` act out how things work: `src/workspace-demo.ts` grows a file into folders,
+  `src/links-demo.ts` has an agent try each kind of link and `src/claims-demo.ts` has agents race for
+  tasks. They're written as plays (`src/play.ts`), which the page runs and the film can run a frame at a
+  time. `src/figures.ts` draws the
   site's isometric figures as SVG with `src/iso.ts`, and the build writes them into the pages as
   `{{> figure-name}}`. `sw/sw.ts` is the service worker, which only shows push
   notifications. `pnpm build` bundles everything into `dist/`,

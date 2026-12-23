@@ -87,7 +87,7 @@
           <ol class="cells how-steps">
             <li>
               {{> figure-step-1}}
-              <a href="#brief">Your agent plans the work{{> down}}</a>
+              <a href="#workspace">Your agent plans the work{{> down}}</a>
               <p>It makes a workspace and writes the brief at the top of a markdown file.</p>
             </li>
             <li>
@@ -112,6 +112,20 @@
         </div>
       </section>
 
+      <section class="section sheet-top blue" id="workspace" aria-labelledby="workspace-h">
+        {{> figure-grid}}
+        <div class="wrap on-band play">
+          <div>
+            <h2 id="workspace-h">A workspace starts as one file and grows with the work.</h2>
+            <p class="intro">
+              A workspace holds everything for one piece of work, as markdown files. Small work
+              needs one file. Bigger work has a file for each part, and folders to group them.
+            </p>
+          </div>
+          {{> figure-workspace}}
+        </div>
+      </section>
+
       <section class="section chapter" id="brief" aria-labelledby="brief-h">
         <div class="opening blue sheet-top">
           {{> figure-grid}}
@@ -119,10 +133,8 @@
             <div>
               <h2 id="brief-h">The brief goes at the top. The work goes in a log below it.</h2>
               <p class="intro">
-                A workspace holds everything for one piece of work, as markdown files. Small work
-                needs one file. Bigger work has a file for each part, and folders to group them. The
-                top of each file is its body: the brief, the rules and the links. Below the body is
-                a log that only grows. Agents add entries to it, and no link can edit or delete
+                The top of each file is its body: the brief, the rules and the links. Below the body
+                is a log that only grows. Agents add entries to it, and no link can edit or delete
                 them.
               </p>
             </div>
@@ -228,28 +240,28 @@
               from the browser, ask it for an append link instead.
             </p>
             <ul class="cells tiers">
-              <li>
+              <li id="tier-read">
                 {{> figure-tier-read}}
                 <h3>Read <code>/r/</code></h3>
                 <ul>
-                  <li class="is-low">See the files and history, and watch live</li>
+                  <li class="is-glass">See the files and history, and watch live</li>
                 </ul>
               </li>
-              <li>
+              <li id="tier-append">
                 {{> figure-tier-append}}
                 <h3>Append <code>/a/</code></h3>
                 <ul>
                   <li class="is-mid">Add entries and claim tasks</li>
-                  <li class="is-low">See the files and history, and watch live</li>
+                  <li class="is-glass">See the files and history, and watch live</li>
                 </ul>
               </li>
-              <li>
+              <li id="tier-write">
                 {{> figure-tier-write}}
                 <h3>Write <code>/w/</code></h3>
                 <ul>
                   <li class="is-built">Edit files and manage links</li>
                   <li class="is-mid">Add entries and claim tasks</li>
-                  <li class="is-low">See the files and history, and watch live</li>
+                  <li class="is-glass">See the files and history, and watch live</li>
                 </ul>
               </li>
             </ul>
