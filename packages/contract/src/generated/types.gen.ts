@@ -172,7 +172,7 @@ export type TaskView = {
      */
     status: 'open' | 'waiting' | 'claimed' | 'stuck' | 'done' | 'cancelled';
     /**
-     * The tasks it needs that aren't done or cancelled yet.
+     * The tasks it needs, or that block it, that aren't done or cancelled yet.
      */
     waitingFor: Array<Seq>;
     /**
@@ -902,8 +902,8 @@ export type AppendErrors = {
      */
     413: Problem;
     /**
-     * `invalid_ref` (the task, or one it needs, doesn't exist in that
-     * file),
+     * `invalid_ref` (the task, or one it needs or blocks, doesn't exist in
+     * that file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
@@ -1122,8 +1122,8 @@ export type SubscribeErrors = {
      */
     404: Problem;
     /**
-     * `invalid_ref` (the task, or one it needs, doesn't exist in that
-     * file),
+     * `invalid_ref` (the task, or one it needs or blocks, doesn't exist in
+     * that file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
@@ -1230,8 +1230,8 @@ export type CreateLinkErrors = {
      */
     409: Problem;
     /**
-     * `invalid_ref` (the task, or one it needs, doesn't exist in that
-     * file),
+     * `invalid_ref` (the task, or one it needs or blocks, doesn't exist in
+     * that file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,
@@ -1283,8 +1283,8 @@ export type RevokeLinkErrors = {
      */
     404: Problem;
     /**
-     * `invalid_ref` (the task, or one it needs, doesn't exist in that
-     * file),
+     * `invalid_ref` (the task, or one it needs or blocks, doesn't exist in
+     * that file),
      * `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
      * left, a folder outside this link's own,

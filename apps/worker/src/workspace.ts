@@ -4,6 +4,7 @@ import { DurableObject } from 'cloudflare:workers'
 import type { output } from 'zod'
 import {
   type AppendResult,
+  blocksOf,
   chainInput,
   deriveTasks,
   type Entry,
@@ -156,7 +157,7 @@ const MIGRATIONS = [
    CREATE TABLE look (at INTEGER NOT NULL, seen INTEGER NOT NULL, next INTEGER);`,
   // 6: how many steps each task has, if any, so that counting them reads no bodies.
   `CREATE TABLE steps (task INTEGER PRIMARY KEY, total INTEGER NOT NULL);`,
-  // 7: the tasks each task needs, if any, as a JSON array.
+  // 7: the tasks each task needs, if any, as a JSON array. A later task that blocks it is added.
   `CREATE TABLE needs (task INTEGER PRIMARY KEY, tasks TEXT NOT NULL);`,
 ]
 
@@ -730,7 +731,8 @@ export class Workspace extends DurableObject<Env> {
         }
         renewing = held
       }
-      if (task.status === 'waiting' && guarded) {
+      // A stuck task can be blocked too, by work found since. Whoever holds one keeps it.
+      if (task.waitingFor.length > 0 && task.status !== 'claimed' && guarded) {
         const needed = task.waitingFor.map((seq) => `#${seq}`).join(', ')
         return fail(409, 'task_waiting', `Task ${ref} can't start until ${needed} is finished.`)
       }
@@ -751,15 +753,37 @@ export class Workspace extends DurableObject<Env> {
       }
     }
     const needs = request.type === 'task' ? needsOf(request.body) : []
-    if (needs.length > LIMITS.needs) {
-      return fail(422, 'invalid_request', `A task can need at most ${LIMITS.needs} others.`)
+    const blocks = request.type === 'task' ? blocksOf(request.body) : []
+    if (needs.length > LIMITS.needs || blocks.length > LIMITS.needs) {
+      const detail = `A task can need at most ${LIMITS.needs} others, and block at most ${LIMITS.needs}.`
+      return fail(422, 'invalid_request', detail)
     }
-    if (needs.length > 0) {
+    if (needs.length > 0 || blocks.length > 0) {
       const tasks = this.tasks(request.path, file.since, Number.MAX_SAFE_INTEGER, now, 0)
-      const missing = needs.find((seq) => !tasks.some((task) => task.seq === seq))
+      const waits = new Map(tasks.map((task) => [task.seq, task.waitingFor]))
+      const missing = [...needs, ...blocks].find((seq) => !waits.has(seq))
       if (missing !== undefined) {
-        const detail = `A task can't need #${missing}, which is not a task in ${request.path}.`
+        const verb = needs.includes(missing) ? 'need' : 'block'
+        const detail = `A task can't ${verb} #${missing}, which is not a task in ${request.path}.`
         return fail(422, 'invalid_ref', detail)
+      }
+      // Everything unfinished that this task would wait for, however far back.
+      const before = new Set(
+        tasks
+          .filter((task) => needs.includes(task.seq) && isUnfinished(task))
+          .map(({ seq }) => seq),
+      )
+      // A set hands over what is added to it on the way, so this follows every need to its end.
+      for (const seq of before) for (const next of waits.get(seq) ?? []) before.add(next)
+      const loop = blocks.find((seq) => before.has(seq))
+      if (loop !== undefined) {
+        const detail = `This task can't block #${loop}, because it would have to wait for #${loop} itself.`
+        return fail(422, 'invalid_request', detail)
+      }
+      const full = blocks.find((seq) => (waits.get(seq) ?? []).length >= LIMITS.needs)
+      if (full !== undefined) {
+        const detail = `Task ${full} already waits for ${LIMITS.needs} others, which is the most it can.`
+        return fail(422, 'invalid_request', detail)
       }
     }
     if (this.logFull()) return this.full()
@@ -784,6 +808,16 @@ export class Workspace extends DurableObject<Env> {
     if (steps > 0) this.sql.exec(`INSERT INTO steps VALUES (?, ?)`, entry.seq, steps)
     if (needs.length > 0) {
       this.sql.exec(`INSERT INTO needs VALUES (?, ?)`, entry.seq, JSON.stringify(needs))
+    }
+    // A view of the log as it was before this entry leaves it out, since it has no such task.
+    for (const seq of blocks) {
+      this.sql.exec(
+        `INSERT INTO needs VALUES (?, ?)
+         ON CONFLICT (task) DO UPDATE SET tasks = json_insert(tasks, '$[#]', ?)`,
+        seq,
+        JSON.stringify([entry.seq]),
+        entry.seq,
+      )
     }
     let lease: Lease | null = null
     if (request.type === 'claim' && ref !== null) {

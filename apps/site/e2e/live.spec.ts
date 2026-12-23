@@ -436,6 +436,20 @@ it('a task that needs another waits for it, and says so', async ({
   await expect(thread.locator('.aside li')).toHaveText('Deploy billing Done')
   await thread.getByRole('button', { name: 'Deploy billing' }).click()
   await expect(thread.getByRole('heading')).toHaveText('Deploy billing')
+
+  // Work found later goes in front of a task that was already open.
+  const fix = await post('task', { body: `Fix the changelog\nBlocks #${second}` })
+  await expect(card).toContainText(`After #${fix}`)
+  // On a phone the thread covers the board.
+  await thread.getByRole('button', { name: 'Close thread' }).click()
+  await card.click()
+  await expect(thread.locator('.aside li')).toHaveText([
+    'Deploy billing Done',
+    'Fix the changelog Open',
+  ])
+  await thread.getByRole('button', { name: 'Fix the changelog' }).click()
+  await expect(thread.locator('.aside')).toContainText('Blocks')
+  await expect(thread.locator('.aside li')).toHaveText('Announce it Waiting')
 })
 
 it('a claim renewed while the page heard nothing is not taken for one that ran out', async ({

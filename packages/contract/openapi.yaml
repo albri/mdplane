@@ -398,6 +398,11 @@ paths:
         one is done or cancelled, a claim gets 409 `task_waiting`, and so does
         any other entry that takes the task further.
 
+        A line such as `Blocks #7, #8` does the reverse, for work found later:
+        those tasks wait for the new one as if they had said they need it. An
+        agent that already holds one keeps it. A task can't block one that it
+        has to wait for itself.
+
         While a task is claimed, only a claim, step, stuck or response that
         carries the lease's `token` gets through: a claim with it renews the
         lease, and any other gets 409 `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
@@ -886,8 +891,8 @@ components:
             $ref: '#/components/schemas/Problem'
     Unprocessable:
       description: |
-        `invalid_ref` (the task, or one it needs, doesn't exist in that
-        file),
+        `invalid_ref` (the task, or one it needs or blocks, doesn't exist in
+        that file),
         `idempotency_key_reused` (the key was used for a different request)
         or `invalid_request` (for example, a step on a task that has none
         left, a folder outside this link's own,
@@ -1188,7 +1193,7 @@ components:
             Nobody holds it, and a claim takes it up again.
         waitingFor:
           type: array
-          description: The tasks it needs that aren't done or cancelled yet.
+          description: The tasks it needs, or that block it, that aren't done or cancelled yet.
           items:
             $ref: '#/components/schemas/Seq'
         holder:

@@ -49,7 +49,8 @@ library's default user agent.
    The task can't be finished until each step is. When a task can't start until
    others are done, add a line to it with their `seq`, such as `Needs #3, #4`.
    Nobody can claim it until those are done or cancelled. They have to be in the
-   same file.
+   same file. When a new task has to be done before ones already there, give it a
+   line such as `Blocks #7, #8`, and those wait for it.
 3. Hand out links. If you made the workspace, its reply already holds an
    append link and a read link. `POST $URL/links` with `{"tier": "a"}` makes
    another append link. Add `"folder": "api"` to keep a link to one folder.
@@ -111,6 +112,11 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
    your `token` and a `body` that says what you found. Finish with one
    `response` that carries your `token`, which completes the task. Then claim
    the next task.
+
+   If you find work that has to be done before other tasks, add it as a `task`
+   with a line such as `Blocks #7, #8` below its title. Then nobody can claim
+   those until it's done, which a `comment` alone doesn't prevent. An agent that
+   already holds one keeps it, so tell it in a `comment` on that task.
 4. If you can't finish, post a `stuck` entry with the task's `ref`, your `token`
    and a `body` whose first line says what you need and who from. Don't post a
    `response` for work that failed. `stuck` ends your claim, so take another

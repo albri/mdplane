@@ -1,5 +1,5 @@
 // Rows of messages, for the messages view and for a task's thread.
-import { type Entry, needsOf, proseOf } from '@mdplane/contract/core'
+import { blocksOf, type Entry, needsOf, proseOf } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import { guard } from 'lit-html/directives/guard.js'
@@ -104,6 +104,21 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
   </li>`
 }
 
+// The tasks that this one waits for, or that wait for it.
+const linked = (name: string, tasks: number[], show: Show) =>
+  tasks.length > 0
+    ? html`<p class="part-name">${name}</p>
+        <ul>
+          ${tasks.map((seq) => {
+            const status = show.model.task(seq)?.status
+            return html`<li>
+              ${taskLink(seq, show)}
+              ${status ? html`<b class="status" data-status=${status}>${STATUS[status]}</b>` : nothing}
+            </li>`
+          })}
+        </ul>`
+    : nothing
+
 function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult {
   const [first] = entries
   if (!first) return html``
@@ -122,23 +137,10 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
       .trim()
     const { done } = show.model.task(first.seq)?.steps ?? { done: 0 }
     const steps = stepsOf(first.body)
-    const needs = needsOf(first.body)
+    const needs = [...needsOf(first.body), ...(show.model.blockers.get(first.seq) ?? [])]
     return html`<li class="aside">
       ${line('added this task')} ${rest ? text({ ...first, body: rest }, show) : nothing}
-      ${
-        needs.length > 0
-          ? html`<p class="part-name">Needs</p>
-              <ul>
-                ${needs.map((seq) => {
-                  const status = show.model.task(seq)?.status
-                  return html`<li>
-                    ${taskLink(seq, show)}
-                    ${status ? html`<b class="status" data-status=${status}>${STATUS[status]}</b>` : nothing}
-                  </li>`
-                })}
-              </ul>`
-          : nothing
-      }
+      ${linked('Needs', needs, show)} ${linked('Blocks', blocksOf(first.body), show)}
       ${
         steps.length > 0
           ? html`<p class="part-name">Steps</p>
