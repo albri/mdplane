@@ -112,6 +112,40 @@ test('a task waits until the ones it needs are finished', () => {
   expect(at(7)).toMatchObject({ status: 'open', waitingFor: [] })
 })
 
+test('a task waits for work found later that blocks it', () => {
+  const log = entries([
+    [0, 'task', LEAD],
+    [0, 'task', LEAD, { body: 'Announce it\nNeeds #1' }],
+    [0, 'task', LEAD],
+    [1, 'claim', CODEX, { ref: 3 }],
+    [2, 'task', CLAUDE, { body: 'Fix the chart\nBlocks #2, #3' }],
+    [3, 'response', LEAD, { ref: 1 }],
+    [4, 'stuck', CODEX, { ref: 3 }],
+    [5, 'response', CLAUDE, { ref: 5 }],
+  ])
+  const at = (seq: number) => {
+    const model = new Model(log.slice(0, seq))
+    return [2, 3].map((n) => [model.task(n)?.status, model.task(n)?.waitingFor])
+  }
+  // Whoever is already on a task keeps it.
+  expect(at(5)).toEqual([
+    ['waiting', [1, 5]],
+    ['claimed', [5]],
+  ])
+  expect(at(7)).toEqual([
+    ['waiting', [5]],
+    ['stuck', [5]],
+  ])
+  expect(at(8)).toEqual([
+    ['open', []],
+    ['stuck', []],
+  ])
+  expect([...new Model(log).blockers]).toEqual([
+    [2, [5]],
+    [3, [5]],
+  ])
+})
+
 test('an agent that was stuck takes its task afresh, however soon', () => {
   const model = new Model(
     entries([

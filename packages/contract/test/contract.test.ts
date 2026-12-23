@@ -9,7 +9,9 @@ import {
   GENESIS,
   hashEntry,
   instructions,
+  blocksOf,
   needsOf,
+  proseOf,
   verifyChain,
 } from '../src/index.ts'
 
@@ -148,5 +150,11 @@ describe('the tasks a task needs', () => {
     }
     // The first line is the title.
     expect(needsOf('Needs #3')).toEqual([])
+  })
+
+  test('include the later ones that block it', () => {
+    const body = 'Title\nNeeds #3\nBlocks #7 and #8.\nIt blocks #9'
+    expect({ needs: needsOf(body), blocks: blocksOf(body) }).toEqual({ needs: [3], blocks: [7, 8] })
+    expect(proseOf(body)).toBe('Title\nIt blocks #9')
   })
 })

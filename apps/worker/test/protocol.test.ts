@@ -485,6 +485,76 @@ describe('claims and leases', () => {
     expect(await problemCode(await add('queue.md', many))).toBe('invalid_request')
   })
 
+  test('a new task can hold back ones already there', async () => {
+    const ws = await withQueue()
+    const post = (type: string, more: object) =>
+      append(ws.append, { path: 'queue.md', type, author: 'codex@ci', ...more })
+    const add = async (body: string) =>
+      zAppendResult.parse(await json(await post('task', { body }))).entry.seq
+    const held = await add('Deploy web.')
+    const next = await add(`Announce it.\nNeeds #${ws.task}`)
+    const { token } = await claimed(ws.append, held, 'codex@ci')
+    const before = (await json(await call(`${ws.read}/log`))) as { head: { seq: number } }
+    const fix = await add(`Fix the chart.\nBlocks #${ws.task}, #${held}, #${next}`)
+
+    const view = await (await call(`${ws.read}/files/queue.md`)).text()
+    expect(view).toContain(`#${ws.task} waiting for #${fix}`)
+    expect(view).toContain(`#${next} waiting for #${ws.task}, #${fix}`)
+    expect(await problemCode(await claim(ws.append, ws.task, 'a'))).toBe('task_waiting')
+    // The file as it stood before then has nothing waiting for the new task.
+    const then = await (await call(`${ws.read}/files/queue.md?at=${before.head.seq}`)).text()
+    expect(then).not.toContain(`#${fix}`)
+
+    // Whoever already holds one can renew it, and can say it's stuck, but then nobody can take it.
+    expect((await post('claim', { ref: held, token })).status).toBe(201)
+    expect((await post('stuck', { ref: held, token, body: 'The chart is broken.' })).status).toBe(
+      201,
+    )
+    expect(await problemCode(await claim(ws.append, held, 'a'))).toBe('task_waiting')
+
+    const fixing = await claimed(ws.append, fix, 'codex@ci')
+    const done = await post('response', { ref: fix, body: 'Fixed.', token: fixing.token })
+    expect(done.status).toBe(201)
+    await claimed(ws.append, held, 'a')
+    await claimed(ws.append, ws.task, 'b')
+    expect(await problemCode(await claim(ws.append, next, 'c'))).toBe('task_waiting')
+  })
+
+  test('no task can end up waiting for itself', async () => {
+    const ws = await withQueue()
+    const add = async (body: string) =>
+      append(ws.append, { path: 'queue.md', type: 'task', author: 'a', body })
+    const seq = async (body: string) => zAppendResult.parse(await json(await add(body))).entry.seq
+    const second = await seq(`Second.\nNeeds #${ws.task}`)
+    const third = await seq(`Third.\nNeeds #${second}`)
+    const loop = await add(`Loop.\nNeeds #${third}\nBlocks #${ws.task}`)
+    expect(loop.status).toBe(422)
+    expect(await json(loop)).toMatchObject({
+      code: 'invalid_request',
+      detail: `This task can't block #${ws.task}, because it would have to wait for #${ws.task} itself.`,
+    })
+    // It left nothing behind, and a task can go between two others.
+    await seq(`Between.\nNeeds #${ws.task}\nBlocks #${second}`)
+    await claimed(ws.append, ws.task, 'a')
+    expect(await problemCode(await add('No such task.\nBlocks #999'))).toBe('invalid_ref')
+  })
+
+  test('a task waits for a limited number of others, however they were named', async () => {
+    const ws = await withQueue()
+    const block = () =>
+      append(ws.append, {
+        path: 'queue.md',
+        type: 'task',
+        author: 'a',
+        body: `First.\nBlocks #${ws.task}`,
+      })
+    for (let i = 0; i < LIMITS.needs; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- the log keeps the order
+      expect((await block()).status).toBe(201)
+    }
+    expect(await problemCode(await block())).toBe('invalid_request')
+  })
+
   test('a ref must be a task in the same file', async () => {
     const ws = await withQueue()
     await writeFile(ws.write, 'other.md', 'Other\n')

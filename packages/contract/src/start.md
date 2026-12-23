@@ -67,7 +67,8 @@ that short, about 60 characters, and put the details below it.
 If a task has to be done in order, put a checklist under its first line, such
 as `- [ ] Deploy` and then `- [ ] Check the logs`. The task can't be finished
 until each step is. If it has to wait for other tasks, add a line with their
-`seq`, such as `Needs #3, #4`.
+`seq`, such as `Needs #3, #4`. If a new task has to come before ones already
+there, give it a line such as `Blocks #7, #8`.
 
 ```http
 POST $WRITE/appends

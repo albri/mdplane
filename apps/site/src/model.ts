@@ -2,6 +2,7 @@
 // item at a time. Task states come from the contract's own rules, so the reader and the server
 // agree on every one.
 import {
+  blocksOf,
   deriveTasks,
   type Entry,
   isTurn,
@@ -113,6 +114,8 @@ export class Model {
   readonly renewals = new Set<number>()
   // The step that each step entry finished.
   readonly steps = new Map<number, string>()
+  // The later tasks that each task has to wait for.
+  readonly blockers = new Map<number, number[]>()
   // Every task's own entry, even once its file has been deleted.
   readonly added = new Map<number, Entry>()
   private readonly live: boolean
@@ -155,6 +158,10 @@ export class Model {
     }
     if (item.type === 'task') {
       this.added.set(item.seq, item)
+      for (const seq of blocksOf(item.body)) {
+        if (file.threads.has(seq))
+          this.blockers.set(seq, [...(this.blockers.get(seq) ?? []), item.seq])
+      }
       file.threads.set(item.seq, [item])
     } else if (item.ref !== null) {
       const thread = file.threads.get(item.ref)

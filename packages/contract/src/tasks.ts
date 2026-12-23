@@ -7,7 +7,7 @@ export const LEASE_MS = 10 * 60 * 1000
 // The parts of an entry that statuses follow from.
 export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 'body'> & {
   // How many steps a task has and which tasks it needs, from a server that hasn't read all of its
-  // body.
+  // body. These needs already include the later tasks that block it.
   steps?: number
   needs?: number[]
 }
@@ -26,11 +26,11 @@ export const stepsOf = (body: string | null): string[] =>
         .map((line) => line.slice(STEP.length).trim())
     : []
 
-// What a task's body says besides its steps and the tasks it needs.
+// What a task's body says besides its steps and the tasks it needs or blocks.
 export const proseOf = (body: string): string =>
   body
     .split('\n')
-    .filter((line, i) => i === 0 || !(isStep(line, i) || NEEDS.test(line)))
+    .filter((line, i) => i === 0 || !(isStep(line, i) || LINKS.test(line)))
     .join('\n')
 
 // A task's body with its first `done` steps ticked.
@@ -42,17 +42,23 @@ export function ticked(body: string, done: number): string {
     .join('\n')
 }
 
-const NEEDS = /^Needs #\d+(?:(?:,|,? and) #\d+)*\.?\s*$/i
+const LINKS = /^(Needs|Blocks) #\d+(?:(?:,|,? and) #\d+)*\.?\s*$/i
+
+const named = (body: string | null, how: 'needs' | 'blocks'): number[] => {
+  const lines = body?.includes('#') ? body.split('\n').slice(1) : []
+  const seqs = lines
+    .filter((line) => LINKS.exec(line)?.[1]?.toLowerCase() === how)
+    .flatMap((line) => Array.from(line.matchAll(/#(\d+)/g), ([, seq]) => Number(seq)))
+  return [...new Set(seqs)]
+}
 
 // The tasks that have to be finished before this one starts: the ones named in a line of its body
 // such as "Needs #3, #4".
-export const needsOf = (body: string | null): number[] => {
-  const lines = body?.includes('#') ? body.split('\n').slice(1) : []
-  const named = lines
-    .filter((line) => NEEDS.test(line))
-    .flatMap((line) => Array.from(line.matchAll(/#(\d+)/g), ([, seq]) => Number(seq)))
-  return [...new Set(named)]
-}
+export const needsOf = (body: string | null) => named(body, 'needs')
+
+// The tasks already there that have to wait for this one, from a line such as "Blocks #7, #8". A
+// task's text can't change, so this is how work found later comes before them.
+export const blocksOf = (body: string | null) => named(body, 'blocks')
 
 // Whether an entry moves its task on. The others say how it's going.
 export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
@@ -91,6 +97,10 @@ export function deriveTasks(
       tasks.set(entry.seq, task)
       const needed = entry.needs ?? needsOf(entry.body)
       if (needed.length > 0) needs.set(task, needed)
+      for (const seq of entry.needs ? [] : blocksOf(entry.body)) {
+        const held = tasks.get(seq)
+        if (held) needs.set(held, [...(needs.get(held) ?? []), entry.seq])
+      }
       continue
     }
     const task = entry.ref === null ? undefined : tasks.get(entry.ref)
