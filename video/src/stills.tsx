@@ -5,7 +5,6 @@ import { figures } from '../../apps/site/src/figures.ts'
 import { line, type Size, type Spot } from '../../apps/site/src/iso.ts'
 import { ADDRESS, DURATION, Film, TITLE } from './Film.tsx'
 import { Block, type Camera, Grid, Lying, Shadow, Sheet } from './iso.tsx'
-import { Brief, CUBE, Wire } from './scenes/world.tsx'
 import { BLUE, DEEP, FPS, H, MONO, SANS, W, X } from './theme.ts'
 
 const words = (fontSize: number, fontWeight = 400): CSSProperties => ({
@@ -52,6 +51,20 @@ export function Poster() {
 }
 
 // ---------- the README's diagrams ----------
+
+const CUBE: Size = [0.9, 0.9, 0.9]
+
+const Wire = ({ through }: { through: Spot[] }) => <path className="wire" d={line(...through)} />
+
+const Brief = () => (
+  <>
+    <Shadow at={[0, 0]} size={[7, 3, 0]} />
+    <Block at={[0, 0]} size={[7, 3, 0.9]} kind="paper" />
+    <Lying at={[3.5, 1.82, 0.9]} size={36} anchor="middle">
+      <tspan fill="#8297e0">#</tspan> Release 2.4
+    </Lying>
+  </>
+)
 
 // Shown on GitHub's own page, light or dark, so each brings its ground with it. The corners are
 // square because whatever lies outside a round one is white, and shows on a dark page.
@@ -100,7 +113,6 @@ export function HowItWorks() {
       <Grid camera={HOW_CAMERA} />
       <Sheet camera={HOW_CAMERA} style={HOW}>
         <Wire
-          k={1}
           through={[
             [-2.3, 1.5],
             [0, 1.5],
@@ -109,7 +121,6 @@ export function HowItWorks() {
         {ROWS.map(({ y }) => (
           <Wire
             key={y}
-            k={1}
             through={[
               [-2.3, y + 0.5],
               [0, y + 0.5],
@@ -117,7 +128,6 @@ export function HowItWorks() {
           />
         ))}
         <Wire
-          k={1}
           through={[
             [7, 1.5],
             [bx + 2.5, 1.5],

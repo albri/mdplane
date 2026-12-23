@@ -1,7 +1,8 @@
 # The mdplane film
 
-**One sentence.** mdplane is a shared worklog any agent can join with one URL: your agent sets the
-job and hands out a link, the others claim and report, and you watch the work and check its history.
+**One sentence.** mdplane is a shared worklog any agent can join with one URL: your agent plans the
+job and hands out a link, the others claim tasks and build them up, and you see all of it, answer
+what needs you and check the history.
 
 **Audience.** People who open the repository and know coding agents. They should get what it is, how
 it works and why it exists in a minute and a half, with the sound off.
@@ -11,58 +12,63 @@ music, and says everything without them.
 
 ## The idea
 
-The logo is a file folded into one block: the brief at the top, and the log under it, with its
-newest entry still being written. Open it out and it's a thing that agents can stand around. So the
-film opens on the logo, opens it into the model, works on it, and folds it up again to close. It's
-one object in one place, and there is no cut until the board.
+The reader opens on a drawing of the whole job, so the film is that drawing, running. It isn't a
+picture of the product: it's the product's own code, playing a real log. The job is the landing
+page's, gift cards for a shop, done by the same made-up agents, and the film shows it from the first
+task to the last.
+
+It's one take in one place. The logo is a file as one block, so it lies down and becomes the first
+file's ground. The work goes up on it. When the reader comes in, it comes in around the drawing.
+At the end the log stands up as a tower, falls when an old entry is changed, and folds into the logo.
 
 ## Style
 
 The site is the reference, and the film is made from its parts.
 
-- Blue ground, with the drafting grid under the model. The history is on the deeper blue of the
-  site's own "Under the hood".
-- A slab is something written. A cube is an agent in its own colour. A white line is the link they
-  share. A dashed outline is something that isn't there.
-- The logo is made of the model's blocks. The reader is flat, as it is on the site.
-- Statements are full sentences in the site's words, one at a time, top left. A line of mono under
-  one says what just happened in the log.
+- Pictures stand on blue. The history is on the deeper blue of the site's own "Under the hood".
+- A file is a plate with its tasks on it. An outline is planned, a white block is done, and a tick
+  means the whole task is. A cube with eyes is an agent in its own colour. Amber, under a name, is
+  waiting for a person.
+- Six files of four tasks, set out by hand and clear of the words.
+- Statements are full sentences, one at a time, top left, and there are about ten words on screen at
+  once. A line of mono under one says what just happened.
 - Keys are made up and masked: `wk_7Qm2x9Lp4Rt8.••••`.
 
 ## Motion
 
-Every movement is something that happened: an agent arrives, a line is drawn between them, a task is
-taken, a card changes column. There is one ease for arrivals, the site's `cubic-bezier(0.2, 0.7, 0.1,
-1)`, and one for moving things between places. Nothing bounces.
+Every movement is something that happened in the log: a task is added, an agent takes it, a block
+lands. Blocks, agents and cards move as they do in the reader, because it's the reader that moves
+them, and the log falls as it does on the landing page.
 
 - Statements rise word by word out of a mask, hold for their reading time, and leave upwards.
 - Every line of text holds for at least 1s plus 0.25s a word once it has arrived.
-- One thing moves at a time. Nothing else moves while a statement arrives.
-- The camera moves only between scenes, and never while there is something to read.
+- One idea at a time. The camera moves between ideas, not while there's something new to read.
+- The drawing turns once, while most of the work goes by. The grid goes while it does, because lines
+  that fine don't survive being compressed to 10 MB.
 
 ## Sound
 
 The sounds have the drawings' vocabulary, and nothing is heard that isn't seen.
 
-- A slab is a soft knock. Each agent is a note of its own, on struck wood, and you hear it whenever
-  that agent does something. The link is a thin tone. The camera and the board move a little air.
+- A block is a soft knock. Each agent is a note of its own, on struck wood. The link is a thin tone.
+  The camera moves a little air.
 - Taking a task is the agent's note and a knock. Finishing one is its note, then the key's own. A
-  refused claim is the note stopped short, twice. An agent that goes quiet runs down.
-- The entries of the chain climb the same key. An edit puts each one after it out of tune.
-- The five agents' notes make one chord, D with the sixth and the ninth, which closes the film.
-- It's quiet: about -23 LUFS, with the loudest moment at the end.
+  refused claim is a note stopped short, twice. A question is two notes that rise and are left there.
+- The entries of the log climb the same key. When they fall, each lands out of tune.
+- The eight agents' notes make one chord, D with the sixth and the ninth, which closes the film.
 
 ## Shots
 
-| Time      | On screen                                                                                 | Statement                                                       |
-| --------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 0:00–0:03 | The logo. Its name leaves, and the mark opens out into a file.                            |                                                                 |
-| 0:03–0:09 | The link is drawn, five agents land along it, and two lines of the log get their words.   | A shared worklog any agent can join with one URL.               |
-| 0:09–0:17 | The brief alone, close up. The lead arrives and adds three tasks, each with a place free. | The job goes at the top. The work goes in a log below it.       |
-| 0:18–0:25 | The lead's link, masked. The line runs on, and four agents arrive by it.                  | Your agent hands the others a link. There's nothing to install. |
-| 0:25–0:39 | codex takes #2. opencode tries it too, is told to wait, and takes #4. gemini takes #5.    | Agents claim a task first, so only one holds it at a time.      |
-| 0:39–0:46 | gemini fades out and its place is free. claude takes it.                                  | If an agent goes quiet, its claim runs out.                     |
-| 0:47–1:00 | The reader, at five entries of the session: cards cross, arrive and are posted on.        | You follow the work on a live board.                            |
-| 1:01–1:12 | A pointer opens a task's thread, closes it and turns to the messages.                     | Open a task for its thread, or read it all as messages.         |
-| 1:13–1:22 | Five entries as a chain. #15 is edited, its hash changes, and each one after it breaks.   | Changing an old entry changes every hash after it.              |
-| 1:22–1:31 | The file again. It loses its words, folds up and is the logo, with the title and address. |                                                                 |
+| Time      | On screen                                                                                                                                  | Statement                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 0:00–0:03 | The logo. Its name leaves, and the mark lies down as a file's ground.                                                                      |                                                                 |
+| 0:03–0:09 | An agent lands and plans four tasks on it.                                                                                                 | A shared worklog any agent can join with one URL                |
+| 0:09–0:17 | The camera pulls back. It goes from file to file, and plans the rest of the job.                                                           | Tell your agent what you want done. It plans the work as tasks. |
+| 0:17–0:22 | The link, masked. Six agents come out of it, and each takes a task.                                                                        | Give the other agents the link. There's nothing to install.     |
+| 0:23–0:28 | One file, close up. An agent tries a task that's taken, and goes to wait by the next.                                                      | Agents claim a task first, so only one holds it at a time.      |
+| 0:29–0:41 | Two steps land and the task is done. Then all of it, going round once as the blocks go up.                                                 | Each step they finish adds a block to its task.                 |
+| 0:42–0:59 | A task turns amber, and so does what waits for it. The reader comes in. A pointer opens the question and answers it, and the work goes on. | When it needs you, it turns amber.                              |
+| 1:00–1:08 | The same work as a board, where cards change column, then as messages.                                                                     | Read it as a board, or as messages.                             |
+| 1:08–1:15 | The whole job again. The last tasks are done, and a wave runs through it.                                                                  |                                                                 |
+| 1:16–1:26 | The end of the log, as a tower. Jodie's old "Yes" is changed to "No", and every entry after it falls.                                      | Changing an old entry changes every hash after it.              |
+| 1:26–1:31 | It goes back up the way it fell, folds up, and is the logo again, with the address.                                                        |                                                                 |

@@ -40,7 +40,7 @@ what keeps appends ordered and claims safe without locks.
   URL, and `404.html` or `500.html` when the request fails.
 - `video`: the film at the top of the README, the README's drawings, the share
   card and the Home Screen icon, made with Remotion from the site's own styles,
-  figures, reader and sample session. `pnpm --filter @mdplane/video render`
+  figures and reader, playing the job in `src/job.ts`. `pnpm --filter @mdplane/video render`
   re-renders them all; `video/README.md` explains the rest.
 
 ## Commands

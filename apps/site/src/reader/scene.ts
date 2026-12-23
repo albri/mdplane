@@ -74,7 +74,7 @@ const TOKENS = {
 } as const
 const INK: Colour = [11, 18, 34]
 const WHITE: Colour = [255, 255, 255]
-type Colours = Record<keyof typeof TOKENS, Colour> & { agents: Colour[] }
+export type Colours = Record<keyof typeof TOKENS, Colour> & { agents: Colour[] }
 
 // A number on its way to another.
 type Eased = { is: number; to: number }
@@ -141,14 +141,15 @@ export function route([x, y]: Place, [toX, toY]: Place): Place[] {
   ]
 }
 
+// The film in video/ runs one on its own clock, so what that needs is protected, not private.
 export class Scene {
   private readonly canvas: HTMLCanvasElement
   private readonly pen: CanvasRenderingContext2D | null
   private readonly drawn: (labels: Label[]) => void
-  private readonly camera = new Camera()
+  protected readonly camera = new Camera()
   private readonly standing = new Map<number, Standing>()
-  private readonly actors = new Map<string, Actor>()
-  private links = new Map<string, Link>()
+  protected readonly actors = new Map<string, Actor>()
+  protected links = new Map<string, Link>()
   private places = new Places(1.5)
   private readonly widths = new Map<string, readonly [folder: number, name: number]>()
   private hits: { corners: Spot[]; target: Target }[] = []
@@ -542,7 +543,7 @@ export class Scene {
     }
   }
 
-  private step(time: number): boolean {
+  protected step(time: number): boolean {
     this.clock += time
     const share = (speed: number) => (this.calm ? 1 : 1 - Math.exp(-time * speed))
     let moving = this.steer(share)
@@ -568,7 +569,7 @@ export class Scene {
     return moving
   }
 
-  private steer(share: (speed: number) => number): boolean {
+  protected steer(share: (speed: number) => number): boolean {
     const { camera } = this
     let moving = false
     if (this.turning !== null) {
@@ -812,7 +813,7 @@ export class Scene {
     }
   }
 
-  private draw(): void {
+  protected draw(): void {
     const { pen, camera } = this
     if (!pen) return
     this.colours ??= this.read()
@@ -856,7 +857,7 @@ export class Scene {
   private readonly beamTop = (standing: Standing): number =>
     topOf(standing) + standing.hop + (standing.high + standing.lift.is) * standing.beam.is
 
-  private drawGrid(pen: CanvasRenderingContext2D, { text }: Colours): void {
+  protected drawGrid(pen: CanvasRenderingContext2D, { text }: Colours): void {
     const { camera } = this
     if (camera.scale < BLOCKS) return
     // As far as the canvas's corners, wherever the camera has gone.
