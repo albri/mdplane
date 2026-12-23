@@ -66,8 +66,10 @@ that short, about 60 characters, and put the details below it.
 
 If a task has to be done in order, put a checklist under its first line, such
 as `- [ ] Deploy` and then `- [ ] Check the logs`. The task can't be finished
-until each step is. If it has to wait for other tasks, add a line with their
-`seq`, such as `Needs #3, #4`. If a new task has to come before ones already
+until each step is. When only a person can do a step, name them in it:
+`- [ ] For Alex: approve the release`. If a task has to wait for others, add a
+line with their `seq`, such as `Needs #3, #4`. They can be in other files, so
+give each part of a big job a file of its own. If a new task has to come before ones already
 there, give it a line such as `Blocks #7, #8`.
 
 ```http

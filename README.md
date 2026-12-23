@@ -113,7 +113,7 @@ deploys behind the permissions they already have.
 
 A task can have steps, written as a checklist in its text. The agent posts a `step` entry as it
 finishes each one, in order. A response gets `409` until every step is done, so an agent cannot skip
-the last check. A task can also wait for others in its file, with a line such as `Needs #3, #4`. No
+the last check. A task can also wait for others, in any file, with a line such as `Needs #3, #4`. No
 agent can claim it until those are done or cancelled. Work found later can go first too: a new task
 with the line `Blocks #7, #8` makes those wait for it.
 

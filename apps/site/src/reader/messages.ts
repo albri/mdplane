@@ -1,5 +1,5 @@
 // Rows of messages, for the messages view and for a task's thread.
-import { blocksOf, type Entry, needsOf, proseOf } from '@mdplane/contract/core'
+import { blocksOf, type Entry, proseOf } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import { guard } from 'lit-html/directives/guard.js'
@@ -105,15 +105,16 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
   </li>`
 }
 
-// The tasks that this one waits for, or that wait for it.
-const linked = (name: string, tasks: number[], show: Show) =>
+// The tasks that this one waits for, or that wait for it, and where the ones in other files are.
+const linked = (name: string, tasks: number[], { path }: Entry, show: Show) =>
   tasks.length > 0
     ? html`<p class="part-name">${name}</p>
         <ul>
           ${tasks.map((seq) => {
             const status = show.model.task(seq)?.status
+            const at = show.model.added.get(seq)?.path
             return html`<li>
-              ${taskLink(seq, show)}
+              ${taskLink(seq, show, at && at !== path ? `, ${at}` : '')}
               ${status ? html`<b class="status" data-status=${status}>${STATUS[status]}</b>` : nothing}
             </li>`
           })}
@@ -138,10 +139,10 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
       .trim()
     const { done } = show.model.task(first.seq)?.steps ?? { done: 0 }
     const steps = stepsOf(first.body)
-    const needs = [...needsOf(first.body), ...(show.model.blockers.get(first.seq) ?? [])]
+    const needs = show.model.needs.get(first.seq) ?? []
     return html`<li class="aside">
       ${line('added this task')} ${rest ? text({ ...first, body: rest }, show) : nothing}
-      ${linked('Needs', needs, show)} ${linked('Blocks', blocksOf(first.body), show)}
+      ${linked('Needs', needs, first, show)} ${linked('Blocks', blocksOf(first.body), first, show)}
       ${
         steps.length > 0
           ? html`<p class="part-name">Steps</p>

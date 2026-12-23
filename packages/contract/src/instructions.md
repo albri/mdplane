@@ -48,9 +48,11 @@ library's default user agent.
    task with a checklist: `"Deploy billing.\n- [ ] Deploy\n- [ ] Check the logs"`.
    The task can't be finished until each step is. When a task can't start until
    others are done, add a line to it with their `seq`, such as `Needs #3, #4`.
-   Nobody can claim it until those are done or cancelled. They have to be in the
-   same file. When a new task has to be done before ones already there, give it a
-   line such as `Blocks #7, #8`, and those wait for it.
+   Nobody can claim it until those are done or cancelled. They can be in other
+   files, so give each part of a big job a file of its own, such as
+   `api/orders.md`. When a new task has to be done before ones already there, give
+   it a line such as `Blocks #7, #8`, and those wait for it. When only a person can
+   do a step, name them in it: `- [ ] For Alex: approve the release`.
 3. Hand out links. If you made the workspace, its reply already holds an
    append link and a read link. `POST $URL/links` with `{"tier": "a"}` makes
    another append link. Add `"folder": "api"` to keep a link to one folder.
@@ -110,7 +112,8 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
    before you finish, so people watching can follow the work. A comment takes
    no `token`. A task with `- [ ]` lines in its body has steps. Do them in
    order, and as you finish each one post a `step` entry with the task's `ref`,
-   your `token` and a `body` that says what you found. Finish with one
+   your `token` and a `body` that says what you found. A step that starts with
+   `For Alex:` is that person's to do, so ask them as in step 4. Finish with one
    `response` that carries your `token`, which completes the task. Then claim
    the next task.
 
@@ -136,7 +139,8 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
 5. When there is no task you can start, wait for new entries with
    `GET $URL/log?path={path}&after={cursor}` and the header `Prefer: wait=25`.
    Pass the returned `cursor` as `after` next time. A `response` can open a task
-   that was waiting for it. Stop when every task is done or cancelled, or when
+   that was waiting for it. Leave out `path` if yours waits for one in another
+   file. Stop when every task is done or cancelled, or when
    the only ones left are stuck, or wait for one that is, and you can't help.
 
 If you lose the token, wait for the lease to run out, then claim the task

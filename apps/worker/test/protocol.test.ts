@@ -492,7 +492,7 @@ describe('claims and leases', () => {
     await claimed(ws.append, ref, 'codex@ci')
   })
 
-  test('a task can need only tasks in its own file, and not too many', async () => {
+  test('a task can need only tasks its link can see, and not too many', async () => {
     const ws = await withQueue()
     await writeFile(ws.write, 'other.md', 'Other\n')
     const add = (path: string, needs: string) =>
@@ -500,9 +500,64 @@ describe('claims and leases', () => {
     expect(await problemCode(await add('queue.md', '#999'))).toBe('invalid_ref')
     // The file itself is an entry, but no task.
     expect(await problemCode(await add('queue.md', '#1'))).toBe('invalid_ref')
-    expect(await problemCode(await add('other.md', `#${ws.task}`))).toBe('invalid_ref')
+    await writeFile(ws.write, 'web/queue.md', 'Web\n')
+    const made = await call(`${ws.write}/links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'a', folder: 'web' }),
+    })
+    const { url } = zCreateLinkResult.parse(await json(made))
+    const limited = await append(url.slice(ORIGIN.length), {
+      path: 'web/queue.md',
+      type: 'task',
+      author: 'a',
+      body: `Next.\nNeeds #${ws.task}`,
+    })
+    expect(await json(limited)).toMatchObject({
+      code: 'invalid_ref',
+      detail: `A task can't need #${ws.task}, which is not a task this link can see.`,
+    })
     const many = Array.from({ length: LIMITS.needs + 1 }, (_, i) => `#${i + 1}`).join(', ')
     expect(await problemCode(await add('queue.md', many))).toBe('invalid_request')
+  })
+
+  test('a task can wait for one in another file', async () => {
+    const ws = await withQueue()
+    const etag = (await writeFile(ws.write, 'api.md', 'API\n')).headers.get('ETag') ?? ''
+    const add = async (path: string, body: string) => {
+      const added = await append(ws.append, { path, type: 'task', author: 'a', body })
+      expect(added.status).toBe(201)
+      return zAppendResult.parse(await json(added)).entry.seq
+    }
+    const view = async (at = '') => (await call(`${ws.read}/files/queue.md${at}`)).text()
+    const api = await add('api.md', 'Send order events.')
+    const web = await add('queue.md', `Show the order.\nNeeds #${api}`)
+    const fix = await add('api.md', `Fix the clock.\nBlocks #${web}`)
+    expect(await view()).toContain(`#${web} waiting for #${api}, #${fix}`)
+    expect(await view(`?at=${web}`)).toContain(`#${web} waiting for #${api}:`)
+    expect(await (await call(ws.read)).text()).toContain(`#${web} waiting for #${api}, #${fix}`)
+    expect(await problemCode(await claim(ws.append, web, 'b'))).toBe('task_waiting')
+    // Neither can wait for the other, whichever file each is in.
+    const loop = await append(ws.append, {
+      path: 'api.md',
+      type: 'task',
+      author: 'a',
+      body: `Loop.\nNeeds #${web}\nBlocks #${api}`,
+    })
+    expect(await problemCode(loop)).toBe('invalid_request')
+
+    const done = { path: 'api.md', type: 'response', author: 'a', ref: api, body: 'Sent.' }
+    expect((await append(ws.append, done)).status).toBe(201)
+    expect(await view()).toContain(`#${web} waiting for #${fix}:`)
+    // The past keeps what it waited for then.
+    expect(await view(`?at=${fix}`)).toContain(`#${web} waiting for #${api}, #${fix}`)
+    // A deleted file's tasks hold nothing up.
+    const gone = await call(`${ws.write}/files/api.md`, {
+      method: 'DELETE',
+      headers: { 'If-Match': etag },
+    })
+    expect(gone.status).toBe(200)
+    await claimed(ws.append, web, 'b')
   })
 
   test('a new task can hold back ones already there', async () => {
@@ -623,6 +678,8 @@ describe('idempotency', () => {
       state.storage.sql.exec(`DROP TABLE look`)
       state.storage.sql.exec(`DROP TABLE steps`)
       state.storage.sql.exec(`DROP TABLE needs`)
+      state.storage.sql.exec(`DROP INDEX entries_that_close`)
+      state.storage.sql.exec(`DROP INDEX entries_that_delete`)
       state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
       Reflect.set(instance, 'exists', false)
     })

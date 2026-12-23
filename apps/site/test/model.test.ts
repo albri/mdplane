@@ -140,9 +140,34 @@ test('a task waits for work found later that blocks it', () => {
     ['open', []],
     ['stuck', []],
   ])
-  expect([...new Model(log).blockers]).toEqual([
-    [2, [5]],
+  expect([...new Model(log).needs]).toEqual([
+    [2, [1, 5]],
     [3, [5]],
+  ])
+})
+
+test('a task can wait for one in another file, until that is finished or its file is gone', () => {
+  const web = { path: 'web.md' }
+  const log = entries([
+    [0, 'task', LEAD],
+    [0, 'task', LEAD, { ...web, body: 'Show it\nNeeds #1' }],
+    [0, 'task', LEAD, { body: 'Test it\nBlocks #2' }],
+    [1, 'response', CODEX, { ref: 1 }],
+    [2, 'delete', LEAD],
+  ])
+  const model = new Model([])
+  const seen = log.map((item) => {
+    model.add(item)
+    // Asked for after every entry, so nothing kept from before can stand.
+    const task = model.task(2)
+    return task && [task.status, task.waitingFor]
+  })
+  expect(seen).toEqual([
+    null,
+    ['waiting', [1]],
+    ['waiting', [1, 3]],
+    ['waiting', [3]],
+    ['open', []],
   ])
 })
 

@@ -159,6 +159,10 @@ const MIGRATIONS = [
   `CREATE TABLE steps (task INTEGER PRIMARY KEY, total INTEGER NOT NULL);`,
   // 7: the tasks each task needs, if any, as a JSON array. A later task that blocks it is added.
   `CREATE TABLE needs (task INTEGER PRIMARY KEY, tasks TEXT NOT NULL);`,
+  // 8: whether a task in another file is finished, without reading that file's log. Each task is
+  // closed by one entry at most, and few files are ever deleted.
+  `CREATE INDEX entries_that_close ON entries (ref, seq) WHERE type IN ('response', 'cancel');
+   CREATE INDEX entries_that_delete ON entries (path, seq) WHERE type = 'delete';`,
 ]
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -450,7 +454,35 @@ export class Workspace extends DurableObject<Env> {
     asOf: number,
     bodyChars: number,
   ): TaskView[] {
-    return deriveTasks(this.taskRows(path, since, upto, bodyChars), asOf, this.leaseMs)
+    const rows = this.taskRows(path, since, upto, bodyChars)
+    return deriveTasks(rows, asOf, this.leaseMs, (seq) => this.unfinished(seq, upto))
+  }
+
+  // The path of a task that was there at `upto`, unless its file has been deleted since.
+  private taskPath(seq: number, upto = Number.MAX_SAFE_INTEGER): string | null {
+    const [task] = this.sql
+      .exec<{ path: string }>(
+        `SELECT path FROM entries AS task WHERE seq = ? AND seq <= ? AND type = 'task'
+         AND NOT EXISTS (SELECT 1 FROM entries
+           WHERE path = task.path AND type = 'delete' AND seq > task.seq AND seq <= ?)`,
+        seq,
+        upto,
+        upto,
+      )
+      .toArray()
+    return task?.path ?? null
+  }
+
+  private unfinished(seq: number, upto = Number.MAX_SAFE_INTEGER): boolean {
+    if (this.taskPath(seq, upto) === null) return false
+    const closed = this.sql
+      .exec(
+        `SELECT 1 FROM entries WHERE ref = ? AND type IN ('response', 'cancel') AND seq <= ?`,
+        seq,
+        upto,
+      )
+      .toArray()
+    return closed.length === 0
   }
 
   private taskRows(path: string, since: number, upto: number, bodyChars: number): TaskSource[] {
@@ -763,28 +795,37 @@ export class Workspace extends DurableObject<Env> {
       return fail(422, 'invalid_request', detail)
     }
     if (needs.length > 0 || blocks.length > 0) {
-      const tasks = this.tasks(request.path, file.since, Number.MAX_SAFE_INTEGER, now, 0)
-      const waits = new Map(tasks.map((task) => [task.seq, task.waitingFor]))
-      const missing = [...needs, ...blocks].find((seq) => !waits.has(seq))
+      // One outside the link's folder gets the same answer as one that isn't there.
+      const missing = [...needs, ...blocks].find((seq) => {
+        const path = this.taskPath(seq)
+        return path === null || !inScope(link.folder, path)
+      })
       if (missing !== undefined) {
         const verb = needs.includes(missing) ? 'need' : 'block'
-        const detail = `A task can't ${verb} #${missing}, which is not a task in ${request.path}.`
+        const detail = `A task can't ${verb} #${missing}, which is not a task this link can see.`
         return fail(422, 'invalid_ref', detail)
       }
-      // Everything unfinished that this task would wait for, however far back.
-      const before = new Set(
-        tasks
-          .filter((task) => needs.includes(task.seq) && isUnfinished(task))
-          .map(({ seq }) => seq),
+      const waits = new Map(
+        this.sql
+          .exec<{ task: number; tasks: string }>(`SELECT task, tasks FROM needs`)
+          .toArray()
+          .map((row): [number, number[]] => [row.task, JSON.parse(row.tasks)]),
       )
+      const waitingFor = (seq: number) =>
+        (waits.get(seq) ?? []).filter((next) => this.unfinished(next))
+      // Everything unfinished that this task would wait for, however far back.
+      const before = new Set(needs.filter((seq) => this.unfinished(seq)))
       // A set hands over what is added to it on the way, so this follows every need to its end.
-      for (const seq of before) for (const next of waits.get(seq) ?? []) before.add(next)
+      // Only a task that blocks others can close a loop.
+      if (blocks.length > 0) {
+        for (const seq of before) for (const next of waitingFor(seq)) before.add(next)
+      }
       const loop = blocks.find((seq) => before.has(seq))
       if (loop !== undefined) {
         const detail = `This task can't block #${loop}, because it would have to wait for #${loop} itself.`
         return fail(422, 'invalid_request', detail)
       }
-      const full = blocks.find((seq) => (waits.get(seq) ?? []).length >= LIMITS.needs)
+      const full = blocks.find((seq) => waitingFor(seq).length >= LIMITS.needs)
       if (full !== undefined) {
         const detail = `Task ${full} already waits for ${LIMITS.needs} others, which is the most it can.`
         return fail(422, 'invalid_request', detail)
@@ -1087,8 +1128,10 @@ export class Workspace extends DurableObject<Env> {
       const rows = this.taskRows(path, since, head, SUMMARY_CHARS)
       const turn = new Map(rows.filter(isTurn).map((row) => [row.ref ?? row.seq, row]))
       const turned = (task: TaskView) => ({ ...task, path, turn: turn.get(task.seq) ?? task })
-      was.push(...deriveTasks(rows, before, this.leaseMs).map(turned))
-      const tasks = deriveTasks(rows, now, this.leaseMs)
+      const at = (time: number) =>
+        deriveTasks(rows, time, this.leaseMs, (seq) => this.unfinished(seq))
+      was.push(...at(before).map(turned))
+      const tasks = at(now)
       is.push(...tasks.map(turned))
       for (const { leaseExpiresAt } of tasks) {
         if (leaseExpiresAt) leaseEnd = Math.min(leaseEnd ?? Infinity, Date.parse(leaseExpiresAt))

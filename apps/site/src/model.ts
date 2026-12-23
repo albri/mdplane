@@ -8,6 +8,7 @@ import {
   isTurn,
   LEASE_MS,
   type LogItem,
+  needsOf,
   questionOf,
   stepsOf,
   type TaskView,
@@ -111,12 +112,15 @@ export class Model {
   readonly renewals = new Set<number>()
   // The step that each step entry finished.
   readonly steps = new Map<number, string>()
-  // The later tasks that each task has to wait for.
-  readonly blockers = new Map<number, number[]>()
+  // The tasks that each task has to wait for: the ones it names, then any later ones that block it.
+  readonly needs = new Map<number, number[]>()
   // Every task's own entry, even once its file has been deleted.
   readonly added = new Map<number, Entry>()
   private readonly live: boolean
   private readonly files = new Map<string, File>()
+  private readonly finished = new Set<number>()
+  // Files with a task that needs one in another file, so what happens there can change them.
+  private readonly crossing = new Set<string>()
   private readonly authors = new Map<string, { latest: Entry; order: number }>()
   // How many agents share each short name.
   private readonly shorts = new Map<string, number>()
@@ -146,6 +150,7 @@ export class Model {
     }
     if (item.type === 'delete') {
       this.files.delete(item.path)
+      this.crossed()
       return
     }
     let file = this.files.get(item.path)
@@ -155,19 +160,37 @@ export class Model {
     }
     if (item.type === 'task') {
       this.added.set(item.seq, item)
-      for (const seq of blocksOf(item.body)) {
-        if (file.threads.has(seq))
-          this.blockers.set(seq, [...(this.blockers.get(seq) ?? []), item.seq])
-      }
       file.threads.set(item.seq, [item])
+      this.wait(item.seq, needsOf(item.body))
+      for (const seq of blocksOf(item.body)) if (this.has(seq)) this.wait(seq, [item.seq])
     } else if (item.ref !== null) {
       const thread = file.threads.get(item.ref)
       if (item.type === 'claim' && thread && renews(item, thread)) this.renewals.add(item.seq)
       if (item.type === 'step' && thread) this.steps.set(item.seq, nextStep(thread))
       thread?.push(item)
+      if (thread && (item.type === 'response' || item.type === 'cancel')) {
+        this.finished.add(item.ref)
+        this.crossed()
+      }
     }
     file.entries.push(item)
     file.tasks = null
+  }
+
+  private wait(task: number, needs: number[]): void {
+    if (needs.length === 0) return
+    this.needs.set(task, [...(this.needs.get(task) ?? []), ...needs])
+    const path = this.added.get(task)?.path ?? ''
+    if (needs.some((seq) => this.added.get(seq)?.path !== path)) this.crossing.add(path)
+    const file = this.files.get(path)
+    if (file) file.tasks = null
+  }
+
+  private crossed(): void {
+    for (const path of this.crossing) {
+      const file = this.files.get(path)
+      if (file) file.tasks = null
+    }
   }
 
   // The number of the newest entry.
@@ -246,7 +269,11 @@ export class Model {
     const { now } = this
     if (file.tasks && now < file.staleAt) return file.tasks
     file.staleAt = Infinity
-    file.tasks = deriveTasks(file.entries, now, LEASE_MS).flatMap((view) => {
+    const entries = file.entries.map((entry) =>
+      entry.type === 'task' ? { ...entry, needs: this.needs.get(entry.seq) ?? [] } : entry,
+    )
+    const unfinished = (seq: number) => this.has(seq) && !this.finished.has(seq)
+    file.tasks = deriveTasks(entries, now, LEASE_MS, unfinished).flatMap((view) => {
       const thread = file.threads.get(view.seq)
       const added = thread?.[0]
       if (!thread || !added) return []

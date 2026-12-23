@@ -70,11 +70,13 @@ export function questionOf(body: string | null): { who: string; what: string } |
 export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
 
 // Pass a file's entries oldest first. A delete starts the file over. A lease is the claim's time
-// plus the lease length, and lapses on its own once `asOf` passes it.
+// plus the lease length, and lapses on its own once `asOf` passes it. `unfinished` says whether a
+// task in another file still has to be done.
 export function deriveTasks(
   entries: Iterable<TaskSource>,
   asOf: number,
   leaseMs = LEASE_MS,
+  unfinished: (seq: number) => boolean = () => false,
 ): TaskView[] {
   const tasks = new Map<number, TaskView>()
   // Lease ends as times, formatted only for the leases still running at the end. The reader runs
@@ -140,7 +142,7 @@ export function deriveTasks(
   for (const [task, needed] of needs) {
     task.waitingFor = needed.filter((seq) => {
       const other = tasks.get(seq)
-      return other !== undefined && isUnfinished(other)
+      return other ? isUnfinished(other) : unfinished(seq)
     })
     if (task.status === 'open' && task.waitingFor.length > 0) task.status = 'waiting'
   }
