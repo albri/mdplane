@@ -693,184 +693,35 @@
     width: 18px;
   }
 
-  /* chain demo */
-  .chain {
-    display: flex;
-    align-items: stretch;
-    overflow-x: auto;
-    /* Room for a focus ring, which scrolling would clip. */
-    margin-inline: -2px;
-    padding: 4px 2px 12px;
-  }
-  /* The blocks share the width, and scroll only once they reach their smallest. */
-  .blk {
-    /* Its place in the chain, which the script fills in. */
-    --i: 0;
-    flex: 1 0 184px;
+  /* ---------- the log as a tower ---------- */
+  .fall {
     display: grid;
-    gap: 8px;
-    align-content: start;
-    padding: 14px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    background: var(--sheet);
-    transition:
-      border-color var(--t-move) var(--ease),
-      background-color var(--t-move) var(--ease);
+    gap: 28px 64px;
+    margin-bottom: clamp(28px, 3.5vw, 44px);
   }
-  .link {
-    flex: 0 0 34px;
-    align-self: center;
-    position: relative;
-    height: 2px;
-    background: var(--on-ground);
-  }
-  .link::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    top: -4px;
-    border: 4.5px solid transparent;
-    border-left: 6px solid var(--on-ground);
-    border-right: 0;
-  }
-  .blk-top {
-    font-size: var(--text-caption);
-    color: var(--ink-3);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    align-items: baseline;
-  }
-  .blk-top .mono {
-    color: var(--ink);
-  }
-  /* The author always gets its own line, so every block's text starts at the same height. */
-  .blk-top > :last-child {
-    flex-basis: 100%;
-  }
-  .blk-body {
-    font-size: var(--text-ui);
-    line-height: 1.5;
-    color: var(--ink-2);
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    min-height: 3.9em;
-  }
-  .blk-body del {
-    color: var(--bad);
-  }
-  .blk-body ins {
-    color: var(--ok);
-    text-decoration: none;
-    background: color-mix(in srgb, var(--ok) 12%, transparent);
-  }
-  .blk-h {
-    font: 400 var(--text-caption)/1.4 var(--font-mono);
-    color: var(--ink-3);
-  }
-  .blk-h b {
-    font-weight: 400;
-    color: var(--ink);
-  }
-  .blk-status {
-    font-size: var(--text-caption);
-    font-weight: 600;
-    min-height: 1.4em;
-  }
-  .blk.is-ok {
-    border-color: var(--ok);
-  }
-  .blk.is-ok .blk-status {
-    color: var(--ok);
-  }
-  .blk.is-bad {
-    border-color: var(--bad);
-    background: color-mix(in srgb, var(--bad) 7%, var(--sheet));
-  }
-  .blk.is-bad .blk-status {
-    color: var(--bad);
-  }
-  /* After the break an entry is only an outline, as in the figure. */
-  .blk.is-after {
-    --ink: var(--on-ground);
-    --ink-2: var(--on-ground-2);
-    --ink-3: var(--on-ground-2);
-    --ok: var(--on-ground);
-    --action: var(--on-ground);
-    border: 1px dashed var(--on-ground);
-    background: none;
-    color: var(--ink);
-  }
-  .blk.is-after .blk-status {
-    color: var(--ink-3);
-  }
-  .blk.is-ok,
-  .blk.is-bad,
-  .blk.is-after {
-    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- one after another, so the change is seen to run down the chain */
-    animation: check var(--t-move) calc(var(--i) * 90ms) var(--ease) both;
-  }
-  @keyframes check {
-    from {
-      transform: translateY(5px);
-      opacity: 0.55;
+  /* As big as a phone allows, since there's writing on it. */
+  @media (max-width: 899.98px) {
+    .fall .tower {
+      width: calc(100% + 2 * var(--gutter));
+      margin-inline: calc(-1 * var(--gutter));
     }
   }
-  /* On a phone the chain runs down the page, so all five entries are in view of the buttons, and
-     an edit visibly breaks every entry after it. Each entry keeps to three lines: who, what, and
-     its two hashes, with the check's verdict at the top right. */
-  @media (max-width: 759.98px) {
-    .chain {
-      flex-direction: column;
-      overflow: visible;
-      margin-inline: 0;
-      padding: 0;
+  @media (min-width: 900px) {
+    .fall {
+      grid-template: auto 1fr / minmax(0, 6fr) minmax(0, 7fr);
     }
-    .blk {
-      flex: none;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 6px 12px;
-      padding: 12px;
+    .fall > :first-child {
+      align-self: end;
     }
-    .blk-top > :last-child {
-      flex-basis: auto;
-    }
-    .blk-status {
-      order: 1;
-      margin-left: auto;
-      min-height: 0;
-    }
-    .blk-body {
-      order: 2;
-      flex-basis: 100%;
-      -webkit-line-clamp: 2;
-      min-height: 0;
-    }
-    .blk-h {
-      order: 3;
-    }
-    .link {
-      flex: 0 0 22px;
-      width: 1px;
-      height: auto;
-    }
-    .link::after {
-      inset: auto auto 0 -4px;
-      border: 4.5px solid transparent;
-      border-top: 6px solid var(--on-ground);
-      border-bottom: 0;
+    .tower {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
     }
   }
   .chain-ctl {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-top: 18px;
   }
   .chain-out {
     margin-top: 16px;

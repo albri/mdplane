@@ -406,7 +406,7 @@
       <section class="section sheet-top blue" id="history" aria-labelledby="hist-h">
         {{> figure-grid}}
         <div class="wrap">
-          <div class="sec-head on-band">
+          <div class="fall on-band">
             <div>
               <h2 id="hist-h">Changing an old entry changes every hash after it.</h2>
               <p class="intro">
@@ -416,29 +416,30 @@
                 each workspace, and warns you if the history no longer leads to it. Try it below.
               </p>
             </div>
-            {{> figure-history}}
+            <svg
+              class="figure tower"
+              id="chain"
+              viewBox="-240 -410 720 600"
+              role="img"
+              aria-label="Entries #13 to #21, each standing on the one before it"
+            ></svg>
+            <div>
+              <div class="chain-ctl">
+                <button type="button" class="btn btn-primary btn-sm" data-chain="tamper">
+                  Change entry #15
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" data-chain="undo" hidden>
+                  Undo the change
+                </button>
+                <button type="button" class="btn btn-quiet btn-sm" data-chain="verify">
+                  Check the chain
+                </button>
+              </div>
+              <p class="chain-out" id="chain-out" aria-live="off">
+                Entries #13 to #21 of the release checklist, hashed in your browser with Web Crypto.
+              </p>
+            </div>
           </div>
-          <div
-            class="chain"
-            id="chain"
-            tabindex="0"
-            role="region"
-            aria-label="Entries #13 to #17"
-          ></div>
-          <div class="chain-ctl on-band">
-            <button type="button" class="btn btn-primary btn-sm" data-chain="verify">
-              Check the chain
-            </button>
-            <button type="button" class="btn btn-quiet btn-sm" data-chain="tamper">
-              Change entry #15
-            </button>
-            <button type="button" class="btn btn-quiet btn-sm" data-chain="undo" hidden>
-              Undo the change
-            </button>
-          </div>
-          <p class="chain-out on-band" id="chain-out" aria-live="polite">
-            Entries #13 to #17 of the release checklist, hashed in your browser with Web Crypto.
-          </p>
           <p class="dev on-band">
             <b>For developers:</b> the hashes are SHA-256, and anyone with a read link can check
             them. A server that edited an entry could recompute every hash after it, so keep the

@@ -212,34 +212,67 @@
   :is(.figure, .kind) .on-ground {
     fill: var(--on-ground);
   }
+  /* The log as a tower, whose blocks turn as they fall, so each side is lit by the way it faces. */
+  .tower .block {
+    /* Its place from the bottom, which the script fills in. */
+    --i: 0;
+  }
+  .tower .block path {
+    fill: color-mix(in srgb, var(--face), var(--side) var(--shade));
+  }
+  .tower text[hidden],
+  .tower .block:not(.is-edited) .change {
+    display: none;
+  }
+  .tower .digest {
+    font: 400 20px var(--font-mono);
+  }
+  .tower .change {
+    font-size: 34px;
+  }
+  .tower .ok {
+    opacity: 0;
+  }
+  .tower.is-ok .ok {
+    opacity: 1;
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- one after another, from the bottom up, as a chain is checked */
+    transition: opacity var(--t-move) calc(var(--i) * 80ms);
+  }
+  .tower .is-edited {
+    --side: #6b120a;
+    --label: var(--white);
+  }
+  .tower .is-wrong .digest {
+    text-decoration: line-through;
+  }
   .cube,
   .kind {
     display: block;
     flex: none;
   }
-  /* Each figure puts itself together as it scrolls into view, block by block, and is done by the
-     time all of it can be seen. */
+  /* Each figure puts itself together as it scrolls into view, block by block, and is done once two
+     thirds of it can be seen. A page can stop anywhere, so what's in view is never left half there. */
   @supports (animation-timeline: view()) {
     @media (prefers-reduced-motion: no-preference) {
       .figure,
       .architecture {
         view-timeline-name: --figure;
       }
-      :is(.figure, .architecture) :is(.block, .shadow, .wire, text) {
+      :is(.figure, .architecture) .block {
         animation: land linear both;
         animation-timeline: --figure;
-        animation-range: entry 10% entry 80%;
+        animation-range: entry 0% entry 50%;
       }
       :is(.figure, .architecture) .block:nth-child(3n + 2) {
-        animation-range: entry 20% entry 90%;
+        animation-range: entry 8% entry 58%;
       }
       :is(.figure, .architecture) .block:nth-child(3n) {
-        animation-range: entry 30% entry 100%;
+        animation-range: entry 16% entry 66%;
       }
-      :is(.figure, .architecture) :is(.shadow, .wire, .tick, text) {
+      :is(.figure, .architecture) :is(.shadow, .wire, .tick) {
         animation: appear-late linear both;
         animation-timeline: --figure;
-        animation-range: entry 80% entry 100%;
+        animation-range: entry 46% entry 66%;
       }
       /* Down a list, each cube drops onto its place on the line as its row comes up. */
       .timeline li {
