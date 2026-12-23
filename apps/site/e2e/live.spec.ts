@@ -476,7 +476,7 @@ it.describe('a question', () => {
     await expect(column('open').locator('.card')).toContainText('Alex: Yes.')
 
     // A question that yes doesn't answer needs words. Someone else can get there first.
-    await ask('For alex: which region is it for?')
+    await ask('For alex: is it for eu-west or us-east?')
     await asks.click()
     const send = form.getByRole('button', { name: 'Send answer' })
     await expect(send).toBeDisabled()
