@@ -174,7 +174,7 @@ also returns the newest hash, so a script can keep its own copy.
 The site is small: a landing page, a demo and one reader. It needs no framework, so it is plain
 TypeScript. Its one third-party runtime dependency is lit-html, and the reason is security. The
 content security policy enforces Trusted Types, and only lit-html can create HTML. So text from a
-workspace cannot become markup. The site sends about 50 KB of gzipped JavaScript.
+workspace cannot become markup. The site sends about 53 KB of gzipped JavaScript.
 
 ## Repository
 

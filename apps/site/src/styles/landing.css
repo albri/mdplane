@@ -693,47 +693,49 @@
     width: 18px;
   }
 
-  /* ---------- the log as a tower ---------- */
-  .fall {
+  /* ---------- a drawing to play with, its buttons under the words ---------- */
+  .play {
     display: grid;
     gap: 28px 64px;
+  }
+  .play:not(.wrap) {
     margin-bottom: clamp(28px, 3.5vw, 44px);
   }
   /* As big as a phone allows, since there's writing on it. */
   @media (max-width: 899.98px) {
-    .fall .tower {
+    .play .figure {
       width: calc(100% + 2 * var(--gutter));
       margin-inline: calc(-1 * var(--gutter));
     }
   }
   @media (min-width: 900px) {
-    .fall {
+    .play {
       grid-template: auto 1fr / minmax(0, 6fr) minmax(0, 7fr);
     }
-    .fall > :first-child {
+    .play > :first-child {
       align-self: end;
     }
-    .tower {
+    .play .figure {
       grid-area: 1 / 2 / 3 / 3;
       align-self: center;
     }
   }
-  .chain-ctl {
+  .play-ctl {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
   }
-  .chain-out {
+  .play-out {
     margin-top: 16px;
     font-size: var(--text-small);
     color: var(--ink-2);
     max-width: 72ch;
     min-height: 3.2em;
   }
-  .chain-out.is-ok {
+  .play-out.is-ok {
     color: var(--ok);
   }
-  .chain-out.is-bad {
+  .play-out.is-bad {
     color: var(--bad);
   }
 

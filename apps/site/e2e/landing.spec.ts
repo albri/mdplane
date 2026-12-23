@@ -81,6 +81,42 @@ test.describe('with less motion', () => {
   })
 })
 
+test('only one agent at a time gets a task, and loses it by going quiet', async ({ page }) => {
+  await page.goto('/')
+  const agents = page.locator('#claims .figure .is-agent')
+  const said = page.locator('#claims-out')
+  const send = page.getByRole('button', { name: 'Send an agent' })
+  await page.locator('#claims .figure').scrollIntoViewIfNeeded()
+  await expect(said).toHaveText('codex@ci got to #2 first, so opencode@vps claims #4.')
+  // Nobody asked for it, so it isn't read out.
+  await expect(said).toHaveAttribute('aria-live', 'off')
+
+  // Pressed twice at once, they still go one after the other.
+  await send.click()
+  await send.click()
+  await expect(said).toHaveText('All three are taken, so claude@laptop waits.', { timeout: 15_000 })
+  await expect(agents).toHaveCount(4)
+  const places = await agents
+    .locator('.eye')
+    .evaluateAll((eyes) => eyes.map((eye) => eye.getAttribute('d')))
+  expect(new Set(places).size).toBe(4)
+
+  await page.getByRole('button', { name: 'Have one go quiet' }).click()
+  await expect(said).toHaveText('gemini@desktop went quiet, so claude@laptop claims #5.', {
+    timeout: 15_000,
+  })
+  await expect(agents).toHaveCount(3)
+})
+
+test('agents take their tasks at once for people who prefer less motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const said = page.locator('#claims-out')
+  await expect(said).toHaveText('codex@ci got to #2 first, so opencode@vps claims #4.')
+  await page.getByRole('button', { name: 'Send an agent' }).click()
+  await expect(said).toContainText('gemini@desktop claims #5', { timeout: 500 })
+})
+
 test('changing an old entry brings down every one after it', async ({ page }) => {
   await page.goto('/')
   const tower = page.locator('#chain')

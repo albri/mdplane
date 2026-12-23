@@ -379,6 +379,8 @@ for (const view of ['Board', 'List'] as const) {
     await page.goto(`${shared.read}#${path}`)
     const { card, column, show } = reader(page)
     await show(view)
+    // Both have the same cards, so seeing one doesn't say which of them has been drawn.
+    await expect(page.locator('.board.is-list')).toHaveCount(view === 'List' ? 1 : 0)
     await expect(card(third)).toBeVisible()
     // Where every card and heading is, but for cards that have gone to another column.
     const tops = async (...gone: number[]) => {

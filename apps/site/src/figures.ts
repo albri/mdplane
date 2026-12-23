@@ -184,10 +184,11 @@ const tier = (layers: 1 | 2 | 3, ...holders: string[]) =>
     ...holders,
   )
 
-// Three tasks: two held by one agent each, and one free.
+// Three tasks: two held by one agent each, and one free. With room for the agents that come and go:
+// src/claims-demo.ts takes over from here.
 const claims = drawing(
   'figure',
-  [-1.04, -4.4, 13.2, 9],
+  [-2.3, -4, 14.4, 8.6],
   plate([0, 0], 6, 6.5),
   ...[1, 3, null].flatMap((order, row) => {
     const y = row * 2.4
