@@ -81,19 +81,56 @@ test.describe('with less motion', () => {
   })
 })
 
-test('the chain demo breaks from the entry that was changed', async ({ page }) => {
+test('changing an old entry brings down every one after it', async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('#chain .blk')).toHaveCount(5)
+  const tower = page.locator('#chain')
+  const wrong = tower.locator('.is-wrong')
+  const said = page.locator('#chain-out')
+  await expect(tower.locator('.block')).toHaveCount(9)
   await page.getByRole('button', { name: 'Check the chain' }).click()
-  await expect(page.locator('#chain-out')).toContainText('All 21 entries match their hashes.')
+  await expect(said).toContainText('All 21 entries match their hashes.')
   await page.getByRole('button', { name: 'Change entry #15' }).click()
+  await expect(said).toContainText('broken from #15 onward')
+  await expect(wrong).toHaveCount(7)
+  await expect(tower.locator('.block:not(.is-wrong)')).toContainText(['#13', '#14'])
+
+  await page.getByRole('button', { name: 'Undo the change' }).click()
+  await expect(wrong).toHaveCount(0)
   await page.getByRole('button', { name: 'Check the chain' }).click()
-  await expect(page.locator('#chain-out')).toContainText('broken from #15 onward')
-  await expect(page.locator('.blk-status')).toHaveText([
-    'Matches',
-    'Matches',
-    "Doesn't match",
-    'After the break',
-    'After the break',
-  ])
+  await expect(said).toContainText('All 21 entries match their hashes.')
+})
+
+test('the tower falls by itself once, and only for people who take animation', async ({ page }) => {
+  await page.goto('/')
+  const wrong = page.locator('#chain .is-wrong')
+  await page.locator('#chain').scrollIntoViewIfNeeded()
+  await expect(wrong).toHaveCount(7)
+  // Nobody asked for it, so it isn't read out.
+  await expect(page.locator('#chain-out')).toHaveAttribute('aria-live', 'off')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await page.locator('#chain').scrollIntoViewIfNeeded()
+  await page.waitForTimeout(1500)
+  await expect(wrong).toHaveCount(0)
+})
+
+// The labels used to wait until all of a drawing was in view, so a page that stopped short of that
+// showed blank boxes.
+test('a drawing says what its parts are by the time most of it can be seen', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#chain .block')).toHaveCount(9)
+  const drawings = page.locator('main :is(.figure, .architecture)')
+  for (const drawing of await drawings.all()) {
+    // oxlint-disable-next-line no-await-in-loop -- the page can only be in one place at a time
+    const faint = await drawing.evaluate(async (svg) => {
+      const { bottom, height } = svg.getBoundingClientRect()
+      window.scrollBy({ top: bottom - height * 0.3 - window.innerHeight, behavior: 'instant' })
+      await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))
+      return [...svg.querySelectorAll('text, .block')]
+        .filter((part) => Number(getComputedStyle(part).opacity) < 1)
+        .map((part) => part.textContent)
+    })
+    expect(faint).toEqual([])
+  }
 })

@@ -1,11 +1,11 @@
 // Fails when a page sends more gzipped JavaScript than its budget. README.md says the site sends
-// about 48 KB, and this keeps that true: raise the budget only with the README.
+// about 50 KB, and this keeps that true: raise the budget only with the README.
 //
 // It reads the built pages in dist/, so run it after the build, as `pnpm check` does.
 import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 
-const BUDGET = 49_000
+const BUDGET = 51_000
 const PAGES = { '/': 'index.html', '/demo': 'demo.html', reader: 'reader.html' }
 
 const dist = new URL('dist/', import.meta.url)

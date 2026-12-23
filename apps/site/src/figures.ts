@@ -7,10 +7,11 @@ import { eyes, faces, flat, line, place, shape, type Size, type Spot, UNIT } fro
 const path = (className: string, d: string, attributes = '') =>
   `<path class="${className}" d="${d}"${attributes} />`
 
-const block = (className: string, spot: Spot, size: Size, attributes = '') =>
+// What's written on a block is part of it, so it's never there without its words.
+const block = (className: string, spot: Spot, size: Size, attributes = '', label = '') =>
   `<g class="block ${className}"${attributes}>${faces(spot, size)
     .map((d) => `<path d="${d}" />`)
-    .join('')}</g>`
+    .join('')}${label}</g>`
 
 // Coloured by the element it's in, unless it's given its order.
 function agent(order: number | null, spot: Spot, size = 1, awake = true): string {
@@ -23,8 +24,8 @@ function agent(order: number | null, spot: Spot, size = 1, awake = true): string
     .join('')}${path('eye', whites)}${path('look', looks)}</g>`
 }
 
-const words = (className: string, spot: Spot, text: string, attributes = '') =>
-  `<text class="${className}" transform="${flat(spot)}"${attributes}>${text}</text>`
+const words = (className: string, spot: Spot, text: string) =>
+  `<text class="${className}" transform="${flat(spot)}">${text}</text>`
 
 // A flat rectangle on the grid.
 const area = ([x, y, z = 0]: Spot, width: number, depth: number) =>
@@ -83,7 +84,9 @@ const entry = (order: number, initials: string, said: string, width: number) =>
     'is-paper',
     [1, 0],
     [width, 1, 0.5],
-  )}${words('said', [1.35, 0.63, 0.5], said)}<g class="who">${block('is-agent', [0, 0], [1, 1, 0.5])}${words('initials', [0.24, 0.64, 0.5], initials)}</g></g>`
+    '',
+    words('said', [1.35, 0.63, 0.5], said),
+  )}<g class="who">${block('is-agent', [0, 0], [1, 1, 0.5], '', words('initials', [0.24, 0.64, 0.5], initials))}</g></g>`
 
 const model = drawing(
   'model',
@@ -97,8 +100,13 @@ const model = drawing(
   ),
   `<g>${entry(0, 'le', 'Update the API reference.', 4.7)}${entry(1, 'co', 'Taking this.', 2.6)}</g>`,
   shadow([0, 0], 7, 3),
-  block('is-paper', [0, 0], [7, 3, 0.9]),
-  words('title', [0.65, 1.9, 0.9], '<tspan>#</tspan> Release 2.4'),
+  block(
+    'is-paper',
+    [0, 0],
+    [7, 3, 0.9],
+    '',
+    words('title', [0.65, 1.9, 0.9], '<tspan>#</tspan> Release 2.4'),
+  ),
   STATIONS.map((y, order) => shadow([-4, y], 0.9, 0.9) + agent(order, [-4, y], 0.9)).join(''),
 )
 
@@ -119,8 +127,7 @@ const step = (n: 1 | 2 | 3 | 4) =>
             ROWS.map((y) => line([-1.5, y + 0.5], [-2.6, y + 0.5])).join(''),
         )
       : '',
-    block('is-built', [0, 0], [5, 2.7, 1]),
-    words('hash', [0.5, 1.9, 1], '#'),
+    block('is-built', [0, 0], [5, 2.7, 1], '', words('hash', [0.5, 1.9, 1], '#')),
     ...ROWS.flatMap((y, i) => {
       const stands: Spot = [0.1, y, 0.6]
       if (n < 3) return [block('is-planned', [0, y], [5, 1, 0.6])]
@@ -147,8 +154,13 @@ const file = drawing(
     block('is-mid', [0, 0, i], [5, 5, 0.4]),
     agent(order, [0, 4, i]),
   ]),
-  block('is-built', [0, 0, 4.15], [5, 5, 0.9]),
-  words('is-large', [0.5, 1.4, 5.05], '# The job'),
+  block(
+    'is-built',
+    [0, 0, 4.15],
+    [5, 5, 0.9],
+    '',
+    words('is-large', [0.5, 1.4, 5.05], '# The job'),
+  ),
 )
 
 // What each link allows, a layer for each thing: every link has all of the one before it. On top is
@@ -176,23 +188,12 @@ const claims = drawing(
       `Task #${[2, 4, 5][row]}`,
     )
     return order === null
-      ? [block('is-planned', [0, y], [6, 1.7, 0.5]), label]
-      : [block('is-built', [0, y], [6, 1.7, 0.5]), label, agent(order, [0.3, y + 0.25, 0.5], 1.2)]
+      ? [block('is-planned', [0, y], [6, 1.7, 0.5], '', label)]
+      : [
+          block('is-built', [0, y], [6, 1.7, 0.5], '', label),
+          agent(order, [0.3, y + 0.25, 0.5], 1.2),
+        ]
   }),
-)
-
-// The chain: one entry edited, and every one after it no longer matching.
-const history = drawing(
-  'figure',
-  [-0.2, -6.4, 10.2, 7.3],
-  path('wire', line([0.7, 0.7], [8.4, 0.7])),
-  ...[4, 3, 2, 1, 0].map((n) =>
-    block(
-      n < 2 ? 'is-built' : n === 2 ? 'is-edited' : 'is-broken',
-      [n * 2.1, n === 2 ? 1 : 0],
-      [1.4, 1.4, 1.4],
-    ),
-  ),
 )
 
 // ---------- under the hood ----------
@@ -214,8 +215,13 @@ const architecture = drawing(
     const x = 3.75 - i * 3.4
     return [
       path('wire', line([x + 1.35, BUS], [x + 1.35, -5.6]), part('client', 'worker')),
-      block('is-mid', [x, -7], [2.7, 1.4, 0.5], part('client')),
-      words('client', [x + 0.3, -6.1, 0.5], name, part('client')),
+      block(
+        'is-mid',
+        [x, -7],
+        [2.7, 1.4, 0.5],
+        part('client'),
+        words('client', [x + 0.3, -6.1, 0.5], name),
+      ),
     ]
   }),
   ...[2, 1, 0].flatMap((i) =>
@@ -236,8 +242,13 @@ const architecture = drawing(
       ]
     }),
   ),
-  block('is-blue', [0, 0], [3.4, 3.4, 0.7], part('worker')),
-  words('on-blue is-large', [0.5, 1.95, 0.7], 'Worker', part('worker')),
+  block(
+    'is-blue',
+    [0, 0],
+    [3.4, 3.4, 0.7],
+    part('worker'),
+    words('on-blue is-large', [0.5, 1.95, 0.7], 'Worker'),
+  ),
 )
 
 // ---------- small ones, for lists ----------
@@ -254,8 +265,7 @@ const task = (className: string) => block(className, TASK, [3.4, 1.4, 0.5])
 const poster = agent(null, [-1.3, 0.2])
 const kinds = {
   'kind-body': kind(
-    block('is-built', [-0.4, -0.5], [3.9, 2.4, 0.8]),
-    words('hash', [0, 1.2, 0.8], '#'),
+    block('is-built', [-0.4, -0.5], [3.9, 2.4, 0.8], '', words('hash', [0, 1.2, 0.8], '#')),
   ),
   'kind-task': kind(task('is-planned'), poster),
   // Whoever claims a task stands on it.
@@ -284,8 +294,7 @@ const start = drawing(
   'figure',
   [-4.4, -5.4, 18.4, 11.6],
   plate([0, 0], 7, 7.4),
-  block('is-built', [0, 0], [7, 3, 0.9]),
-  words('is-large', [0.65, 1.9, 0.9], '# Your job'),
+  block('is-built', [0, 0], [7, 3, 0.9], '', words('is-large', [0.65, 1.9, 0.9], '# Your job')),
   ...[3.8, 5.1, 6.4].map((y, i) => block('is-planned', [0, y], [[5.4, 4.2, 6][i] ?? 5, 0.9, 0.5])),
   ...[1, 2.9, 4.8].map((y, order) => agent(order, [-3.8, y], 1.2)),
 )
@@ -308,8 +317,7 @@ const unreachable = drawing(
   path('wire', line([3.4, 1.7], [7.6, 1.7])),
   block('is-absent', [7.6, 0.2], [3, 3, 3]),
   plate([0, 0], 3.4, 3.4),
-  block('is-built', [0, 0], [3.4, 3.4, 0.9]),
-  words('is-large', [0.5, 1.95, 0.9], 'Worker'),
+  block('is-built', [0, 0], [3.4, 3.4, 0.9], '', words('is-large', [0.5, 1.95, 0.9], 'Worker')),
 )
 
 // ---------- the logo ----------
@@ -346,7 +354,6 @@ export const figures: Record<string, string> = {
   ),
   'tier-write': tier(3, agent(0, [1.1, 1.1, 2.9], 1.4)),
   claims,
-  history,
   architecture,
   cube,
   'cube-absent': drawing('cube', CUBE, block('is-absent', [0, 0], [1, 1, 1])),

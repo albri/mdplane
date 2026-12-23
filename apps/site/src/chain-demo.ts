@@ -1,75 +1,109 @@
-// The chain demo: five entries of the sample, checked in the browser, and what happens to the
-// check when one of them is edited.
-import { type Entry, verifyChain } from '@mdplane/contract/core'
-import { html, nothing, render } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
-import { $, $as, cssProps } from './dom.ts'
+// The chain demo: the end of the sample's log, stacked as its entries are, each on the one before it.
+// Changing an old one pulls it out from under every entry after it.
+import { verifyChain } from '@mdplane/contract/core'
+import { $, $as, motionOK } from './dom.ts'
 import type { Sample } from './sample.ts'
+import { backToFront, FRAMES, sidesOf, Tower } from './tower.ts'
 
-type Mark = 'ok' | 'bad' | 'after'
-const MARKS: Record<Mark, string> = {
-  ok: 'Matches',
-  bad: "Doesn't match",
-  after: 'After the break',
-}
-const SHOWN = [13, 14, 15, 16, 17]
+const FIRST = 13
 const EDITED = 15
+// A result someone would rather have had.
+const [FROM, TO] = ['green', 'red']
+
+const make = (name: string, className: string, text = '') => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', name)
+  el.setAttribute('class', className)
+  el.textContent = text
+  return el
+}
 
 export function initChainDemo(sample: Sample): void {
-  const box = $('#chain')
+  const picture = $as(SVGSVGElement, '#chain')
   const out = $('#chain-out')
   const verifyButton = $as(HTMLButtonElement, '[data-chain="verify"]')
   const tamperButton = $as(HTMLButtonElement, '[data-chain="tamper"]')
   const undoButton = $as(HTMLButtonElement, '[data-chain="undo"]')
-  const work: Entry[] = sample.log.map((e) => ({ ...e }))
-  const original = work[EDITED - 1]?.body ?? ''
-  let tampered = false
 
-  const body = (e: Entry) => {
-    if (e.seq !== EDITED || !tampered) return e.body
-    const [before, after] = original.split('Node 22')
-    return html`${before}Node <del>22</del><ins>20</ins>${after}`
+  const shown = sample.log.slice(FIRST - 1)
+  const tower = new Tower(shown.length, EDITED - FIRST)
+  // An entry says which it is and who posted it on one side, and its hash on the other. Only the one
+  // that's changed is ever seen from above, so that's where it says so.
+  const blocks = shown.map(({ seq, author, hash }) => {
+    const block = make('g', 'block is-built')
+    const paths = [0, 1, 2].map(() => make('path', ''))
+    const words = {
+      left: make('text', '', `#${seq} ${author.replace(/@.*/, '')}`),
+      front: make('text', 'digest', hash.slice(0, 7)),
+      top: make('text', 'change', 'Edited'),
+    }
+    // In place all along, and seen once it's been checked.
+    words.front.append(make('tspan', 'ok', ' ✓'))
+    block.style.setProperty('--i', String(seq - FIRST))
+    block.append(...paths, words.left, words.front)
+    if (seq === EDITED) block.append(words.top)
+    return { block, paths, words: Object.entries(words) }
+  })
+
+  let order = ''
+  const draw = (frame: number) => {
+    const poses = tower.at(frame)
+    for (const [i, { block, paths, words }] of blocks.entries()) {
+      const pose = poses[i]
+      if (!pose) continue
+      const sides = sidesOf(pose)
+      for (const [n, path] of paths.entries()) {
+        const side = sides[n]
+        path.setAttribute('d', side?.d ?? '')
+        path.style.setProperty('--shade', `${side?.shade ?? 0}%`)
+      }
+      for (const [name, text] of words) {
+        const side = sides.find((s) => s.name === name)
+        text.toggleAttribute('hidden', !side)
+        if (side) text.setAttribute('transform', side.text)
+      }
+      block.classList.toggle('is-edited', frame > 0 && i === EDITED - FIRST)
+      block.classList.toggle('is-wrong', frame > 0 && i >= EDITED - FIRST)
+    }
+    const next = backToFront(poses)
+    if (next.join() === order) return
+    order = next.join()
+    picture.append(...next.flatMap((i) => blocks[i]?.block ?? []))
   }
-  const draw = (marks: Partial<Record<number, Mark>> = {}) => {
-    const blocks = SHOWN.map((seq, i) => {
-      const e = work[seq - 1]
-      const mark = marks[seq]
-      if (!e) return nothing
-      return html`${i > 0 ? html`<span class="link" aria-hidden="true"></span>` : nothing}
-        <article
-          class=${classMap({ blk: true, [`is-${mark}`]: mark !== undefined })}
-          ${cssProps({ '--i': String(i) })}
-        >
-          <p class="blk-top">
-            <span class="mono">#${seq}</span><span class="ty ty-${e.type}">${e.type}</span
-            ><span>${e.author}</span>
-          </p>
-          <p class="blk-body">${body(e)}</p>
-          <p class="blk-h">prev <b>${e.prev.slice(0, 7)}</b></p>
-          <p class="blk-h">hash <b>${e.hash.slice(0, 7)}</b></p>
-          <p class="blk-status">${mark ? MARKS[mark] : ''}</p>
-        </article>`
+
+  // Runs to a frame, forwards or back, and says whether it got there before being sent elsewhere.
+  let [at, running] = [0, 0]
+  const run = (to: number, rate: number) =>
+    new Promise<boolean>((resolve) => {
+      const turn = ++running
+      let last: number | null = null
+      const next = (now: number) => {
+        if (turn !== running) return resolve(false)
+        const by = Math.min(50, now - (last ?? now)) * 0.06 * rate
+        last = now
+        at = to > at ? Math.min(to, at + by) : Math.max(to, at - by)
+        if (!motionOK()) at = to
+        draw(Math.round(at))
+        if (at === to) resolve(true)
+        else requestAnimationFrame(next)
+      }
+      requestAnimationFrame(next)
     })
-    render(html`${blocks}`, box)
-  }
+
   const say = (text: string, tone: 'is-ok' | 'is-bad' | null = null) => {
     out.textContent = text
     out.classList.remove('is-ok', 'is-bad')
     if (tone) out.classList.add(tone)
   }
-
-  verifyButton.addEventListener('click', async () => {
-    say('Checking…')
-    const result = await verifyChain(work)
-    const marks: Record<number, Mark> = {}
-    for (const seq of SHOWN) {
-      marks[seq] =
-        result.ok || seq < result.brokenAt ? 'ok' : seq === result.brokenAt ? 'bad' : 'after'
-    }
-    draw(marks)
+  const log = (changed: boolean) =>
+    sample.log.map((e) =>
+      changed && e.seq === EDITED ? { ...e, body: e.body?.replace(FROM, TO) ?? null } : e,
+    )
+  const verify = async () => {
+    const result = await verifyChain(log(undoButton.hidden === false))
+    picture.classList.toggle('is-ok', result.ok)
     if (result.ok) {
       say(
-        `All ${work.length} entries match their hashes. The head hash is ${result.head.slice(0, 7)}.`,
+        `All ${sample.log.length} entries match their hashes. The head hash is ${result.head.slice(0, 7)}.`,
         'is-ok',
       )
     } else {
@@ -78,28 +112,53 @@ export function initChainDemo(sample: Sample): void {
         'is-bad',
       )
     }
-  })
-  tamperButton.addEventListener('click', () => {
-    tampered = true
-    const entry = work[EDITED - 1]
-    if (entry) work[EDITED - 1] = { ...entry, body: original.replace('Node 22', 'Node 20') }
-    draw()
-    say(
-      `Entry #${EDITED} now says Node 20, but its stored hash still describes the original. Check the chain again.`,
-    )
+  }
+  const change = async () => {
     tamperButton.hidden = true
     undoButton.hidden = false
-    verifyButton.focus()
-  })
-  undoButton.addEventListener('click', () => {
-    tampered = false
-    const entry = sample.log[EDITED - 1]
-    if (entry) work[EDITED - 1] = { ...entry }
-    draw()
-    say(`Entry #${EDITED} is back to its original text.`)
-    undoButton.hidden = true
-    tamperButton.hidden = false
-    tamperButton.focus()
-  })
-  draw()
+    picture.classList.remove('is-ok')
+    say(`Entry #${EDITED} now says CI is ${TO}, but its stored hash still describes the original.`)
+    if (await run(FRAMES, 1)) await verify()
+  }
+
+  // It falls by itself the first time all of it is in view, so it's seen by people who press nothing.
+  // Only what they ask for is read out.
+  let asked = false
+  const ask = (does: () => Promise<unknown>) => () => {
+    asked = true
+    out.ariaLive = 'polite'
+    return does()
+  }
+  const seen = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry?.isIntersecting) return
+      seen.disconnect()
+      setTimeout(() => {
+        if (!asked) void change()
+      }, 1000)
+    },
+    { threshold: 0.95 },
+  )
+  if (motionOK()) seen.observe(picture)
+
+  verifyButton.addEventListener('click', ask(verify))
+  tamperButton.addEventListener(
+    'click',
+    ask(() => {
+      const fallen = change()
+      undoButton.focus()
+      return fallen
+    }),
+  )
+  undoButton.addEventListener(
+    'click',
+    ask(() => {
+      undoButton.hidden = true
+      tamperButton.hidden = false
+      tamperButton.focus()
+      say(`Entry #${EDITED} is back to its original text.`)
+      return run(0, 2.5)
+    }),
+  )
+  draw(0)
 }

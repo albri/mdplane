@@ -252,7 +252,7 @@ test.describe('on a phone', () => {
   }) => {
     await page.setViewportSize({ width: 360, height: 760 })
     await page.goto('/')
-    await expect(page.locator('#chain .blk')).toHaveCount(5)
+    await expect(page.locator('#chain .block')).toHaveCount(9)
     await page.getByText('queue.md as an agent reads it').click()
     await page.getByText('The rest of the response').click()
     await expect(page.locator('#link .src').last()).toContainText('## Right now')

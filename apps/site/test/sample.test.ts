@@ -94,6 +94,6 @@ describe('the sample session', async () => {
   })
 
   test('has the entry the chain demo edits', () => {
-    expect(sample.log[14]?.body).toContain('Node 22')
+    expect(sample.log[14]?.body).toContain('CI is green')
   })
 })
