@@ -137,7 +137,7 @@ export function details(
       <div>
         <dt>Your link</dt>
         <dd>
-          ${TIERS[session.tier]}<br />${maskedLink(session.host, session.tier, session.workspaceId)}
+          ${TIERS[session.tier]}${session.person ? ` as ${session.person}` : ''}<br />${maskedLink(session.host, session.tier, session.workspaceId)}
         </dd>
       </div>
       ${

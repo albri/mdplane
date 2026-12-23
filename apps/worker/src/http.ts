@@ -12,6 +12,7 @@ const TITLES: Record<Problem['code'], string> = {
   steps_left: 'The task has steps left',
   not_stuck: 'The task has nothing to answer',
   invalid_ref: 'No such task',
+  wrong_author: 'Not your name to sign with',
   idempotency_key_reused: 'The idempotency key was already used',
   precondition_failed: 'The precondition failed',
   precondition_required: 'A precondition is required',

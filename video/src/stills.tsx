@@ -175,7 +175,7 @@ export function HowItWorks() {
           You
         </Lying>
         <Lying at={[bx + 1.45, by + 4.55]} size={17} mono fill="#dde5ff">
-          read link
+          your own link
         </Lying>
       </Sheet>
     </Panel>

@@ -52,7 +52,13 @@ export type Result<T> =
   | { ok: true; value: T; created?: boolean; replayed?: boolean }
   | { ok: false; problem: Failure }
 
-export type NewLink = { id: string; tier: Tier; folder: string | null; secretHash: string }
+export type NewLink = {
+  id: string
+  tier: Tier
+  folder: string | null
+  name: string | null
+  secretHash: string
+}
 export type LogQuery = { path?: string | undefined; after: number; limit: number }
 // `tasks` holds each file's unfinished tasks, with only as much of each body as the summary
 // shows, and `counts` tallies all of them. Both are empty when the overview is asked for without
@@ -107,7 +113,7 @@ const SUMMARY_CHARS = 240
 // How much of a search result's text its snippet is cut from. A match further into a long body
 // gets a snippet of the body's opening.
 const SNIPPET_SCAN = 32_768
-const LINK = `id, tier, folder, created_at AS createdAt`
+const LINK = `id, tier, folder, name, created_at AS createdAt`
 
 const SCHEMA = `
   CREATE TABLE meta (id TEXT NOT NULL, name TEXT, expires_at TEXT);
@@ -163,6 +169,9 @@ const MIGRATIONS = [
   // closed by one entry at most, and few files are ever deleted.
   `CREATE INDEX entries_that_close ON entries (ref, seq) WHERE type IN ('response', 'cancel');
    CREATE INDEX entries_that_delete ON entries (path, seq) WHERE type = 'delete';`,
+  // 9: who a link is for, if anyone. No two links share a name, in any case.
+  `ALTER TABLE links ADD COLUMN name TEXT COLLATE NOCASE;
+   CREATE UNIQUE INDEX links_by_name ON links (name);`,
 ]
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -250,8 +259,8 @@ export class Workspace extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(SCHEMA)
       this.sql.exec(`INSERT INTO meta VALUES (?, ?, ?)`, input.id, input.name, input.expiresAt)
-      for (const link of input.links) this.insertLink(link, now)
       this.migrate()
+      for (const link of input.links) this.insertLink(link, now)
     })
     this.exists = true
     if (input.expiresAt) await this.ctx.storage.setAlarm(Date.parse(input.expiresAt))
@@ -727,6 +736,8 @@ export class Workspace extends DurableObject<Env> {
         return { ok: true, value: { entry, lease: saved.lease }, created: true, replayed: true }
       }
     }
+    const notTheirs = this.wrongAuthor(link, request.author)
+    if (notTheirs) return fail(422, 'wrong_author', notTheirs)
 
     const file = this.fileState(request.path, this.head().seq)
     if (!file) return { ok: false, problem: NOT_FOUND }
@@ -747,7 +758,7 @@ export class Workspace extends DurableObject<Env> {
         const detail = `Task ${ref} is ${task.status}, so it has nothing to answer. Post a comment instead.`
         return fail(409, 'not_stuck', detail)
       }
-      // Only the token proves who holds a lease. Authors are labels, and two agents can share one.
+      // Only the token proves who holds a lease. Most authors are labels, and two agents can share one.
       const guarded = !['comment', 'cancel', 'answer'].includes(request.type)
       if (task.status === 'claimed' && guarded) {
         const held = this.leaseToken(ref)
@@ -894,6 +905,24 @@ export class Workspace extends DurableObject<Env> {
     return ok({ entry, lease }, { created: true })
   }
 
+  // A name on a link belongs to it: the link signs as nobody else, and nobody else signs as the name.
+  // Returns what's wrong, if anything.
+  private wrongAuthor(link: Link, author: string): string | null {
+    if (link.name !== null) {
+      if (author === link.name) return null
+      return `This link is ${link.name}'s, and signs only as ${link.name}. If you aren't ${link.name}, ask for an append link of your own.`
+    }
+    const owner = this.linkNamed(author)
+    return owner && `Only ${owner}'s own link can sign as ${owner}. Use another author.`
+  }
+
+  private linkNamed(name: string): string | null {
+    const [row] = this.sql
+      .exec<{ name: string }>(`SELECT name FROM links WHERE name = ?`, name)
+      .toArray()
+    return row?.name ?? null
+  }
+
   private stepName(task: number, index: number): string {
     const { body } = this.sql
       .exec<{ body: string }>(`SELECT body FROM entries WHERE seq = ?`, task)
@@ -1007,13 +1036,23 @@ export class Workspace extends DurableObject<Env> {
     if (!within(link.folder, folder)) {
       return fail(422, 'invalid_request', `The folder must be inside ${link.folder}.`)
     }
+    // Only an append link's entries are all signed by whoever holds it: a write link also signs the
+    // files it writes, with its ID.
+    if (request.name !== null && request.tier !== 'a') {
+      return fail(422, 'invalid_request', 'Only an append link can have a name.')
+    }
+    const owner = request.name === null ? null : this.linkNamed(request.name)
+    if (owner) {
+      return fail(422, 'invalid_request', `${owner} already has a link. Revoke it to make another.`)
+    }
     const { count } = this.sql.exec<{ count: number }>(`SELECT COUNT(*) AS count FROM links`).one()
     if (count >= LIMITS.links) {
       return fail(409, 'workspace_full', `A workspace has at most ${LIMITS.links} links.`)
     }
     const createdAt = new Date().toISOString()
     this.insertLink({ ...request, folder }, createdAt)
-    return ok({ id: request.id, tier: request.tier, folder, createdAt }, { created: true })
+    const { id, tier, name } = request
+    return ok({ id, tier, folder, name, createdAt }, { created: true })
   }
 
   revokeLink(auth: Auth, linkId: string): Result<null> {
@@ -1217,10 +1256,11 @@ export class Workspace extends DurableObject<Env> {
 
   private insertLink(link: NewLink, createdAt: string): void {
     this.sql.exec(
-      `INSERT INTO links (id, tier, folder, secret_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO links (id, tier, folder, name, secret_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
       link.id,
       link.tier,
       link.folder,
+      link.name,
       link.secretHash,
       createdAt,
     )

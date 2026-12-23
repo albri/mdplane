@@ -45,6 +45,8 @@ export type Session = {
   push?: Push | null
   // Posts someone's answer to what a task asks, when the link can add to the log.
   answer?: ((task: Task, author: string, body: string) => Promise<void>) | undefined
+  // The name on the link, which is all it can sign as.
+  person?: string | null
   expiresAt: string | null
   timeZone?: string
 }

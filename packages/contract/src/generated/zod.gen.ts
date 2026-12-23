@@ -33,7 +33,9 @@ export const zHash = z.string().regex(/^[0-9a-f]{64}$/);
 export const zSeq = z.int().gte(1);
 
 /**
- * Who wrote the entry, for example `claude@laptop-7f3a`. A label, not an identity.
+ * Who wrote the entry, for example `claude@laptop-7f3a`. A label, not an
+ * identity, unless it's the name on a link.
+ *
  */
 export const zAuthor = z.string().min(1).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9@._:\/+-]*$/);
 
@@ -303,6 +305,7 @@ export const zLink = z.strictObject({
     id: zLinkId,
     tier: zTier,
     folder: zFolder.nullable(),
+    name: zAuthor.nullable(),
     createdAt: z.iso.datetime()
 });
 
@@ -322,7 +325,8 @@ export const zLinkList = z.strictObject({
 
 export const zCreateLinkRequest = z.strictObject({
     tier: zTier,
-    folder: zFolder.optional()
+    folder: zFolder.optional(),
+    name: zAuthor.optional()
 });
 
 export const zCreateLinkResult = z.strictObject({
@@ -370,6 +374,7 @@ export const zProblem = z.object({
         'steps_left',
         'not_stuck',
         'invalid_ref',
+        'wrong_author',
         'idempotency_key_reused',
         'precondition_failed',
         'precondition_required',

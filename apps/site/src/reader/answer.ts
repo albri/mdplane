@@ -35,9 +35,13 @@ const YES_OR_NO =
   /^(?:(?:please|ok(?:ay)? to) |(?:can|could|may|should|shall|is|are|do|does|did|will|would|has|have)\b.*\?)/i
 export const takesYes = (question: string) => YES_OR_NO.test(question)
 
-// Someone else can answer while this one is still being written.
-const isTaken = (error: unknown) =>
-  error instanceof Error && 'status' in error && error.status === 409
+// Someone else can answer while this one is still being written, or have a link with this name on it.
+const problemOf = (error: unknown) => {
+  const status = error instanceof Error && 'status' in error ? error.status : null
+  if (status === 409) return 'Someone else has answered this.'
+  if (status === 422) return 'That name has a link of its own. Open that link, or use another name.'
+  return "Couldn't send it. Check your connection and try again."
+}
 
 // `asked` is the entry it answers, since a task can ask more than once.
 type Draft = { asked: number; text: string; sending: boolean; problem: string }
@@ -52,12 +56,13 @@ export class Answers {
   }
 
   template(session: Session, task: Task, sent: () => void): TemplateResult | typeof nothing {
-    const { answer, mode } = session
+    const { answer, mode, person } = session
     if (!needsAnswer(task) || (mode !== 'live' && !answer)) return nothing
     const { asked, question } = askedIn(task)
     if (!answer) {
       return html`<p class="answer">
-        This link can only read. Tell your agent the answer, or open an append link to give it here.
+        This link can only read. Tell your agent the answer, or ask it for a link with your name on
+        it.
       </p>`
     }
     if (this.draft.asked !== asked.seq) {
@@ -70,14 +75,14 @@ export class Answers {
     const send = async (event: Event) => {
       event.preventDefault()
       const body = yes ? 'Yes.' : draft.text.trim()
-      const author = authorOf(this.name)
+      const author = person ?? authorOf(this.name)
       if (!body || draft.sending) return
       if (!author) {
         draft.problem = 'Say who you are, in letters from A to Z.'
         this.draw()
         return
       }
-      saveName(this.name)
+      if (!person) saveName(this.name)
       Object.assign(draft, { sending: true, problem: '' })
       this.draw()
       try {
@@ -85,9 +90,7 @@ export class Answers {
         sent()
       } catch (error) {
         draft.sending = false
-        draft.problem = isTaken(error)
-          ? 'Someone else has answered this.'
-          : "Couldn't send it. Check your connection and try again."
+        draft.problem = problemOf(error)
       }
       this.draw()
     }
@@ -103,20 +106,24 @@ export class Answers {
           this.draw()
         }}
       ></textarea>
-      <label>
-        From
-        <input
-          type="text"
-          name="name"
-          autocomplete="given-name"
-          maxlength="64"
-          required
-          .value=${this.name}
-          @input=${({ target }: Event) => {
-            if (target instanceof HTMLInputElement) this.name = target.value
-          }}
-        />
-      </label>
+      ${
+        person
+          ? html`<p class="signed">From ${person}</p>`
+          : html`<label>
+              From
+              <input
+                type="text"
+                name="name"
+                autocomplete="given-name"
+                maxlength="64"
+                required
+                .value=${this.name}
+                @input=${({ target }: Event) => {
+                  if (target instanceof HTMLInputElement) this.name = target.value
+                }}
+              />
+            </label>`
+      }
       <button type="submit" class="btn" ?disabled=${draft.sending || !(yes || draft.text.trim())}>
         ${draft.sending ? 'Sending…' : yes ? 'Yes' : 'Send answer'}
       </button>
