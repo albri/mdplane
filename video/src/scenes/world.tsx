@@ -1,4 +1,4 @@
-// The first half of the film, drawn on one sheet. The logo is the plan of a file, so it tilts up
+// The first half of the film, drawn on one sheet. The logo is a file as one block, so it opens out
 // into one. Then the file gets its job, the link brings the agents, and they claim its tasks.
 import { interpolateColors } from 'remotion'
 import { line, type Size, type Spot } from '../../../apps/site/src/iso.ts'
@@ -11,11 +11,11 @@ const LINK = 'mdplane.dev/a/wk_7Qm2x9Lp4Rt8.••••'
 
 // ---------- the camera ----------
 
-// The logo's size on screen: a seventh of its mark is one unit of the sheet.
-const LOGO: Camera = { x: 582, y: 466, scale: 0.525, tilt: 0 }
-const HERO: Camera = { x: 1255, y: 520, scale: 1.25, tilt: 1 }
-const JOB: Camera = { x: 610, y: 612, scale: 2.2, tilt: 1 }
-const CLAIMS: Camera = { x: 815, y: 502, scale: 1.78, tilt: 1 }
+// The logo beside its name.
+const LOGO: Camera = { x: 560, y: 590, scale: 0.5 }
+const HERO: Camera = { x: 1255, y: 520, scale: 1.25 }
+const JOB: Camera = { x: 610, y: 612, scale: 2.2 }
+const CLAIMS: Camera = { x: 815, y: 502, scale: 1.78 }
 const GONE: Camera = { ...CLAIMS, y: 382 }
 
 const SHOTS: Array<[at: number, dur: number, to: Camera]> = [
@@ -36,7 +36,6 @@ export function cameraAt(t: number): Camera {
       x: mix(camera.x, to.x, k),
       y: mix(camera.y, to.y, k),
       scale: mix(camera.scale, to.scale, k),
-      tilt: mix(camera.tilt, to.tilt, k),
     }
   }
   return camera
@@ -44,26 +43,74 @@ export function cameraAt(t: number): Camera {
 
 // ---------- the logo, as a file ----------
 
-const NEW = '#a9bdff'
+type Solid = readonly [at: Spot, size: Size]
 
-// The file the logo is the plan of: its brief and two lines of its log, as thick as it's tilted.
-function File({ tilt, lines = 0, rows = 1 }: { tilt: number; lines?: number; rows?: number }) {
+const between = ([x, y, z = 0]: Spot, [u, v, w = 0]: Spot, k: number): Size => [
+  mix(x, u, k),
+  mix(y, v, k),
+  mix(z, w, k),
+]
+const solid = ([at, size]: Solid) => ({ at, size })
+const opened = ([at, size]: Solid, to: Solid, k: number): Solid => [
+  between(at, to[0], k),
+  between(size, to[1], k),
+]
+
+// The logo's blocks (apps/site/src/figures.ts), in the sheet's units. Its newest entry has only got
+// as far as the corner, so it's all but flat.
+const MARK = {
+  newest: [
+    [0, 0, 0],
+    [0.01, 5, 0.8],
+  ],
+  entry: [
+    [0, 0, 1.42],
+    [5, 5, 0.8],
+  ],
+  brief: [
+    [0, 0, 2.84],
+    [5, 5, 2.1],
+  ],
+} as const satisfies Record<string, Solid>
+const NEW = '#a9bdff'
+// It's small, so its sides are shaded deeper than the file's.
+const shade = (open: number) => interpolateColors(open, [0, 1], ['#4c6ff0', '#7f9cff'])
+
+const BRIEF: Solid = [
+  [0, 0, 0],
+  [7, 3, 0.9],
+]
+
+// A file: its brief and two lines of its log. Folded up (0) it's the logo.
+function File({ open, lines = 0, rows = 1 }: { open: number; lines?: number; rows?: number }) {
   // The log slides out from under the brief, and back.
   const row = (y: number) => mix(1.5, y, rows)
-  const said: Array<[y: number, width: number, order: number, who: string, text: string]> = [
-    [4, 7, 0, 'le', 'Update the API reference.'],
-    [6, 4, 1, 'co', 'Taking this.'],
+  const said: Array<
+    [y: number, width: number, order: number, who: string, text: string, from: Solid]
+  > = [
+    [6, 4, 1, 'co', 'Taking this.', MARK.newest],
+    [4, 7, 0, 'le', 'Update the API reference.', MARK.entry],
   ]
   return (
     <>
-      {said.map(([y, width, order, who, text]) => (
+      {said.map(([y, width, order, who, text, from]) => (
         <g key={y} opacity={Math.min(1, rows * 2)}>
-          <Shadow at={[0, row(y)]} size={[width, 1, 0]} k={tilt} />
+          <Shadow at={[0, row(y)]} size={[width, 1, 0]} k={open} />
           <Block
-            at={[0, row(y)]}
-            size={[width, 1, 0.5 * tilt]}
+            {...solid(
+              opened(
+                from,
+                [
+                  [0, row(y), 0],
+                  [width, 1, 0.5],
+                ],
+                open,
+              ),
+            )}
             kind="paper"
-            face={y === 6 ? interpolateColors(tilt, [0, 1], [NEW, '#ffffff']) : undefined}
+            side={shade(open)}
+            top={ramp(open, 0, 0.3)}
+            face={y === 6 ? interpolateColors(open, [0, 1], [NEW, '#ffffff']) : undefined}
           />
           <g opacity={lines}>
             <Block at={[0, row(y)]} size={[1, 1, 0.5]} agent={order} />
@@ -76,15 +123,15 @@ function File({ tilt, lines = 0, rows = 1 }: { tilt: number; lines?: number; row
           </g>
         </g>
       ))}
-      <Brief tilt={tilt} title={lines} />
+      <Brief open={open} title={lines} />
     </>
   )
 }
 
-export const Brief = ({ tilt = 1, title = 1 }: { tilt?: number; title?: number }) => (
+export const Brief = ({ open = 1, title = 1 }: { open?: number; title?: number }) => (
   <>
-    <Shadow at={[0, 0]} size={[7, 3, 0]} k={tilt} />
-    <Block at={[0, 0]} size={[7, 3, 0.9 * tilt]} kind="paper" />
+    <Shadow at={[0, 0]} size={[7, 3, 0]} k={open} />
+    <Block {...solid(opened(MARK.brief, BRIEF, open))} kind="paper" side={shade(open)} />
     <Lying at={[0.65, 1.9, 0.9]} size={36} opacity={title}>
       <tspan fill="#8297e0">#</tspan> Release 2.4
     </Lying>
@@ -108,7 +155,7 @@ export function Wire({ through, k }: { through: Spot[]; k: number }) {
 function Hero({ t }: { t: number }) {
   // Together in the opening, and again for the end.
   const closing = t > 60
-  const tilt = cameraAt(t).tilt
+  const open = closing ? 1 - ramp(t, 83.9, 1.7, travel) : ramp(t, 1.5, 1.8, travel)
   const said = closing ? 1 - ramp(t, 83.5, 0.4) : ramp(t, 6.6, 0.5)
   const away = closing ? 0 : 9
   return (
@@ -141,7 +188,7 @@ function Hero({ t }: { t: number }) {
           ))}
         </>
       )}
-      <File tilt={tilt} lines={said} rows={closing ? 1 : 1 - ramp(t, 9.3, 0.7, travel)} />
+      <File open={open} lines={said} rows={closing ? 1 : 1 - ramp(t, 9.3, 0.7, travel)} />
       {closing
         ? null
         : HERO_STATIONS.map((y, order) => (
@@ -383,7 +430,7 @@ function Wordmark({ t }: { t: number }) {
     <div
       style={{
         position: 'absolute',
-        left: LOGO.x + 217,
+        left: LOGO.x + 215,
         top: 540 - 80,
         height: 147,
         display: 'flex',

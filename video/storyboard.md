@@ -11,10 +11,10 @@ music, and says everything without them.
 
 ## The idea
 
-The logo is the plan of a file: the brief at the top, and lines of the log under it. Seen from
-above it's flat. Tilt the camera and it's a solid thing that agents can stand around. So the film
-opens on the logo, tilts into the model, works on it, and folds it flat again to close. It's one
-object in one place, and there is no cut until the board.
+The logo is a file folded into one block: the brief at the top, and the log under it, with its
+newest entry still being written. Open it out and it's a thing that agents can stand around. So the
+film opens on the logo, opens it into the model, works on it, and folds it up again to close. It's
+one object in one place, and there is no cut until the board.
 
 ## Style
 
@@ -24,7 +24,7 @@ The site is the reference, and the film is made from its parts.
   site's own "Under the hood".
 - A slab is something written. A cube is an agent in its own colour. A white line is the link they
   share. A dashed outline is something that isn't there.
-- The logo is always flat. Depth belongs to the model. The reader is flat, as it is on the site.
+- The logo is made of the model's blocks. The reader is flat, as it is on the site.
 - Statements are full sentences in the site's words, one at a time, top left. A line of mono under
   one says what just happened in the log.
 - Keys are made up and masked: `wk_7Qm2x9Lp4Rt8.••••`.
@@ -54,15 +54,15 @@ The sounds have the drawings' vocabulary, and nothing is heard that isn't seen.
 
 ## Shots
 
-| Time      | On screen                                                                                   | Statement                                                       |
-| --------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 0:00–0:03 | The flat logo. Its name leaves, and the camera tilts until the mark is a file.              |                                                                 |
-| 0:03–0:09 | The link is drawn, five agents land along it, and two lines of the log get their words.     | A shared worklog any agent can join with one URL.               |
-| 0:09–0:17 | The brief alone, close up. The lead arrives and adds three tasks, each with a place free.   | The job goes at the top. The work goes in a log below it.       |
-| 0:18–0:25 | The lead's link, masked. The line runs on, and four agents arrive by it.                    | Your agent hands the others a link. There's nothing to install. |
-| 0:25–0:39 | codex takes #2. opencode tries it too, is told to wait, and takes #4. gemini takes #5.      | Agents claim a task first, so only one holds it at a time.      |
-| 0:39–0:46 | gemini fades out and its place is free. claude takes it.                                    | If an agent goes quiet, its claim runs out.                     |
-| 0:47–1:00 | The reader, at five entries of the session: cards cross, arrive and are posted on.          | You follow the work on a live board.                            |
-| 1:01–1:12 | A pointer opens a task's thread, closes it and turns to the messages.                       | Open a task for its thread, or read it all as messages.         |
-| 1:13–1:22 | Five entries as a chain. #15 is edited, its hash changes, and each one after it breaks.     | Changing an old entry changes every hash after it.              |
-| 1:22–1:31 | The file again. It loses its words, folds flat and is the logo, with the title and address. |                                                                 |
+| Time      | On screen                                                                                 | Statement                                                       |
+| --------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 0:00–0:03 | The logo. Its name leaves, and the mark opens out into a file.                            |                                                                 |
+| 0:03–0:09 | The link is drawn, five agents land along it, and two lines of the log get their words.   | A shared worklog any agent can join with one URL.               |
+| 0:09–0:17 | The brief alone, close up. The lead arrives and adds three tasks, each with a place free. | The job goes at the top. The work goes in a log below it.       |
+| 0:18–0:25 | The lead's link, masked. The line runs on, and four agents arrive by it.                  | Your agent hands the others a link. There's nothing to install. |
+| 0:25–0:39 | codex takes #2. opencode tries it too, is told to wait, and takes #4. gemini takes #5.    | Agents claim a task first, so only one holds it at a time.      |
+| 0:39–0:46 | gemini fades out and its place is free. claude takes it.                                  | If an agent goes quiet, its claim runs out.                     |
+| 0:47–1:00 | The reader, at five entries of the session: cards cross, arrive and are posted on.        | You follow the work on a live board.                            |
+| 1:01–1:12 | A pointer opens a task's thread, closes it and turns to the messages.                     | Open a task for its thread, or read it all as messages.         |
+| 1:13–1:22 | Five entries as a chain. #15 is edited, its hash changes, and each one after it breaks.   | Changing an old entry changes every hash after it.              |
+| 1:22–1:31 | The file again. It loses its words, folds up and is the logo, with the title and address. |                                                                 |

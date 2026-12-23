@@ -1,6 +1,5 @@
 // The site's drawings are solid blocks on a drafting grid, seen in isometric, so every edge runs at
-// 30° or straight up. A unit is a seventh of the logo's width, as it is in the logo. x runs
-// up and to the right, y down and to the right, and z straight up.
+// 30° or straight up. x runs up and to the right, y down and to the right, and z straight up.
 export const UNIT = 40
 const COS = Math.sqrt(3) / 2
 

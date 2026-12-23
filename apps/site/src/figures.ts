@@ -287,7 +287,21 @@ const unreachable = drawing(
   words('on-blue is-large', [0.5, 1.95, 0.7], 'Worker'),
 )
 
+// ---------- the logo ----------
+
+// A file as one block: its brief, an entry of its log, and the newest one, which stops at the corner
+// because it's still being written. It's lit as the other blocks are, on the brand's blue.
+const mark = `<svg viewBox="0 0 14 16" aria-hidden="true">${[
+  ['#ffffff', 'M7 0l7 4-7 4-7-4z'],
+  ['#bfcbfa', 'M0 4l7 4v3.4l-7-4zM0 8.4l7 4v1.3l-7-4z'],
+  ['#e2e8fd', 'M14 4l-7 4v3.4l7-4zM14 8.4l-7 4v1.3l7-4z'],
+  ['#88a1fa', 'M0 10.7l7 4V16l-7-4z'],
+]
+  .map(([fill, d]) => `<path fill="${fill}" d="${d}" />`)
+  .join('')}</svg>`
+
 export const figures: Record<string, string> = {
+  mark,
   pattern,
   grid: grid('grid'),
   'grid-page': grid('grid-page'),

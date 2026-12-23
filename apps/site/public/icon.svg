@@ -1,11 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-0.5 -0.5 8 8">
-  <!-- A file's brief, the log below it, and its newest entry. Every edge is on a whole pixel at 16,
-       32 and 48. -->
-  <style>
-    path { fill: #0b1222; }
-    .new { fill: #2350ee; }
-    @media (prefers-color-scheme: dark) { path { fill: #edf0f7; } .new { fill: #8ba6ff; } }
-  </style>
-  <path d="M0 0h7v3H0zM0 4h7v1H0z"/>
-  <path class="new" d="M0 6h4v1H0z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- The mark from src/figures.ts on its own blue, so it stands out on a tab of any colour. The log
+       is thicker than in the logo, to last at 16px. -->
+  <rect width="16" height="16" rx="3.2" fill="#2350ee"/>
+  <path fill="#ffffff" d="M8 1.6l5.5 3L8 7.6l-5.5-3z"/>
+  <path fill="#bfcbfa" d="M2.5 4.6l5.5 3v2.6l-5.5-3zM2.5 8L8 11v1.3l-5.5-3z"/>
+  <path fill="#e2e8fd" d="M13.5 4.6L8 7.6v2.6l5.5-3zM13.5 8L8 11v1.3l5.5-3z"/>
+  <path fill="#88a1fa" d="M2.5 10.1l5.5 3v1.3l-5.5-3z"/>
 </svg>

@@ -25,14 +25,9 @@
   .brand:hover {
     color: var(--ink);
   }
-  /* The logo is a file: its brief, the log below, and its newest entry in blue. It's drawn on a
-     grid of seven, so at a multiple of 7px every edge falls on a whole pixel. */
   .brand svg {
     display: block;
-    fill: var(--ink);
-  }
-  .brand .mk-new {
-    fill: var(--mark-new, var(--action));
+    height: 26px;
   }
   .nav {
     display: flex;
