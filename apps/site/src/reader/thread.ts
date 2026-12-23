@@ -1,7 +1,7 @@
 // One task's thread: where the task is, and everything said about it.
 import { html, type TemplateResult } from 'lit-html'
 import { heading } from '../dom.ts'
-import { lapsed, leaseEndOf, type Model, type Task } from '../model.ts'
+import { answered, lapsed, leaseEndOf, type Model, type Task } from '../model.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
 import { awaited, ICONS, progress, type Show, STATUS } from './parts.ts'
@@ -24,6 +24,7 @@ function standing(task: Task, { time, model }: Show): string {
     case 'cancelled':
       return `by ${name} at ${time(turn.at)}`
     case 'open':
+      if (answered(task)) return `${name} answered at ${time(turn.at)}`
       return lapsed(task) ? `${name}'s claim ran out at ${until}` : 'waiting for an agent'
   }
 }
@@ -33,7 +34,7 @@ export function threadPanel(
   task: Task,
   scroller: Scroller,
   show: Show,
-  { id, level, close }: { id: string; level: number; close: () => void },
+  { id, level, answer, close }: { id: string; level: number; answer: unknown; close: () => void },
 ): TemplateResult {
   const comma = task.status === 'cancelled' || task.status === 'waiting' ? ' ' : ', '
   return html`<aside class="thread" tabindex="-1" aria-labelledby=${`${id}-thread`}>
@@ -51,6 +52,6 @@ export function threadPanel(
       ${progress(task)}
       <p class="thread-path">${task.path} #${task.seq}</p>
     </div>
-    ${messages(rowsOf(model, task), scroller, show, { label: 'Thread', inThread: true })}
+    ${messages(rowsOf(model, task), scroller, show, { label: 'Thread', inThread: true })} ${answer}
   </aside>`
 }

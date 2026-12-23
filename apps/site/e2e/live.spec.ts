@@ -320,10 +320,10 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
   await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
   await expect(asks).toHaveCount(0)
 
-  const body = 'Sam: please approve https://github.com/example/helm/pull/212.\n\nIt adds a region.'
+  const body = 'Alex: please approve https://github.com/example/helm/pull/212.\n\nIt adds a region.'
   await post('stuck', 'codex@ci', { ref: billing.entry.seq, body, token: lease?.token })
   await expect(claimed.locator('.card-title')).toHaveText(['Deploy web'])
-  await expect(asks.locator('.card-title')).toHaveText(['Sam: please approve helm#212.'])
+  await expect(asks.locator('.card-title')).toHaveText(['Alex: please approve helm#212.'])
   await expect(asks.locator('.card')).toContainText('codex@ci is stuck on “Deploy billing”')
   await expect(asks.getByRole('link', { name: 'helm#212' })).toHaveAttribute(
     'href',
@@ -332,16 +332,79 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
   await expectAccessible(page)
   await asks.locator('.card').click()
   await expect(thread.locator('.thread-head')).toContainText('Stuck, codex@ci needs help since')
-  await expect(thread.locator('.msg').last()).toContainText('Stuck Sam: please approve')
+  await expect(thread.locator('.msg').last()).toContainText('Stuck Alex: please approve')
   await expect(thread.locator('.msg').last()).toContainText('It adds a region.')
   await expectAccessible(page)
 
   await page.keyboard.press('Escape')
-  await post('comment', lead, { ref: billing.entry.seq, body: 'Approved.' })
-  await expect(asks.locator('.card')).toContainText('lead@devbox replied')
   await post('claim', 'codex@ci', { ref: billing.entry.seq })
   await expect(asks).toHaveCount(0)
   await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+})
+
+it.describe('a question', () => {
+  // Someone else's answer gets there first.
+  it.use({ failing: [/\/appends$/] })
+
+  it('a person answers a stuck agent from the board, and its task opens again', async ({
+    page,
+    request,
+    shared,
+    files,
+  }) => {
+    const path = named('answer')
+    await files({ [path]: '# Brief' })
+    const post = async (type: string, more: object) => {
+      const data = { path, type, author: 'codex@ci', ...more }
+      const response = await request.post(`${shared.append}/appends`, { data })
+      expect(response.status()).toBe(201)
+      return zAppendResult.parse(await response.json())
+    }
+    const { entry } = await post('task', { body: 'Deploy billing' })
+    const ref = entry.seq
+    const ask = async (body: string) => {
+      const { lease } = await post('claim', { ref })
+      await post('stuck', { ref, body, token: lease?.token })
+    }
+    await ask('For alex: can this go out today?')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const { column, thread } = reader(page)
+    const asks = column('asks').locator('.card')
+    const form = thread.locator('.answer')
+
+    // A read link shows the question and says where it can be answered.
+    await page.goto(`${shared.read}#${path}`)
+    await asks.click()
+    await expect(form).toContainText('This link can only read.')
+    await expectAccessible(page)
+
+    await page.goto(`${shared.append}#${path}`)
+    await expect(asks).toContainText('Can this go out today?')
+    await expect(asks).toContainText('codex@ci asks alex about “Deploy billing”')
+    await asks.click()
+    await expect(form.getByLabel('From')).toHaveValue('Alex')
+    await expectAccessible(page)
+    await form.getByRole('button', { name: 'Yes' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(thread.locator('.msg').last()).toContainText('Answered Yes.')
+    await expect(thread.locator('.thread-head')).toContainText('Open, Alex answered at')
+    await page.keyboard.press('Escape')
+    await expect(asks).toHaveCount(0)
+    await expect(column('open').locator('.card')).toContainText('Alex: Yes.')
+
+    // A question that yes doesn't answer needs words. Someone else can get there first.
+    await ask('For alex: which region is it for?')
+    await asks.click()
+    const send = form.getByRole('button', { name: 'Send answer' })
+    await expect(send).toBeDisabled()
+    await form.getByLabel('Your answer').fill('Only eu-west.')
+    await page.route('**/appends', (route) => route.fulfill({ status: 409, json: {} }))
+    await send.click()
+    await expect(form.getByRole('alert')).toHaveText('Someone else has answered this.')
+    await page.unroute('**/appends')
+    await send.click()
+    await expect(thread.locator('.msg').last()).toContainText('Answered Only eu-west.')
+  })
 })
 
 it('a question is set apart, and a card says who wrote its latest comment', async ({
@@ -361,13 +424,13 @@ it('a question is set apart, and a card says who wrote its latest comment', asyn
   const ref = await post('task', 'lead@devbox', { body: 'Deploy billing' })
   await post('claim', 'codex@ci', { ref })
   await post('comment', 'codex@ci', { ref, body: '## Progress\n\n**Built** the image.' })
-  const asked = await post('task', 'codex@ci', { body: 'For sam: can we deploy on a Friday?' })
+  const asked = await post('task', 'codex@ci', { body: 'For alex: can we deploy on a Friday?' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(`${shared.read}#${path}`)
   const { card, column } = reader(page)
   await expect(column('asks').locator('.card')).toHaveCount(1)
   await expect(card(asked).locator('.card-title')).toHaveText('Can we deploy on a Friday?')
-  await expect(card(asked)).toContainText('codex@ci asks sam')
+  await expect(card(asked)).toContainText('codex@ci asks alex')
   await expect(column('open').locator('.card')).toHaveCount(0)
 
   await expect(card(ref).locator('.card-say')).toHaveText('Built the image.')

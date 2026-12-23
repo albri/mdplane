@@ -248,25 +248,25 @@ test('the board sets stuck work apart, and puts abandoned work first, then the o
 
 describe('a question', () => {
   test('is a task whose first line names who should answer', () => {
-    expect(questionOf('For sam: can we merge?\nDetails')).toEqual({
-      who: 'sam',
+    expect(questionOf('For alex: can we merge?\nDetails')).toEqual({
+      who: 'alex',
       what: 'can we merge?',
     })
     expect(questionOf('For each service: ')).toBeNull()
-    expect(questionOf('Deploy for sam: billing')).toBeNull()
-    expect(questionOf('Deploy billing\nFor sam: ask first')).toBeNull()
+    expect(questionOf('Deploy for alex: billing')).toBeNull()
+    expect(questionOf('Deploy billing\nFor alex: ask first')).toBeNull()
   })
 
-  test('needs an answer until someone takes it up, and says who replied', () => {
+  test('needs an answer until someone takes it up', () => {
     const rows = entries([
-      [0, 'task', CLAUDE, { body: 'For sam: can we merge?' }],
+      [0, 'task', CLAUDE, { body: 'For alex: can we merge?' }],
       [1, 'comment', CLAUDE, ref(1)],
       [2, 'comment', LEAD, ref(1)],
       [3, 'claim', LEAD, ref(1)],
     ])
     const model = new Model(rows.slice(0, 3))
     const [asked] = columnsOf(model.tasks()).asks
-    expect(asked && askedIn(asked)).toMatchObject({ asked: { seq: 1 }, reply: { seq: 3 } })
+    expect(asked && askedIn(asked)).toMatchObject({ asked: { seq: 1 }, question: { who: 'alex' } })
     expect(model.agents()).toMatchObject([
       { name: CLAUDE, task: null, asks: { seq: 1 } },
       { name: LEAD, task: null, asks: null },
@@ -276,17 +276,26 @@ describe('a question', () => {
     expect(claimed.map((t) => t.seq)).toEqual([1])
   })
 
-  test('counts only replies since the agent got stuck', () => {
-    const model = new Model(
-      entries([
-        [0, 'task', LEAD],
-        [1, 'claim', CODEX, ref(1)],
-        [2, 'comment', LEAD, ref(1)],
-        [3, 'stuck', CODEX, ref(1)],
-      ]),
-    )
-    const [stuck] = columnsOf(model.tasks()).asks
-    expect(stuck && askedIn(stuck)).toMatchObject({ asked: { seq: 4 }, reply: null })
+  test('from a stuck agent opens its task again once answered, ahead of the rest', () => {
+    const rows = entries([
+      [0, 'task', LEAD],
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, ref(2)],
+      [2, 'stuck', CODEX, { ...ref(2), body: 'For alex: can this go out?' }],
+      [3, 'comment', LEAD, ref(2)],
+      [4, 'answer', 'Alex', { ...ref(2), body: 'Yes.' }],
+    ])
+    const [stuck] = columnsOf(new Model(rows.slice(0, 5)).tasks()).asks
+    expect(stuck && askedIn(stuck)).toMatchObject({
+      asked: { seq: 4 },
+      question: { who: 'alex', what: 'can this go out?' },
+    })
+    const { asks, open } = columnsOf(new Model(rows).tasks())
+    expect(asks).toEqual([])
+    expect(open.map((t) => [t.seq, t.status, t.turn.seq])).toEqual([
+      [2, 'open', 6],
+      [1, 'open', 1],
+    ])
   })
 })
 

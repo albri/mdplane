@@ -409,6 +409,26 @@ describe('claims and leases', () => {
     expect(await problemCode(await stuck())).toBe('task_closed')
   })
 
+  test('an answer opens a stuck task again, once', async () => {
+    const ws = await withQueue()
+    const about = { path: 'queue.md', ref: ws.task }
+    const answer = () =>
+      append(ws.append, { ...about, type: 'answer', author: 'Alex', body: 'Yes, ship it.' })
+    expect(await problemCode(await answer())).toBe('not_stuck')
+    const { token } = await claimed(ws.append, ws.task, 'codex@ci')
+    expect(await problemCode(await answer())).toBe('not_stuck')
+    const question = 'For alex: can this go out?'
+    await append(ws.append, { ...about, type: 'stuck', author: 'codex@ci', body: question, token })
+    // A comment says something about a stuck task without freeing it.
+    await append(ws.append, { ...about, type: 'comment', author: 'codex@ci', body: 'Still here.' })
+    expect(await (await call(ws.read)).text()).toContain(`#${ws.task} stuck`)
+    expect((await answer()).status).toBe(201)
+    expect(await (await call(ws.read)).text()).toContain(`#${ws.task} open`)
+    // Two people can answer at once, and only the first one's counts.
+    expect(await problemCode(await answer())).toBe('not_stuck')
+    await claimed(ws.append, ws.task, 'claude@laptop')
+  })
+
   test('a task with steps is finished only once each one is', async () => {
     const ws = await withQueue()
     const post = (type: string, more: object) =>

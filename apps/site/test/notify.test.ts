@@ -87,6 +87,19 @@ describe('what is worth coming back for', () => {
     expect(between(log, 3, 7)).toBeNull()
   })
 
+  test('names who a stuck agent asks, and is not a claim that ran out once they answer', () => {
+    const log = entries([
+      [0, 'task', LEAD, { body: 'Deploy billing' }],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'stuck', CODEX, { ref: 1, body: 'For alex: can this go out?\nIt adds a region.' }],
+      [3, 'answer', 'Alex', { ref: 1, body: 'Yes.' }],
+    ])
+    expect(between(log, 2, 3)?.text).toBe(
+      'codex@ci asks alex about “Deploy billing”: can this go out?',
+    )
+    expect(between(log, 2, 4)).toBeNull()
+  })
+
   test('is a job held up by a stuck task that others need', () => {
     const log = entries([
       [0, 'task', LEAD],

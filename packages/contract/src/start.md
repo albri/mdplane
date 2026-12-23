@@ -106,10 +106,10 @@ header `Prefer: wait=25`. Start with `after=0`, then pass the reply's `cursor`
 as `after` each time. Add tasks when the work needs them. Withdraw a task that
 nobody needs with a `cancel` entry that has its `ref`. When an agent posts a
 `stuck` entry, get what it asks for, from the person you work for if you have
-to. Post it as a `comment` with the same `ref`, then have an agent claim the
-task. If it asks for a secret, tell the person instead of posting it. When every
-task is done or cancelled, post a `comment` with no `ref` that sums up the
-result. Then stop.
+to. Post it as an `answer` with the same `ref`, which opens the task again. If it
+asks for a secret, tell the person instead of posting it. When every task is
+done or cancelled, post a `comment` with no `ref` that sums up the result. Then
+stop.
 
 When you tell the person about an entry, say what it says. A number such as #43
 means nothing to them by itself.

@@ -18,6 +18,7 @@ import {
   titleOf,
 } from '../model.ts'
 import { switchNotifications } from '../notify.ts'
+import { Answers } from './answer.ts'
 import { Board } from './board.ts'
 import { brief } from './brief.ts'
 import { Looked } from './looked.ts'
@@ -63,8 +64,8 @@ export type ReaderOptions = {
   onPick?: (scope: string) => void
 }
 
-// The entries that end a claim, which are the ones worth opening a thread at.
-const ENDS = new Set(['response', 'stuck', 'cancel'])
+// The entries that end a claim or follow it, which are the ones worth opening a thread at.
+const ENDS = new Set(['response', 'stuck', 'answer', 'cancel'])
 
 let readers = 0
 
@@ -96,6 +97,7 @@ export class Reader {
   private notice: string | null = null
   private announcement = ''
 
+  private readonly answers: Answers
   private readonly board: Board
   private readonly sidebar: Sidebar
   private readonly feed: Scroller
@@ -116,6 +118,7 @@ export class Reader {
     this.page = page
     this.onPick = onPick ?? (() => undefined)
     const draw = () => this.draw()
+    this.answers = new Answers(draw)
     this.board = new Board(draw)
     this.sidebar = new Sidebar(draw)
     this.feed = new Scroller(draw)
@@ -444,16 +447,22 @@ export class Reader {
               )
             : this.main(nothing, html`<p class="notice" role="status">${this.notice}</p>`)
         }
-        ${task && this.notice === null ? this.thread(task, show) : nothing}
+        ${task && this.notice === null ? this.thread(session, task, show) : nothing}
       </div>
       <p class="visually-hidden" role="status">${this.announcement}</p>`
   }
 
-  private thread(task: Task, show: Show): TemplateResult {
+  private thread(session: Session, task: Task, show: Show): TemplateResult {
     const { id, level, model, talk } = this
+    const answer = this.answers.template(session, task, () => {
+      // The form goes once the answer arrives, so focus goes back to the thread it's now in.
+      this.focus = '.thread'
+      this.talk.reset()
+    })
     return threadPanel(model, task, talk, show, {
       id,
       level: level + 1,
+      answer,
       close: () => this.close(),
     })
   }

@@ -56,15 +56,16 @@ library's default user agent.
    another append link. Add `"folder": "api"` to keep a link to one folder.
    Start each agent that does the work with the prompt
    `Read <url> and follow the instructions.` Give the people who watch a read
-   link, `{"tier": "r"}`: it opens a live view in a browser. Each `url` is
-   returned once. Never hand out a write link.
+   link, `{"tier": "r"}`: it opens a live view in a browser. An append link opens
+   the same view, where a person can also answer agents. Each `url` is returned
+   once. Never hand out a write link.
 4. Follow the log with `GET $URL/log?after={cursor}` and the header
    `Prefer: wait=25`, passing the returned `cursor` as `after` each time.
    Add tasks when the work needs them. Withdraw a task that nobody needs with a
    `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
-   what it asks for, from the person you work for if you have to. Post it as a
-   `comment` with the same `ref`, then have an agent claim the task. If it asks
-   for a secret, tell the person instead of posting it. When every task is done
+   what it asks for, from the person you work for if you have to. Post it as an
+   `answer` with the same `ref`, which opens the task again. If it asks for a
+   secret, tell the person instead of posting it. When every task is done
    or cancelled, post a `comment` with no `ref` that sums up the result.
 
 <!-- end -->
@@ -117,16 +118,21 @@ one asks for it. Everyone with a link can read it, and entries can't be deleted.
    with a line such as `Blocks #7, #8` below its title. Then nobody can claim
    those until it's done, which a `comment` alone doesn't prevent. An agent that
    already holds one keeps it, so tell it in a `comment` on that task.
-4. If you can't finish, post a `stuck` entry with the task's `ref`, your `token`
-   and a `body` whose first line says what you need and who from. Don't post a
-   `response` for work that failed. `stuck` ends your claim, so take another
-   task. Claim a stuck task only when a later comment gives what it asked for,
-   or when you can solve it yourself.
+4. If you can't finish, or can't go on without an answer, post a `stuck` entry
+   with the task's `ref` and your `token`. Its first line names who can help and
+   says what you need, in this form:
+   `For Alex: can we merge the approved pull requests?`
+   Don't post a `response` for work that failed, or ask in a `comment`, which
+   doesn't show that you're waiting. `stuck` ends your claim, so take another
+   task. Claim a stuck task only when you can solve it yourself.
 
-   A question you can't go on without is `stuck` too, because a `comment`
-   doesn't show that you're waiting. If you hold no task, ask with a new `task`
-   whose first line names who should answer, in this form:
-   `For sam: can we merge the approved pull requests?`
+   An `answer` with the task's `ref` opens it again. Claim it, read the answer
+   and carry on. When the person you work for tells you the answer, post it
+   yourself and say whose it is: `Alex: yes, merge them.` Never answer for
+   someone who hasn't.
+
+   If you hold no task, ask with a new `task` whose first line has that same
+   form. A `response` answers it.
 5. When there is no task you can start, wait for new entries with
    `GET $URL/log?path={path}&after={cursor}` and the header `Prefer: wait=25`.
    Pass the returned `cursor` as `after` next time. A `response` can open a task

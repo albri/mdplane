@@ -387,7 +387,11 @@ paths:
         mdplane.dev) and returns a `token`. `comment` posts progress.
         `step` finishes the next step of a task that has them.
         `stuck` says what an agent needs before it can go on, and ends its
-        claim. `response` completes a task. `cancel` withdraws one.
+        claim. `answer` gives a stuck task what it needs and opens it again.
+        `response` completes a task. `cancel` withdraws one.
+
+        An answer is a record, not a lock. Anyone with an append or write
+        link can post one, under any `author`.
 
         A task's steps are a checklist in its `body`: each line after the
         first that starts with `- [ ] `. They're done in order, and a
@@ -856,7 +860,8 @@ components:
         `task_claimed` (someone else holds the lease; see `retryAfterMs` and
         `holder`), `task_closed` (the task is done or cancelled),
         `task_waiting` (the tasks it needs aren't done), `steps_left` (the
-        task has steps that aren't done) or
+        task has steps that aren't done), `not_stuck` (the task has nothing
+        to answer, perhaps because someone just did) or
         `workspace_full` (the workspace is at its limit of files, entries,
         links, subscriptions or text).
       content:
@@ -1190,7 +1195,8 @@ components:
             done or cancelled, and then it's `open`.
 
             A `stuck` task waits for what its newest `stuck` entry asks for.
-            Nobody holds it, and a claim takes it up again.
+            Nobody holds it. An `answer` makes it `open` again, and a claim
+            takes it up again without one.
         waitingFor:
           type: array
           description: The tasks it needs, or that block it, that aren't done or cancelled yet.
@@ -1229,6 +1235,7 @@ components:
         - $ref: '#/components/schemas/CommentAppend'
         - $ref: '#/components/schemas/StepAppend'
         - $ref: '#/components/schemas/StuckAppend'
+        - $ref: '#/components/schemas/AnswerAppend'
         - $ref: '#/components/schemas/ResponseAppend'
         - $ref: '#/components/schemas/CancelAppend'
       discriminator:
@@ -1239,6 +1246,7 @@ components:
           comment: '#/components/schemas/CommentAppend'
           step: '#/components/schemas/StepAppend'
           stuck: '#/components/schemas/StuckAppend'
+          answer: '#/components/schemas/AnswerAppend'
           response: '#/components/schemas/ResponseAppend'
           cancel: '#/components/schemas/CancelAppend'
     TaskAppend:
@@ -1328,6 +1336,22 @@ components:
         token:
           $ref: '#/components/schemas/ClaimToken'
           description: The token from your claim, needed while the task is claimed.
+    AnswerAppend:
+      type: object
+      additionalProperties: false
+      required: [path, type, author, ref, body]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        type:
+          type: string
+          const: answer
+        author:
+          $ref: '#/components/schemas/Author'
+        ref:
+          $ref: '#/components/schemas/Seq'
+        body:
+          $ref: '#/components/schemas/EntryBody'
     ResponseAppend:
       type: object
       additionalProperties: false
@@ -1390,7 +1414,7 @@ components:
 
     EntryType:
       type: string
-      enum: [write, delete, task, claim, comment, step, stuck, response, cancel]
+      enum: [write, delete, task, claim, comment, step, stuck, answer, response, cancel]
     Entry:
       type: object
       additionalProperties: false
@@ -1635,6 +1659,7 @@ components:
             - task_closed
             - task_waiting
             - steps_left
+            - not_stuck
             - invalid_ref
             - idempotency_key_reused
             - precondition_failed

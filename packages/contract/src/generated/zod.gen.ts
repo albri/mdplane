@@ -154,6 +154,14 @@ export const zStuckAppend = z.strictObject({
     token: zClaimToken.optional()
 });
 
+export const zAnswerAppend = z.strictObject({
+    path: zFilePath,
+    type: z.literal('answer'),
+    author: zAuthor,
+    ref: zSeq,
+    body: zEntryBody
+});
+
 export const zResponseAppend = z.strictObject({
     path: zFilePath,
     type: z.literal('response'),
@@ -177,6 +185,7 @@ export const zAppendRequest = z.discriminatedUnion('type', [
     zCommentAppend,
     zStepAppend,
     zStuckAppend,
+    zAnswerAppend,
     zResponseAppend,
     zCancelAppend
 ]);
@@ -195,6 +204,7 @@ export const zEntryType = z.enum([
     'comment',
     'step',
     'stuck',
+    'answer',
     'response',
     'cancel'
 ]);
@@ -358,6 +368,7 @@ export const zProblem = z.object({
         'task_closed',
         'task_waiting',
         'steps_left',
+        'not_stuck',
         'invalid_ref',
         'idempotency_key_reused',
         'precondition_failed',
