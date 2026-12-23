@@ -27,7 +27,8 @@ test('the words on the drawings lie along their blocks once everything has lande
   page,
 }) => {
   await page.goto('/')
-  const words = page.locator('.figure text')
+  // A person's name stands up in its tag. Everything else is written on a block.
+  const words = page.locator('.figure text:not(.person text)')
   await expect(words.first()).toBeVisible()
   await page.evaluate(() => {
     for (const animation of document.getAnimations()) animation.finish()

@@ -53,15 +53,16 @@ export const test = base.extend<{ errors: string[]; failing: RegExp[]; opensOn: 
 export { expect }
 
 export async function expectAccessible(page: Page): Promise<void> {
-  // Something still fading in or out has less contrast than it's drawn with.
-  await page.evaluate(() =>
-    Promise.allSettled(
-      document
-        .getAnimations()
-        .filter((animation) => animation instanceof CSSTransition)
-        .map((transition) => transition.finished),
-    ),
-  )
+  // Something still fading has less contrast than it's drawn with, and one fade
+  // can start while another runs: a tab's when it's pointed at, then when it's left.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.getAnimations().filter((animation) => animation instanceof CSSTransition).length,
+      ),
+    )
+    .toBe(0)
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze()

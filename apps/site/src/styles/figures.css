@@ -10,10 +10,6 @@
     stroke: var(--white);
     stroke-opacity: 0.15;
   }
-  #grid-page path {
-    stroke: var(--action);
-    stroke-opacity: 0.13;
-  }
   .grid {
     position: absolute;
     inset: 0;
@@ -42,31 +38,36 @@
   .is-mid {
     --face: light-dark(#8ba4ff, #6b88f2);
   }
+  .is-low {
+    --face: #6684fb;
+  }
+  /* A file's plate, whose sides are in its shade. */
+  .is-plate {
+    --face: var(--file);
+  }
+  .is-plate path:not(:last-child) {
+    fill: var(--file-side);
+  }
+  .dip {
+    fill: var(--dip);
+  }
   .is-blue {
     --face: light-dark(#2f5bf5, #7f9cff);
   }
   .is-quiet {
     --face: #2a439f;
   }
-  .is-done {
-    --face: light-dark(#1f9d6b, #59cda6);
-  }
-  .is-stuck {
-    --face: light-dark(#e39a35, #f0a35e);
-    --side: #5c2f00;
-  }
   .is-agent {
     --face: var(--agent);
     --side: #0b1222;
   }
-  .av .is-agent path:nth-child(1),
-  .task-stack .is-agent path:nth-child(1) {
+  .is-agent:has(.eye) path:nth-child(1) {
     fill: color-mix(in srgb, var(--face), var(--side) 55%);
   }
-  .eye {
+  .is-agent .eye {
     fill: var(--white);
   }
-  .look {
+  .is-agent .look {
     fill: var(--on-white);
   }
   /* A task's blocks, on whichever kind of card or page they're drawn on. */
@@ -96,16 +97,16 @@
   :is(.is-broken, .is-absent) path:nth-child(n),
   path.is-absent {
     fill: none;
-    stroke: var(--ink-3);
+    stroke: var(--gone, var(--ink-3));
     stroke-width: 1.5;
     stroke-dasharray: 5 4;
     stroke-linejoin: round;
   }
   .is-broken path:nth-child(n) {
-    stroke: var(--broken);
+    stroke: var(--gone, var(--broken));
   }
   /* Drawn small, a dashed line would shrink to nothing. */
-  :is(.cube, .kind, .how-steps) .is-absent path:nth-child(n) {
+  .cube .is-absent path:nth-child(n) {
     vector-effect: non-scaling-stroke;
     stroke-width: 1.25;
     stroke-dasharray: 2.5 2;
@@ -113,20 +114,33 @@
   .shadow {
     fill: var(--cast);
   }
-  .wire,
-  .chain-line {
+  .wire {
     fill: none;
     stroke: var(--white);
     stroke-width: 2;
     stroke-linejoin: round;
   }
-  .chain-line {
-    stroke: var(--ink-3);
-  }
-  .tick {
+  .tick,
+  .writing {
     fill: none;
-    stroke: var(--on-block);
-    stroke-width: 5;
+    stroke: var(--ground);
+    stroke-width: 6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .writing {
+    stroke-width: 4;
+    stroke-opacity: 0.6;
+  }
+  .person rect,
+  .place {
+    fill: var(--ask);
+  }
+  #beam stop {
+    stop-color: var(--ask);
+  }
+  .tile {
+    overflow: hidden;
   }
 
   /* ---------- the model, on the card that links to the site show ---------- */
@@ -185,6 +199,19 @@
   :is(.figure, .architecture) .is-large {
     font-size: 30px;
   }
+  :is(.figure, .kind) .person text {
+    font-size: 19px;
+    font-weight: 650;
+    fill: var(--on-ask);
+  }
+  :is(.figure, .kind) .hash {
+    font-size: 52px;
+    font-weight: 650;
+    fill: var(--on-white);
+  }
+  :is(.figure, .kind) .on-ground {
+    fill: var(--on-ground);
+  }
   .cube,
   .kind {
     display: block;
@@ -209,7 +236,7 @@
       :is(.figure, .architecture) .block:nth-child(3n) {
         animation-range: entry 30% entry 100%;
       }
-      :is(.figure, .architecture) :is(.shadow, .wire, .chain-line, .tick, text) {
+      :is(.figure, .architecture) :is(.shadow, .wire, .tick, text) {
         animation: appear-late linear both;
         animation-timeline: --figure;
         animation-range: entry 80% entry 100%;

@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { AbsoluteFill, Sequence } from 'remotion'
 import { figures } from '../../apps/site/src/figures.ts'
-import type { Size, Spot } from '../../apps/site/src/iso.ts'
+import { line, type Size, type Spot } from '../../apps/site/src/iso.ts'
 import { ADDRESS, DURATION, Film, TITLE } from './Film.tsx'
 import { Block, type Camera, Grid, Lying, Shadow, Sheet } from './iso.tsx'
 import { Brief, CUBE, Wire } from './scenes/world.tsx'
@@ -81,20 +81,20 @@ const ROWS = [
   { y: 6.3, order: 2, text: 'Update the API reference' },
 ]
 
-// The reader as an object: a sheet with three columns of cards.
+// The reader's board as an object: what's open, in progress and done.
 const BOARD: Spot = [9.4, 3.4]
-const CARDS: Array<[column: number, row: number, kind: 'paper' | 'mid' | 'done']> = [
-  [0, 0, 'paper'],
+const CARDS: Array<[column: number, row: number, kind: 'planned' | 'mid' | 'built']> = [
+  [0, 0, 'planned'],
   [1, 0, 'mid'],
   [1, 1, 'mid'],
-  [2, 0, 'done'],
-  [2, 1, 'done'],
-  [2, 2, 'done'],
+  [2, 0, 'built'],
+  [2, 1, 'built'],
+  [2, 2, 'built'],
 ]
 
 export function HowItWorks() {
   const [bx, by] = BOARD
-  const card: Size = [1.3, 0.8, 0.12]
+  const card: Size = [1.3, 0.8, 0.2]
   return (
     <Panel ground={BLUE}>
       <Grid camera={HOW_CAMERA} />
@@ -146,15 +146,21 @@ export function HowItWorks() {
         <Named at={[-3.6, 1.3]} name="Your agent" link="write link" />
         <Named at={[-3.6, 5.2]} name="Other agents" link="append link" />
         <Shadow at={BOARD} size={[5, 3.6, 0]} />
-        <Block at={BOARD} size={[5, 3.6, 0.3]} kind="paper" />
-        {CARDS.map(([column, row, kind]) => (
-          <Block
-            key={`${column}${row}`}
-            at={[bx + 0.3 + column * 1.55, by + 0.3 + row * 1.05, 0.3]}
-            size={card}
-            kind={kind}
-          />
-        ))}
+        <Block at={BOARD} size={[5, 3.6, 0.3]} kind="plate" />
+        {CARDS.map(([column, row, kind]) => {
+          const [x, y]: Spot = [bx + 0.3 + column * 1.55, by + 0.3 + row * 1.05]
+          return (
+            <g key={`${column}${row}`}>
+              <Block at={[x, y, 0.3]} size={card} kind={kind} />
+              {kind === 'built' ? (
+                <path
+                  className="tick"
+                  d={line([x + 0.4, y + 0.2, 0.5], [x + 0.4, y + 0.5, 0.5], [x + 1, y + 0.5, 0.5])}
+                />
+              ) : null}
+            </g>
+          )
+        })}
         <Lying at={[bx + 0.1, by + 4.55]} size={21} fill="#ffffff">
           You
         </Lying>
