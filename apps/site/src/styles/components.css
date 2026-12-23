@@ -150,7 +150,7 @@
   }
   .tabs button[aria-pressed='true'] {
     background: var(--on-ground);
-    color: light-dark(#1b3fc6, #0b1434);
+    color: var(--on-picked);
   }
 
   /* A menu that reads as text. */
@@ -161,7 +161,7 @@
     min-width: 0;
   }
   .menu select {
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     appearance: none;
     /* As wide as the choice showing, where the browser can. */
     field-sizing: content;
@@ -310,7 +310,7 @@
 
   /* A markdown file as an agent reads it. */
   .src {
-    font: 400 0.78rem/1.7 var(--font-mono);
+    font: 400 var(--text-caption)/1.7 var(--font-mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--ink);
@@ -348,7 +348,7 @@
     gap: 1px;
   }
   .kv dt {
-    font-size: 0.75rem;
+    font-size: var(--text-caption);
     color: var(--ink-3);
   }
   .kv dd {

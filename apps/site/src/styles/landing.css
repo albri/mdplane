@@ -40,21 +40,21 @@
   }
   /* The grid is clearest around what stands on it, and gone by the words and the edges. */
   .grid {
-    mask-image: radial-gradient(ellipse 60% 62% at 76% 48%, #000 20%, transparent);
+    mask-image: radial-gradient(ellipse 60% 62% at 76% 48%, black 20%, transparent);
   }
   /* In a chapter it's under the figure beside the heading. */
   .section:not(.deep, .closing) .grid {
     height: 620px;
-    mask-image: radial-gradient(ellipse 34% 60% at 82% 40%, #000 10%, transparent);
+    mask-image: radial-gradient(ellipse 34% 60% at 82% 40%, black 10%, transparent);
   }
   .deep .grid {
     height: 900px;
-    mask-image: radial-gradient(ellipse 56% 62% at 84% 36%, #000 10%, transparent);
+    mask-image: radial-gradient(ellipse 56% 62% at 84% 36%, black 10%, transparent);
   }
   @media (min-width: 1000px) {
     .deep .grid {
       height: 620px;
-      mask-image: radial-gradient(ellipse 48% 58% at 78% 40%, #000 10%, transparent);
+      mask-image: radial-gradient(ellipse 48% 58% at 78% 40%, black 10%, transparent);
     }
   }
   /* The picture has the words' ground, and runs out into it wherever it meets them. */
@@ -108,7 +108,7 @@
       height: auto;
       margin: 0;
       padding: 32px var(--margin) 40px clamp(0px, 7vw - 48px, 72px);
-      mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+      mask-image: linear-gradient(to bottom, black calc(100% - 56px), transparent);
     }
   }
   .ctas {
@@ -263,7 +263,7 @@
     color: var(--ink-2);
   }
   .stage-cap h2 {
-    font-size: 1.125rem;
+    font-size: var(--text-heading);
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--ink);
@@ -306,7 +306,7 @@
     padding: 0;
     border: 0;
     background: none;
-    font-size: 1.125rem;
+    font-size: var(--text-heading);
     font-weight: 650;
     letter-spacing: -0.015em;
     text-decoration: underline;
@@ -438,13 +438,13 @@
   }
   .part b {
     display: block;
-    font-size: 1.25rem;
+    font-size: var(--text-heading);
     font-weight: 650;
     letter-spacing: -0.015em;
   }
   .entry-by {
     display: block;
-    font: 400 0.75rem/1.8 var(--font-mono);
+    font: 400 var(--text-caption)/1.8 var(--font-mono);
     color: var(--ink-3);
   }
   .kind {
@@ -467,7 +467,7 @@
     }
     .parts .part {
       max-width: 58ch;
-      font-size: 1rem;
+      font-size: var(--text-body);
     }
   }
   .raw {
@@ -488,10 +488,10 @@
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 2px 12px;
-    padding: 11px 16px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--line);
     background: var(--sunk);
-    font: 400 0.75rem/1.4 var(--font-mono);
+    font: 400 var(--text-caption)/1.4 var(--font-mono);
     color: var(--ink-3);
   }
   .srcfig-head span {
@@ -506,14 +506,14 @@
     padding: 18px 16px;
     /* Set in the code's own font, so a container query can count its columns. */
     container-type: inline-size;
-    font: 400 0.75rem/1.7 var(--font-mono);
+    font: 400 var(--text-caption)/1.7 var(--font-mono);
   }
   .srcfig .src {
     font: inherit;
   }
   .srcfig summary {
     width: auto;
-    padding: 11px 16px;
+    padding: 12px 16px;
     border-top: 1px solid var(--line);
     font-size: var(--text-small);
     font-weight: 600;
@@ -579,7 +579,7 @@
     flex: none;
     width: 9px;
     height: 9px;
-    border: 1px solid color-mix(in srgb, var(--face), var(--side, #0a1a5c) 30%);
+    border: 1px solid color-mix(in srgb, var(--face), var(--side, var(--block-shade)) 30%);
     background: var(--face);
   }
   @media (min-width: 760px) {
@@ -687,6 +687,8 @@
   }
   /* The blocks share the width, and scroll only once they reach their smallest. */
   .blk {
+    /* Its place in the chain, which the script fills in. */
+    --i: 0;
     flex: 1 0 184px;
     display: grid;
     gap: 8px;
@@ -749,7 +751,7 @@
     background: color-mix(in srgb, var(--ok) 12%, transparent);
   }
   .blk-h {
-    font: 400 0.75rem/1.4 var(--font-mono);
+    font: 400 var(--text-caption)/1.4 var(--font-mono);
     color: var(--ink-3);
   }
   .blk-h b {
@@ -785,6 +787,7 @@
   .blk.is-ok,
   .blk.is-bad,
   .blk.is-after {
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- one after another, so the change is seen to run down the chain */
     animation: check var(--t-move) calc(var(--i) * 90ms) var(--ease) both;
   }
   @keyframes check {
@@ -907,10 +910,10 @@
     .deep .wrap:has([data-part='worker']:hover) [data-part]:not([data-part~='worker']),
     .deep .wrap:has([data-part='object']:hover) [data-part]:not([data-part~='object']) {
       --face: #2a439f;
-      --side: #0a1a5c;
+      --side: var(--block-shade);
       --label: #a9baff;
       stroke-opacity: 0.35;
-      color: #8fa3e6;
+      color: var(--label);
     }
   }
   /* Too small to read on a phone, where the parts are named right below it. */

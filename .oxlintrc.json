@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "import", "vitest", "node"],
+  "jsPlugins": ["./apps/site/lint/design.ts"],
   "categories": {
     "correctness": "error",
     "suspicious": "error"
@@ -11,6 +12,15 @@
   },
   "ignorePatterns": ["**/generated/**", "**/worker-configuration.d.ts"],
   "overrides": [
+    {
+      "files": ["apps/site/src/**"],
+      "rules": {
+        "design/colours-have-names": "error",
+        "design/styles-in-stylesheets": "error",
+        "design/icons-share-a-line": "error",
+        "design/plain-words": "error"
+      }
+    },
     {
       "files": ["**/test/**"],
       "rules": {

@@ -48,7 +48,7 @@ Run from the repository root, with Node 22.18 or later and pnpm.
 
 - `pnpm generate` regenerates everything derived from `openapi.yaml`.
 - `pnpm check` runs oxlint (type-aware), the oxfmt format check, the
-  TypeScript typecheck, the spec lint, a check that generated files are
+  TypeScript typecheck, Stylelint, the spec lint, a check that generated files are
   current, and the JavaScript budget: it builds the site and fails if `/`,
   `/demo` or the reader sends more gzipped JavaScript than `apps/site/budget.ts`
   allows. The README's size claim depends on it.
@@ -100,6 +100,12 @@ write them by hand.
   content security policy enforces Trusted Types, and only lit-html may create
   HTML. Set dynamic styles through the CSSOM (`cssProps()`), never a `style`
   attribute.
+- The design is in `apps/site/src/styles/tokens.css`: colours, type sizes, corners
+  and timings are named there, and nothing sets its own. `pnpm check` fails on
+  one that does. Oxlint reads only scripts, so it checks the templates
+  (`design/*` in `apps/site/lint/design.ts`) and Stylelint checks the styles
+  (`apps/site/stylelint.config.ts`). To differ, say why on the line above. The
+  film in `video/` isn't checked.
 - Keep the site accessible: `pnpm e2e` fails on any axe finding and on any
   console error.
 - Comments say why, not what.

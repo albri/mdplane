@@ -7,11 +7,11 @@
   }
   .grid-source path {
     fill: none;
-    stroke: #ffffff;
+    stroke: var(--white);
     stroke-opacity: 0.15;
   }
   #grid-page path {
-    stroke: light-dark(#2350ee, #8ba6ff);
+    stroke: var(--action);
     stroke-opacity: 0.13;
   }
   .grid {
@@ -24,7 +24,7 @@
 
   /* ---------- blocks ---------- */
   .block {
-    --side: #0a1a5c;
+    --side: var(--block-shade);
   }
   .block path {
     fill: var(--face);
@@ -64,10 +64,10 @@
     fill: color-mix(in srgb, var(--face), var(--side) 55%);
   }
   .eye {
-    fill: #ffffff;
+    fill: var(--white);
   }
   .look {
-    fill: #0b1222;
+    fill: var(--on-white);
   }
   /* A task's blocks, on whichever kind of card or page they're drawn on. */
   .is-built {
@@ -91,7 +91,7 @@
     fill-opacity: 0.5;
   }
   .is-edited {
-    --face: light-dark(#d5382b, #ff8f8f);
+    --face: var(--broken);
   }
   :is(.is-broken, .is-absent) path:nth-child(n),
   path.is-absent {
@@ -102,7 +102,7 @@
     stroke-linejoin: round;
   }
   .is-broken path:nth-child(n) {
-    stroke: light-dark(#d5382b, #ff8f8f);
+    stroke: var(--broken);
   }
   /* Drawn small, a dashed line would shrink to nothing. */
   :is(.cube, .kind, .how-steps) .is-absent path:nth-child(n) {
@@ -116,7 +116,7 @@
   .wire,
   .chain-line {
     fill: none;
-    stroke: #ffffff;
+    stroke: var(--white);
     stroke-width: 2;
     stroke-linejoin: round;
   }
@@ -125,7 +125,7 @@
   }
   .tick {
     fill: none;
-    stroke: light-dark(#ffffff, #0b1020);
+    stroke: var(--on-block);
     stroke-width: 5;
   }
 
@@ -135,12 +135,12 @@
     overflow: visible;
   }
   .sheet {
-    fill: #ffffff;
+    fill: var(--white);
     fill-opacity: 0.1;
   }
   .model text {
     font-size: 13.75px;
-    fill: #0b1222;
+    fill: var(--on-white);
   }
   .model .title {
     font-size: 36px;
@@ -148,14 +148,14 @@
     letter-spacing: -0.025em;
   }
   .title tspan {
-    fill: #8297e0;
+    fill: var(--on-white-3);
   }
   .model .said {
     font-weight: 600;
   }
   .model .initials {
     font: 400 15px var(--font-mono);
-    fill: #ffffff;
+    fill: var(--white);
   }
   /* The log's rows, counted from the newest. */
   .line:nth-last-child(2) {
@@ -177,10 +177,10 @@
     font-size: 19px;
     font-weight: 650;
     letter-spacing: -0.01em;
-    fill: var(--label, #0b1222);
+    fill: var(--label, var(--on-white));
   }
   :is(.figure, .architecture) .on-blue {
-    fill: var(--label, light-dark(#ffffff, #0b1020));
+    fill: var(--label, var(--on-block));
   }
   :is(.figure, .architecture) .is-large {
     font-size: 30px;

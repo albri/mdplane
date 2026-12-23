@@ -18,7 +18,7 @@
     gap: 10px;
     text-decoration: none;
     font-weight: 650;
-    font-size: 1.1875rem;
+    font-size: var(--text-heading);
     letter-spacing: -0.025em;
     color: var(--ink);
   }
@@ -32,7 +32,7 @@
   .nav {
     display: flex;
     align-items: center;
-    gap: 22px;
+    gap: 24px;
     margin-left: auto;
     font-size: var(--text-small);
   }
