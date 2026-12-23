@@ -315,6 +315,24 @@
   .rd-view > * {
     min-height: 0;
   }
+  /* The entry a search asked for by its number. */
+  .found {
+    flex: none;
+    display: flex;
+    gap: 10px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.875rem;
+  }
+  .found button {
+    flex: none;
+  }
+  .found span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-2);
+  }
 
   /* ---------- board ---------- */
   .board {
@@ -411,7 +429,21 @@
     overflow: hidden;
   }
   .card-title {
+    flex: 1;
+    min-width: 0;
     font-weight: 570;
+  }
+  .card-top {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  /* What agents call an entry by. */
+  .seq {
+    flex: none;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-3);
   }
   .card:is([data-status='done'], [data-status='cancelled']) .card-title {
     font-weight: 450;
@@ -513,7 +545,7 @@
   }
   .msg {
     display: grid;
-    grid-template-columns: 34px minmax(0, 1fr);
+    grid-template-columns: 34px minmax(0, 1fr) auto;
     column-gap: 13px;
     padding-top: 18px;
   }
@@ -526,6 +558,35 @@
   .msg > .av {
     grid-area: 1 / 1 / span 3;
     margin-top: 2px;
+  }
+  /* Beside the first line, whether that says who posted or is already the message. */
+  .msg > .seq {
+    grid-area: 1 / 3;
+    align-self: baseline;
+  }
+  .msg:not(.is-joined) > :is(.msg-about, .msg-body) {
+    grid-column: 2 / -1;
+  }
+  .msg > .msg-who,
+  .msg.is-joined > .msg-body {
+    grid-row: 1;
+    align-self: baseline;
+  }
+  /* The entry someone asked for. */
+  .rows > [aria-current] {
+    position: relative;
+    isolation: isolate;
+  }
+  .rows > [aria-current]::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 8px -12px -9px;
+    border-left: 2px solid var(--action);
+    background: var(--sunk);
+  }
+  .rows > .is-joined[aria-current]::before {
+    top: 0;
   }
   .msg-who {
     display: flex;
@@ -644,6 +705,20 @@
     white-space: inherit;
     color: inherit;
   }
+  .ref {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--ink-3);
+    text-underline-offset: 0.2em;
+  }
+  .ref:hover {
+    color: var(--action);
+    text-decoration-color: currentcolor;
+  }
   button.task-link:hover {
     color: var(--ink);
     text-decoration: underline;
@@ -664,7 +739,8 @@
     white-space: nowrap;
   }
   .aside b {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 50%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -674,8 +750,12 @@
   .aside-line > span {
     flex: none;
   }
+  .aside-line > .seq {
+    margin-left: auto;
+  }
+  /* The title gives up most of the room, so there's still a name to read. */
   .aside .task-link {
-    flex: 0 1 auto;
+    flex: 0 3 auto;
     min-width: 0;
     color: var(--ink-2);
   }
@@ -1010,6 +1090,9 @@
     .rd-bar {
       height: 44px;
       padding: 0 8px 0 16px;
+    }
+    .found {
+      padding-inline: 16px;
     }
     .tabs {
       gap: 22px;

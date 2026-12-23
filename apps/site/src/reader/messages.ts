@@ -8,7 +8,7 @@ import { draw, linesOf, parse } from '../markdown.ts'
 import { stepsOf, titleOf } from '../model.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
-import { avatar, type Show, STATUS } from './parts.ts'
+import { avatar, numbered, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 
 // A message longer than either is cut to its first lines, with a button for the rest.
@@ -32,6 +32,13 @@ function taskLink(seq: number, show: Show, extra = ''): TemplateResult {
     : html`<span class="task-link">${title}</span>`
 }
 
+// An entry that a message names, as a way to it.
+function refer(seq: number, name: string, show: Show): TemplateResult | null {
+  return show.model.entry(seq)
+    ? html`<button type="button" class="ref" @click=${() => show.go(seq)}>${name}</button>`
+    : null
+}
+
 function text(entry: Entry, show: Show): unknown {
   const body = entry.body?.trimEnd()
   if (!body) return nothing
@@ -45,7 +52,7 @@ function text(entry: Entry, show: Show): unknown {
     const characters = lines.reduce((sum, line) => sum + line.length, 0)
     const cut = !expanded && (characters > LONG.characters || lines.length > LONG.lines)
     return html`<div class=${classMap({ md: true, 'msg-text': true, 'is-cut': cut })}>
-        ${draw(blocks, null)}
+        ${draw(blocks, null, (to, name) => refer(to, name, show))}
       </div>
       ${
         cut
@@ -64,10 +71,16 @@ function subject(entry: Entry, show: Show): TemplateResult | typeof nothing {
   return html`<p class="msg-about">${taskLink(entry.ref, show, place && `, ${place}`)}</p>`
 }
 
+const current = ({ seq }: Entry, show: Show) => (show.sought === seq ? 'true' : nothing)
+
 function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): TemplateResult {
   // A step is named by what the task calls it.
   const did = DID[entry.type] ?? show.model.steps.get(entry.seq)
-  return html`<li class=${classMap({ msg: true, 'is-joined': joined })} data-seq=${entry.seq}>
+  return html`<li
+    class=${classMap({ msg: true, 'is-joined': joined })}
+    data-seq=${entry.seq}
+    aria-current=${current(entry, show)}
+  >
     ${
       joined
         ? html`<span class="visually-hidden">${entry.author}, ${show.time(entry.at)}</span>`
@@ -77,6 +90,7 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
             </p>
             ${inThread ? nothing : subject(entry, show)}`
     }
+    ${numbered(entry.seq)}
     <div class="msg-body">
       ${did ? html`<span class="did" data-type=${entry.type}>${did}</span>` : nothing}
       ${text(entry, show)}
@@ -91,6 +105,7 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
   const line = (what: unknown) =>
     html`<p class="aside-line">
       <b>${first.author}</b> ${what} <time datetime=${first.at}>${show.time(first.at)}</time>
+      ${entries.length === 1 ? numbered(first.seq) : nothing}
     </p>`
   if (inThread) {
     // The heading above the thread has the task's first line, so this has the rest.
@@ -133,7 +148,7 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
     </li>`
   }
   if (entries.length === 1) {
-    return html`<li class="aside" data-seq=${first.seq}>
+    return html`<li class="aside" data-seq=${first.seq} aria-current=${current(first, show)}>
       ${line(html`<span>added</span> ${taskLink(first.seq, show)}`)}
     </li>`
   }
@@ -143,7 +158,9 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
       ${entries.slice(0, NAMED).map(
         // The first brings the whole row in, and each one after it only its own line.
         ({ seq }) =>
-          html`<li data-seq=${seq === first.seq ? nothing : seq}>${taskLink(seq, show)}</li>`,
+          html`<li data-seq=${seq === first.seq ? nothing : seq}>
+            ${numbered(seq)} ${taskLink(seq, show)}
+          </li>`,
       )}
       ${entries.length > NAMED ? html`<li>and ${count(entries.length - NAMED)} more</li>` : nothing}
     </ul>
@@ -170,9 +187,10 @@ function row(item: Row, show: Show, inThread: boolean): TemplateResult {
           : version === 1
             ? 'was created'
             : `brief updated to version ${version}`
-      return html`<li class="aside" data-seq=${seq}>
+      return html`<li class="aside" data-seq=${seq} aria-current=${current(item.entry, show)}>
         <p class="aside-line">
           <b>${path}</b> <span>${what}</span> <time datetime=${at}>${show.time(at)}</time>
+          ${numbered(seq)}
         </p>
       </li>`
     }

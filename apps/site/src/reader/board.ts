@@ -5,7 +5,7 @@ import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { lapsed, type Task, titleOf } from '../model.ts'
 import { age, ago, count } from './format.ts'
-import { avatar, awaited, progress, type Show, spaced, STATUS } from './parts.ts'
+import { avatar, awaited, numbered, progress, type Show, spaced, STATUS } from './parts.ts'
 
 type Name = 'open' | 'claimed' | 'done'
 
@@ -87,7 +87,9 @@ function card(task: Task, show: Show): TemplateResult {
       aria-current=${show.current === task.seq ? 'true' : nothing}
       @click=${() => show.open(task.seq)}
     >
-      <span class="card-title">${titleOf(task.body)}</span>
+      <span class="card-top"
+        ><span class="card-title">${titleOf(task.body)}</span>${numbered(task.seq)}</span
+      >
       ${news} ${progress(task)} ${meta ? html`<span class="card-meta">${meta}</span>` : nothing}
     </button>
   </li>`

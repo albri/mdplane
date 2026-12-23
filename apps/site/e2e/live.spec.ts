@@ -536,6 +536,62 @@ it('a message shows its markdown, and its links work', async ({ page, request, s
   await expect(messages.getByRole('link', { name: 'three runs' })).toBeVisible()
 })
 
+// An agent told someone it had asked a question in entry #43. It was a comment about no task, so it
+// was nowhere on the board, and nothing said which message it was.
+it('a number leads to a message that is not on the board', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const [path, other] = [named('numbers'), named('numbers-other')]
+  await files({ [path]: '# Queue', [other]: '# Other' })
+  const post = async (body: string, more: object = {}) => {
+    const data = { path, type: 'comment', author: 'codex@ci', body, ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json()).entry.seq
+  }
+  const ref = await post('Merge the pull requests', { type: 'task' })
+  const asked = await post('Can we merge #1 and #2?')
+  for (let i = 1; i <= 90; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- the log's order is what the test is about
+    await post(`Update ${i}`, { author: i % 2 ? 'codex@ci' : 'claude@laptop' })
+  }
+  await post(`Waiting on entry #${asked} and task #${ref}, not on #${asked}.`, { path: other })
+
+  // From another file, narrowed to that file's messages.
+  await page.goto(`${shared.read}#${other}`)
+  const { messages, show, thread } = reader(page)
+  await show('Messages')
+  const last = messages.locator('.msg').last()
+  // The number by itself could be a pull request, so it isn't a way to anything.
+  await expect(last.getByRole('button')).toHaveText([`#${asked}`, `#${ref}`])
+  await expectAccessible(page)
+  await last.getByRole('button', { name: `#${asked}` }).click()
+  const found = messages.locator('.msg[aria-current]')
+  await expect(found).toContainText('Can we merge #1 and #2?')
+  await expect(found).toBeInViewport()
+  await expect(messages).toBeFocused()
+  await expect(page).toHaveURL(new RegExp(`#${path}$`))
+  await expectAccessible(page)
+
+  // Reading on isn't pulled back to it when more arrives.
+  await page.getByRole('button', { name: 'Jump to latest' }).click()
+  await post('The newest.')
+  await expect(messages.getByText('The newest.')).toBeInViewport()
+
+  const search = page.getByRole('searchbox', { name: 'Search tasks and messages' })
+  await show('Board')
+  await search.fill(String(asked))
+  await page.getByRole('button', { name: `Go to #${asked}` }).click()
+  await expect(found).toBeInViewport()
+  await expect(search).toHaveValue('')
+  await search.fill(`#${ref}`)
+  await search.press('Enter')
+  await expect(thread.getByRole('heading')).toHaveText('Merge the pull requests')
+})
+
 // Its source is long enough to cut, but blank lines and fences aren't drawn.
 it('a message that shows in full has no button for more', async ({
   page,

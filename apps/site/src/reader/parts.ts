@@ -15,6 +15,9 @@ export type Show = {
   // The task whose thread is open.
   current: number | null
   open: (task: number) => void
+  // The entry someone asked to see, by its number.
+  sought: number | null
+  go: (seq: number) => void
   // Long messages shown in full.
   expanded: ReadonlySet<number>
   expand: (seq: number) => void
@@ -61,6 +64,10 @@ export const avatar = (name: string, order: number, small = false): TemplateResu
     >${name.slice(0, 2)}</span
   >`
 
+// The number an agent calls an entry by, so a person who's told one can find it.
+export const numbered = (seq: number): TemplateResult =>
+  html`<span class="seq">${spaced(`#${seq}`)}</span>`
+
 // With more steps than this, a count says it better than squares do.
 const SQUARES = 8
 
@@ -99,6 +106,7 @@ export const menu = (select: TemplateResult, className = ''): TemplateResult =>
 export const searchField = (
   { label, hint, value }: { label: string; hint: string; value: string },
   search: (text: string) => void,
+  enter: () => void = () => {},
 ): TemplateResult =>
   html`<label class="search">
     ${ICONS.search}
@@ -109,6 +117,9 @@ export const searchField = (
       .value=${value}
       @input=${(event: Event) => {
         if (event.target instanceof HTMLInputElement) search(event.target.value)
+      }}
+      @keydown=${({ key }: KeyboardEvent) => {
+        if (key === 'Enter') enter()
       }}
     />
   </label>`

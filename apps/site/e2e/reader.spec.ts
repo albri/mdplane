@@ -67,6 +67,28 @@ test('a search narrows the board and the messages', async ({ page }) => {
   await expect(messages).toContainText('No messages match.')
 })
 
+test("an entry's number leads to it in its task's thread", async ({ page }) => {
+  const { card, thread } = reader(page)
+  await expect(card(5)).toContainText('#5')
+  const search = page.getByRole('searchbox', { name: 'Search tasks and messages' })
+  await search.fill('#17')
+  await expect(page.locator('.found')).toContainText('Go to #17')
+  await expectAccessible(page)
+  await search.press('Enter')
+  await expect(thread).toBeFocused()
+  const asked = thread.locator('.msg[aria-current]')
+  await expect(asked).toHaveAttribute('data-seq', '17')
+  await expect(asked).toContainText('#17')
+  await expect(asked).toBeInViewport()
+  await expectAccessible(page)
+  // A number there's no entry for goes nowhere.
+  await page.keyboard.press('Escape')
+  await search.fill('#999')
+  await search.press('Enter')
+  await expect(page.locator('.found')).toHaveCount(0)
+  await expect(thread).toHaveCount(0)
+})
+
 test("an agent's name narrows the board to its work", async ({ page, isMobile }) => {
   test.skip(isMobile, 'the list of agents needs the room')
   const agent = page
@@ -116,7 +138,7 @@ test('a card names its parts as separate words to a screen reader', async ({
     .poll(names)
     .toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/endpoints\. claude@laptop now Reference updated/),
+        expect.stringMatching(/endpoints\. #5 claude@laptop now Reference updated/),
       ]),
     )
 })

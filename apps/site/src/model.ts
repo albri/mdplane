@@ -151,6 +151,11 @@ export class Model {
     )
   }
 
+  // The entry with this number, if the link can see it.
+  entry(seq: number): Entry | null {
+    return this.entries.find((entry) => entry.seq === seq) ?? null
+  }
+
   // Whether a task is still there to open, which it isn't once its file has been deleted.
   has(seq: number): boolean {
     return this.files.get(this.added.get(seq)?.path ?? '')?.threads.has(seq) ?? false

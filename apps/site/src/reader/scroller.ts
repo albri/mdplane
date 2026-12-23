@@ -1,6 +1,7 @@
 // A panel of messages that opens at the newest, stays there as more arrive, and draws only the rows
 // around what's on screen. More are drawn as you scroll towards either end of those, so a log of
 // 10,000 entries costs no more than a short one.
+import { type Row, showsEntry } from './feed.ts'
 
 const PAGE = 80
 const MOST = 240
@@ -21,6 +22,8 @@ export class Scroller {
   // Whether something on screen is about to open where it is.
   private held = false
   private anchor: { row: Element; top: number } | null = null
+  // The entry to open at next, by its number.
+  private sought: number | null = null
   private readonly draw: () => void
 
   constructor(draw: () => void) {
@@ -36,6 +39,12 @@ export class Scroller {
   reset(): void {
     this.following = true
     this.held = false
+    this.sought = null
+  }
+
+  // Opens at an entry instead of the newest one. Call after any reset.
+  seek(seq: number): void {
+    this.sought = seq
   }
 
   // Call before a row opens to more of its text, so the panel stays on it and not at its end.
@@ -46,8 +55,16 @@ export class Scroller {
     this.held = true
   }
 
-  visible<T>(rows: T[]): T[] {
+  visible(rows: Row[]): Row[] {
     this.count = rows.length
+    const { sought } = this
+    const at = sought === null ? -1 : rows.findIndex((row) => showsEntry(row, sought))
+    if (at !== -1) {
+      this.following = false
+      this.left = this.count
+      this.from = Math.max(0, at - PAGE / 2)
+      this.to = Math.min(this.count, this.from + PAGE)
+    }
     if (this.following) {
       this.to = rows.length
       this.from = Math.max(0, this.to - PAGE)
@@ -72,7 +89,14 @@ export class Scroller {
   settle(box: HTMLElement | null): void {
     this.box = box
     if (!box) return
-    if (this.following) box.scrollTop = box.scrollHeight
+    const row = this.sought === null ? null : box.querySelector(`[data-seq="${this.sought}"]`)
+    this.sought = null
+    if (row) {
+      // A little way down, so what led up to it shows too.
+      const { top } = box.getBoundingClientRect()
+      box.scrollTop += row.getBoundingClientRect().top - top - box.clientHeight / 4
+      this.onScroll()
+    } else if (this.following) box.scrollTop = box.scrollHeight
     else if (this.anchor?.row.isConnected) {
       box.scrollTop += this.anchor.row.getBoundingClientRect().top - this.anchor.top
     }
