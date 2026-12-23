@@ -6,9 +6,10 @@ import { guard } from 'lit-html/directives/guard.js'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { draw, linesOf, parse } from '../markdown.ts'
 import { stepsOf, titleOf } from '../model.ts'
+import { cube } from './blocks.ts'
 import type { Row } from './feed.ts'
 import { count } from './format.ts'
-import { agentName, avatar, numbered, type Show, STATUS } from './parts.ts'
+import { agentName, numbered, type Show, STATUS } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 import { titleIn } from './words.ts'
 
@@ -90,7 +91,7 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
     ${
       joined
         ? html`<span class="visually-hidden">${entry.author}, ${show.time(entry.at)}</span>`
-        : html`${avatar(entry.author, show.model.orderOf(entry.author))}
+        : html`${cube(show.model.orderOf(entry.author))}
             <p class="msg-who">
               ${agentName(entry.author, show.model)}
               <time datetime=${entry.at}>${show.time(entry.at)}</time>
@@ -98,7 +99,7 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
             ${inThread ? nothing : subject(entry, show)}`
     }
     ${numbered(entry.seq)}
-    <div class="msg-body">
+    <div class="msg-body" data-type=${entry.type} ?data-bare=${!entry.body?.trim()}>
       ${did ? html`<span class="did" data-type=${entry.type}>${did}</span>` : nothing}
       ${text(entry, show, inThread && isResult(entry, show))}
     </div>

@@ -27,26 +27,35 @@ import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
 import { messages } from './messages.ts'
 import { arrive, moveFrom, placesIn } from './motion.ts'
+import { Overview } from './overview.ts'
 import { searchField, type Show } from './parts.ts'
 import { Scroller } from './scroller.ts'
 import { filePicker, type Pick, Sidebar } from './sidebar.ts'
 import { alarm, details, LIVE, standing } from './standing.ts'
 import { threadPanel } from './thread.ts'
 
-const VIEWS = { board: 'Board', list: 'List', messages: 'Messages', brief: 'Brief' } as const
+const VIEWS = {
+  overview: 'Overview',
+  board: 'Board',
+  list: 'List',
+  messages: 'Messages',
+  brief: 'Brief',
+} as const
 type View = keyof typeof VIEWS
 
-// Whoever likes the list better gets it next time too.
+// Whoever likes the board or the list better gets it next time too.
 const LAYOUT = 'mdplane-layout'
+const LAYOUTS = ['overview', 'board', 'list'] as const
 function layout(): View {
   try {
-    return localStorage.getItem(LAYOUT) === 'list' ? 'list' : 'board'
+    const kept = localStorage.getItem(LAYOUT)
+    return LAYOUTS.find((view) => view === kept) ?? 'overview'
   } catch {
-    return 'board'
+    return 'overview'
   }
 }
 function keepLayout(view: View): void {
-  if (view !== 'board' && view !== 'list') return
+  if (view === 'messages' || view === 'brief') return
   try {
     localStorage.setItem(LAYOUT, view)
   } catch {
@@ -98,6 +107,7 @@ export class Reader {
   private announcement = ''
 
   private readonly answers: Answers
+  private readonly overview = new Overview()
   private readonly board: Board
   private readonly sidebar: Sidebar
   private readonly feed: Scroller
@@ -298,8 +308,10 @@ export class Reader {
   }
 
   private close(): void {
-    const card = `.card[data-task="${this.task}"]`
-    this.focus = this.root.querySelector(card) ? card : '.rd-main'
+    const card = `:is(.card, .ov-list button)[data-task="${this.task}"]`
+    const next = this.root.querySelector(card) ?? this.root.querySelector('.rd-main')
+    // At once, not when it's drawn, or it would take the focus from a search typed straight after.
+    if (next instanceof HTMLElement) next.focus({ preventScroll: true })
     this.task = null
     this.draw()
   }
@@ -328,6 +340,7 @@ export class Reader {
     render(session ? this.template(session, scope, shown) : this.bare(), this.root)
     this.feed.settle(this.root.querySelector('.rd-main .feed'))
     this.talk.settle(this.root.querySelector('.thread .feed'))
+    this.overview.settle(this.root)
     if (places) {
       moveFrom(places, this.root)
       arrive(this.arrived, this.root)
@@ -442,7 +455,12 @@ export class Reader {
             ? this.main(
                 html`${alarm(verdict)}${this.bar(scope)}`,
                 html`<div class="rd-view" data-view=${this.showing(scope)}>
-                  ${this.found()} ${keyed(shown, this.content(session, scope, shown, show))}
+                  ${this.found()}
+                  ${keyed(
+                    // The overview moves to what's in view, so it stays while that changes.
+                    this.showing(scope) === 'overview' ? 'overview' : shown,
+                    this.content(session, scope, shown, show),
+                  )}
                 </div>`,
               )
             : this.main(nothing, html`<p class="notice" role="status">${this.notice}</p>`)
@@ -477,7 +495,7 @@ export class Reader {
   }
 
   private bar(scope: string): TemplateResult {
-    const views = (['board', 'list', 'messages', 'brief'] as const).filter(
+    const views = (['overview', 'board', 'list', 'messages', 'brief'] as const).filter(
       (view) => view !== 'brief' || this.hasBrief(scope),
     )
     const search = { label: 'Search tasks and messages', hint: 'Search', value: this.query }
@@ -533,12 +551,29 @@ export class Reader {
         }
       </p>`
     }
+    const filtered = agent !== null || filter.query !== ''
     switch (this.showing(scope)) {
+      case 'overview': {
+        const all = model.tasks()
+        return this.overview.template(all, show, {
+          shown:
+            scope !== '' || filtered
+              ? new Set(
+                  all
+                    .filter((task) => inScope(scope, task.path) && taskMatches(task, filter))
+                    .map(({ seq }) => seq),
+                )
+              : null,
+          pick: (path) => this.pick({ scope: path }),
+          close: () => this.close(),
+          wheel: Boolean(this.page),
+        })
+      }
       case 'board':
       case 'list': {
         const tasks = model.tasks(scope).filter((task) => taskMatches(task, filter))
         const list = this.view === 'list'
-        return this.board.template(tasks, show, { id, level: level + 1, list })
+        return this.board.template(tasks, show, { id, level: level + 1, list, filtered })
       }
       case 'messages': {
         // Listed before asking where the panel is, since a jump to an entry moves it as it's listed.

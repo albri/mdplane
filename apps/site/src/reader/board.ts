@@ -4,17 +4,10 @@ import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { answered, askedIn, lapsed, needsAnswer, type Task, titleOf } from '../model.ts'
+import { cube, stack } from './blocks.ts'
 import { age, count } from './format.ts'
-import {
-  agentName,
-  awaited,
-  avatar,
-  ICONS,
-  numbered,
-  progress,
-  type Show,
-  spaced,
-} from './parts.ts'
+import { agentName, awaited, ICONS, numbered, progress, type Show, spaced } from './parts.ts'
+import { stackOf } from './stack.ts'
 import { gist, headline, linkIn, plain } from './words.ts'
 
 type Name = 'open' | 'claimed' | 'done'
@@ -63,7 +56,7 @@ export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] 
 }
 
 const who = (name: string, show: Show) =>
-  html`${avatar(name, show.model.orderOf(name), true)}${agentName(name, show.model)}`
+  html`${cube(show.model.orderOf(name), { small: true })}${agentName(name, show.model)}`
 
 // Which file a task is in, when what's in view has more than one.
 const where = (task: Task, show: Show) => {
@@ -93,7 +86,7 @@ function about(task: Task, show: Show): TemplateResult {
           ? html`<span class="card-say"><b>${show.model.shortName(author)}:</b> ${text}</span>`
           : say(text)
       }
-      ${progress(task)} ${foot(task, who(turn.author, show), latest.at, show)}`
+      ${progress(task)} ${foot(task, agentName(turn.author, show.model), latest.at, show)}`
     }
     case 'done':
       return html`${say(gist(turn.body))} ${foot(task, who(turn.author, show), turn.at, show)}`
@@ -132,12 +125,17 @@ function button(
   return html`<li>
     <button
       type="button"
-      class="card"
+      class=${needsAnswer(task) ? 'card is-asking' : 'card'}
       data-task=${task.seq}
       data-status=${task.status}
       aria-current=${show.current === task.seq ? 'true' : nothing}
       @click=${() => show.open(task.seq)}
     >
+      ${stack(
+        stackOf(task, show.model),
+        // Whoever is working on it stands on it.
+        task.holder === null ? null : show.model.orderOf(task.holder),
+      )}
       ${content}
     </button>
     ${beside}
@@ -169,16 +167,18 @@ function ask(task: Task, show: Show): TemplateResult {
     html`<span class="card-title"
         >${fresh(task, show)}${question ? headline(sentence(question.what)) : gist(asked.body) || title}</span
       >
-      ${where(task, show)}<span class="card-foot"
-        ><span class="card-by"
-          >${avatar(asked.author, show.model.orderOf(asked.author), true)}<span
-            >${
-              question
-                ? html`${name} asks ${plain(question.who)}${stuck ? ` about “${title}”` : ''}`
-                : html`${name} is stuck on “${title}”`
-            }</span
-          ></span
-        >${numbered(task.seq)}<span class="when">${spaced(age(asked.at, show.now))}</span></span
+      <span class="card-asks"
+        >${cube(show.model.orderOf(asked.author), { small: true })}<span
+          >${
+            question
+              ? html`${name} asks ${plain(question.who)}${stuck ? ` about “${title}”` : ''}`
+              : html`${name} is stuck on “${title}”`
+          }</span
+        ></span
+      ><span class="card-foot"
+        ><span class="card-by">${where(task, show)}</span>${numbered(task.seq)}<span class="when"
+          >${spaced(age(asked.at, show.now))}</span
+        ></span
       >`,
     // What it's about is often a pull request, so that's one click away.
     link
@@ -205,7 +205,7 @@ export class Board {
   template(
     tasks: Task[],
     show: Show,
-    { id, level, list }: { id: string; level: number; list: boolean },
+    { id, level, list, filtered }: { id: string; level: number; list: boolean; filtered: boolean },
   ): TemplateResult {
     const columns = columnsOf(tasks)
     const { asks } = columns
@@ -246,7 +246,7 @@ export class Board {
                       ${card(task, show)}`
                   : card(task, show),
             )}
-            ${all.length === 0 ? html`<li class="none">${empty}</li>` : nothing}
+            ${all.length === 0 ? html`<li class="none">${filtered ? 'None match.' : empty}</li>` : nothing}
             ${
               all.length > this.drawn[name]
                 ? html`<li class="more-cards">

@@ -5,10 +5,27 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 // a page may count as hidden. The browser starts the fade, so there's nothing for a page to catch.
 const SKIPPED_FADE = 'InvalidStateError: Skipped ViewTransition due to document being hidden'
 
+type Layout = 'overview' | 'board' | 'list'
+
 // Every test fails on a console error, which includes any content security policy or Trusted
 // Types violation, and on an uncaught exception. A page's own status, like the 404 page's, is
 // for the test to check.
-export const test = base.extend<{ errors: string[]; failing: RegExp[] }>({
+export const test = base.extend<{ errors: string[]; failing: RegExp[]; opensOn: Layout }>({
+  // The view the reader opens on. Most tests read the board, and someone new gets the overview.
+  opensOn: ['board', { option: true }],
+  page: async ({ page, opensOn }, use) => {
+    await page.addInitScript((view) => {
+      try {
+        // Only the first time, so the reader can remember another.
+        if (localStorage.getItem('mdplane-layout') === null) {
+          localStorage.setItem('mdplane-layout', view)
+        }
+      } catch {
+        // A blank page has nowhere to keep it.
+      }
+    }, opensOn)
+    await use(page)
+  },
   // Requests a test makes fail on purpose. The browser logs each failure as a console error.
   failing: [[], { option: true }],
   errors: [
@@ -53,7 +70,7 @@ export async function expectAccessible(page: Page): Promise<void> {
   )
 }
 
-export type View = 'Board' | 'List' | 'Messages' | 'Brief'
+export type View = 'Overview' | 'Board' | 'List' | 'Messages' | 'Brief'
 
 // The reader's parts, found as someone using it finds them.
 export const reader = (root: Page | Locator) => ({

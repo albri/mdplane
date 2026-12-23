@@ -1,7 +1,6 @@
 // Pieces the reader's views share.
 import { isUnfinished, type TaskView } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
 import { type Model, stepsOf, type Task } from '../model.ts'
 
 // What a view needs to know to draw itself, and what it can ask the reader to do.
@@ -54,54 +53,25 @@ export const ICONS = {
   search: icon('M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9zM10.4 10.4L14 14'),
 }
 
-// Colours there are for agents, in the styles. They're handed out in the order agents arrive, so
-// the first few never share one.
-export const COLOURS = 6
-
-// The first letters of an agent's tool and of its machine, since most of the agents on a job are the
-// same tool on different machines.
-export const initials = (name: string) => {
-  const [tool = '', machine] = name.split('@')
-  return machine ? tool.charAt(0) + machine.charAt(0) : tool.slice(0, 2)
-}
-
 // An agent's name where there's little room, with all of it for whoever points at it.
 export const agentName = (name: string, model: Model): TemplateResult =>
   html`<b title=${name}>${model.shortName(name)}</b>`
-
-// An agent's initials in its colour. Its name is always beside it, so this is only for the eye.
-export const avatar = (name: string, order: number, small = false): TemplateResult =>
-  html`<span
-    class=${classMap({ av: true, 'is-small': small })}
-    data-colour=${order % COLOURS}
-    aria-hidden="true"
-    >${initials(name)}</span
-  >`
 
 // The number an agent calls an entry by, so a person who's told one can find it.
 export const numbered = (seq: number): TemplateResult =>
   html`<span class="seq">${spaced(`#${seq}`)}</span>`
 
-// With more steps than this, a count says it better than squares do.
-const SQUARES = 8
-
-// How far through its steps a task is, and the one it's on.
+// How far through its steps a task is, and the one it's on. Its stack shows the same.
 export function progress(task: Task): TemplateResult | typeof nothing {
   const { done, total } = task.steps
   if (total === 0 || !isUnfinished(task)) return nothing
-  const untouched = done === 0 && task.turn.type === 'task'
-  const squares = Array.from({ length: total }, (_, i) => html`<i ?data-done=${i < done}></i>`)
-  const drawn = total <= SQUARES
+  if (done === 0 && task.turn.type === 'task') {
+    return html`<span class="progress">${total} step${total === 1 ? '' : 's'}</span>`
+  }
   return html`<span class="progress">
-    ${drawn ? html`<span class="squares" aria-hidden="true">${squares}</span>` : nothing}
-    ${
-      untouched
-        ? `${total} step${total === 1 ? '' : 's'}`
-        : html`<span class=${drawn ? 'visually-hidden' : 'n'}
-              >${done} of ${total} steps done,
-            </span>
-            <span class="next">${stepsOf(task.body)[done] ?? 'Every step done'}</span>`
-    }
+    <span class="visually-hidden">${done} of ${total} steps done, </span>
+    <span class="n" aria-hidden="true">${done}/${total}</span>
+    <span class="next">${stepsOf(task.body)[done] ?? 'Every step done'}</span>
   </span>`
 }
 

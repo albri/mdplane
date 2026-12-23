@@ -24,8 +24,11 @@ what keeps appends ordered and claims safe without locks.
   in `src/pages/`; `{{> name}}` includes a partial and `{{file}}` becomes the
   hashed URL of a built file. Styles are in `src/styles/`, one cascade layer
   per concern. `src/reader/` is the reader component, rendered with
-  lit-html: a board, a feed of messages and each file's brief, all drawn from
-  the log by `src/model.ts`. `src/figures.ts` draws the site's isometric
+  lit-html: an overview, a board, a feed of messages and each file's brief, all
+  drawn from the log by `src/model.ts`. The overview is a canvas: `stack.ts`
+  turns a task into a stack with a block for each step, `places.ts` decides
+  where it stands and `scene.ts` draws it. The board draws the same stacks as
+  SVG with `blocks.ts`. `src/figures.ts` draws the site's isometric
   figures as SVG with `src/iso.ts`, and the build writes them into the pages as
   `{{> figure-name}}`. `sw/sw.ts` is the service worker, which only shows push
   notifications. `pnpm build` bundles everything into `dist/`,

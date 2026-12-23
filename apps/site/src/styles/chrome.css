@@ -58,7 +58,7 @@
     border: 0;
     background: transparent;
     color: var(--ink-2);
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
     cursor: pointer;
   }
   .theme-btn:hover {

@@ -84,7 +84,7 @@ function cross(card: HTMLElement, from: DOMRect, to: DOMRect): void {
 }
 
 // Brings in what has just arrived. A new task's card and a new message rise into place, and the card
-// of a task that's been posted on is pointed out in its column's colour.
+// of a task that's been posted on is pointed out.
 export function arrive(entries: Entry[], root: HTMLElement): void {
   if (!motionOK()) return
   for (const { seq, ref } of entries) {
@@ -93,7 +93,7 @@ export function arrive(entries: Entry[], root: HTMLElement): void {
     }
     root
       .querySelector(`.card[data-task="${ref ?? seq}"]`)
-      ?.animate([{ backgroundColor: 'color-mix(in srgb, var(--dot) 22%, var(--page))' }, {}], {
+      ?.animate([{ outline: '3px solid var(--on-ground)' }, { outline: '3px solid transparent' }], {
         duration: 2400,
         easing: 'ease-out',
       })

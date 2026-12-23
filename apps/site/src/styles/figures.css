@@ -57,7 +57,38 @@
   }
   .is-agent {
     --face: var(--agent);
-    --side: #000000;
+    --side: #0b1222;
+  }
+  .av .is-agent path:nth-child(1),
+  .task-stack .is-agent path:nth-child(1) {
+    fill: color-mix(in srgb, var(--face), var(--side) 55%);
+  }
+  .eye {
+    fill: #ffffff;
+  }
+  .look {
+    fill: #0b1222;
+  }
+  /* A task's blocks, on whichever kind of card or page they're drawn on. */
+  .is-built {
+    --face: var(--built, var(--block));
+    --side: var(--built-side, var(--block-side));
+  }
+  .is-asks {
+    --face: var(--ask);
+    --side: var(--ask-side);
+  }
+  .is-planned path:nth-child(n) {
+    fill: var(--plan, var(--on-ground));
+    fill-opacity: 0.08;
+    stroke: var(--plan, var(--on-ground));
+    stroke-width: 1.25;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .is-planned.is-person path:nth-child(n) {
+    fill: var(--ask);
+    fill-opacity: 0.5;
   }
   .is-edited {
     --face: light-dark(#d5382b, #ff8f8f);
@@ -144,7 +175,7 @@
   }
   .model .title {
     font-size: 36px;
-    font-weight: 700;
+    font-weight: 650;
     letter-spacing: -0.025em;
   }
   .title tspan {

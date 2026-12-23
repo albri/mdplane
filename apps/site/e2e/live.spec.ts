@@ -407,6 +407,32 @@ it.describe('a question', () => {
   })
 })
 
+it.describe('in the overview', () => {
+  it.use({ opensOn: 'overview' })
+
+  it("a question stands under the name of who it's for, until they answer it", async ({
+    page,
+    request,
+    shared,
+    files,
+  }) => {
+    const path = named('overview')
+    await files({ [path]: '# Brief' })
+    const data = { path, type: 'task', author: 'lead@devbox', body: 'For jodie: can we go live?' }
+    expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto(`${shared.append}#${path}`)
+    const name = page.locator('.ov-people').getByText('Jodie')
+    await expect(name).toBeVisible()
+    await name.click()
+    const { thread } = reader(page)
+    await expect(thread.locator('.answer').getByLabel('From')).toHaveValue('Jodie')
+    await expectAccessible(page)
+    await thread.getByRole('button', { name: 'Yes' }).click()
+    await expect(name).toHaveCount(0)
+  })
+})
+
 it('a question is set apart, and a card says who wrote its latest comment', async ({
   page,
   request,
@@ -456,9 +482,9 @@ it('a task shows how far through its steps it is', async ({ page, request, share
   const card = reader(page).card(ref)
   await expect(card).toContainText('2 steps')
   const { lease } = await post('claim', { ref })
-  await expect(card).toContainText('0 of 2 steps done, Deploy')
+  await expect(card).toContainText(/0 of 2 steps done,.*Deploy/s)
   await post('step', { ref, body: 'Live on every host.', token: lease?.token })
-  await expect(card).toContainText('1 of 2 steps done, Check the logs')
+  await expect(card).toContainText(/1 of 2 steps done,.*Check the logs/s)
   await expect(card).toContainText('Live on every host.')
 
   await card.click()

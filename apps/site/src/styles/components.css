@@ -41,7 +41,7 @@
   .btn-sm {
     height: 36px;
     padding: 0 14px;
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
   }
   .btn:disabled {
     cursor: default;
@@ -64,7 +64,7 @@
   /* Entry types, coloured the same everywhere. */
   .ty {
     font-family: var(--font-mono);
-    font-size: 0.8125rem;
+    font-size: var(--text-caption);
   }
   .ty-task {
     color: var(--ink);
@@ -92,7 +92,7 @@
     overflow-x: auto;
     background: var(--sunk);
     border: 1px solid var(--line);
-    font: 400 0.8125rem/1.65 var(--font-mono);
+    font: 400 var(--text-caption)/1.65 var(--font-mono);
     color: var(--ink);
     white-space: pre;
     tab-size: 2;
@@ -132,32 +132,25 @@
   /* Views to switch between, as text. The line under the one showing sits on the bar's own line. */
   .tabs {
     display: flex;
-    align-self: stretch;
-    gap: 20px;
+    gap: 2px;
   }
   .tabs button {
-    position: relative;
-    padding: 0;
+    height: 34px;
+    padding: 0 12px;
     border: 0;
+    border-radius: var(--radius-sm);
     background: none;
     font-size: var(--text-small);
-    font-weight: 500;
-    color: var(--ink-3);
+    font-weight: 600;
+    color: var(--ink-2);
+    transition: background-color var(--t-quick) var(--ease);
   }
-  .tabs button:hover,
+  .tabs button:hover {
+    background: var(--sunk);
+  }
   .tabs button[aria-pressed='true'] {
-    color: var(--ink);
-  }
-  .tabs button::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 -1px;
-    border-bottom: 2px solid var(--action);
-    scale: 0 1;
-    transition: scale var(--t-move) var(--ease);
-  }
-  .tabs button[aria-pressed='true']::after {
-    scale: 1;
+    background: var(--on-ground);
+    color: light-dark(#1b3fc6, #0b1434);
   }
 
   /* A menu that reads as text. */
@@ -215,7 +208,7 @@
     border: 0;
     background: none;
     color: var(--ink);
-    font-size: 0.875rem;
+    font-size: var(--text-ui);
   }
   .search input:hover {
     background: var(--sunk);
@@ -238,7 +231,7 @@
   .on-band {
     --ink: #ffffff;
     --ink-2: #dde5ff;
-    --ink-3: #c9d5ff;
+    --ink-3: #dde5ff;
     --sunk: #ffffff1f;
     --line: #ffffff33;
     --line-strong: #ffffff80;
@@ -267,41 +260,42 @@
     color: var(--ok);
   }
 
-  /* An agent, as its initials on its colour: the top of its cube in the drawings. */
+  /* An agent, as the cube it is in the drawings. */
   .av {
     flex: none;
-    display: grid;
-    place-items: center;
     width: 32px;
-    height: 32px;
-    border-radius: 4px;
-    background: var(--agent);
-    color: #ffffff;
-    font: 400 0.75rem/1 var(--font-mono);
-  }
-  [data-colour='0'] {
-    --agent: #0b7690;
-  }
-  [data-colour='1'] {
-    --agent: #7d4fe0;
-  }
-  [data-colour='2'] {
-    --agent: #c93d83;
-  }
-  [data-colour='3'] {
-    --agent: #c2510c;
-  }
-  [data-colour='4'] {
-    --agent: #0f7d57;
-  }
-  [data-colour='5'] {
-    --agent: #56607a;
+    height: 37px;
   }
   .av.is-small {
-    width: 20px;
+    width: 17px;
     height: 20px;
-    border-radius: 3px;
-    font-size: 0.625rem;
+  }
+  [data-colour='0'] {
+    --agent: var(--agent-0);
+  }
+  [data-colour='1'] {
+    --agent: var(--agent-1);
+  }
+  [data-colour='2'] {
+    --agent: var(--agent-2);
+  }
+  [data-colour='3'] {
+    --agent: var(--agent-3);
+  }
+  [data-colour='4'] {
+    --agent: var(--agent-4);
+  }
+  [data-colour='5'] {
+    --agent: var(--agent-5);
+  }
+  [data-colour='6'] {
+    --agent: var(--agent-6);
+  }
+  [data-colour='7'] {
+    --agent: var(--agent-7);
+  }
+  [data-colour='8'] {
+    --agent: var(--agent-8);
   }
 
   /* A link with its key hidden. */

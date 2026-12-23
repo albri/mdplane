@@ -91,6 +91,33 @@ test('a search narrows the board and the messages', async ({ page }) => {
   await expect(messages.locator('.msg').first()).toContainText('Run the Postgres 17 migration')
   await page.getByRole('searchbox', { name: 'Search tasks and messages' }).fill('no such thing')
   await expect(messages).toContainText('No messages match.')
+  // Not that nobody is working, which isn't so.
+  await show('Board')
+  await expect(column('claimed')).toContainText('None match.')
+})
+
+test('a card has room for its words on every screen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has one column')
+  await page.goto('/demo')
+  const { column } = reader(page)
+  await expect(column('done').locator('.card').first()).toBeVisible()
+  for (const width of [780, 1010, 1030, 1440]) {
+    // oxlint-disable-next-line no-await-in-loop -- one width at a time
+    await page.setViewportSize({ width, height: 900 })
+    // The number at a card's foot is over what comes before it when there isn't room for both.
+    // oxlint-disable-next-line no-await-in-loop -- one width at a time
+    const over = await page.locator('.card-by').evaluateAll(
+      (feet) =>
+        feet.filter((foot) => {
+          const [first] = foot.children
+          const next = foot.nextElementSibling
+          return (
+            first && next && first.getBoundingClientRect().right > next.getBoundingClientRect().left
+          )
+        }).length,
+    )
+    expect(over, `at ${width}px`).toBe(0)
+  }
 })
 
 test("an entry's number leads to it in its task's thread", async ({ page }) => {

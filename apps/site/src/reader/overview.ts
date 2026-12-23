@@ -1,0 +1,328 @@
+// The overview: every task the link can see, drawn as blocks on its file's ground. Pointing at one
+// names it, and pressing it opens its thread. The same tasks are a list for keyboards and screen
+// readers, since a canvas says nothing to either.
+import { isUnfinished } from '@mdplane/contract/core'
+import { html, nothing, type TemplateResult } from 'lit-html'
+import { repeat } from 'lit-html/directives/repeat.js'
+import { $$ } from '../dom.ts'
+import { type Agent, askedIn, type Model, needsAnswer, type Task, titleOf } from '../model.ts'
+import { count } from './format.ts'
+import { type Show, spaced, STATUS } from './parts.ts'
+import { type Label, type Picture, Scene, type Target, type Worker } from './scene.ts'
+import type { Spot } from './solid.ts'
+import { doingOf, stackOf, statusOf } from './stack.ts'
+import { headline, plain } from './words.ts'
+
+// With more agents than this at rest, only the ones at work are drawn.
+const RESTING = 8
+// As many tasks as anyone would step through with a keyboard. The list view has them all.
+const LISTED = 100
+
+const KINDS = [
+  { kind: 'asks', name: 'need an answer' },
+  { kind: 'claimed', name: 'in progress' },
+  { kind: 'open', name: 'open' },
+  { kind: 'done', name: 'done' },
+] as const
+type Kind = (typeof KINDS)[number]['kind']
+const kindOf = (task: Task): Kind | null => {
+  const status = statusOf(task)
+  if (status === 'cancelled') return null
+  return status === 'waiting' ? 'open' : status
+}
+
+// Each agent on the task it holds, or resting by the last one it did anything about.
+export function workersOf(agents: Agent[], model: Model, now: number): Worker[] {
+  const workers = agents.flatMap(({ name, latest, task }): Worker[] => {
+    const seq = task?.seq ?? latest.ref
+    // A cancelled task isn't drawn, so there's nothing to rest by.
+    if (seq === null || (model.task(seq)?.status ?? 'cancelled') === 'cancelled') return []
+    return [{ name, colour: model.orderOf(name), task: seq, doing: doingOf({ latest, task }, now) }]
+  })
+  const busy = workers.filter(({ doing }) => doing !== 'idle')
+  return workers.length - busy.length > RESTING ? busy : workers
+}
+
+const personIn = (task: Task): string => {
+  const who = plain(askedIn(task).question?.who ?? 'Someone')
+  return who.charAt(0).toUpperCase() + who.slice(1)
+}
+
+const statusIn = (task: Task): string =>
+  needsAnswer(task) ? `Needs an answer from ${personIn(task)}` : STATUS[task.status]
+
+type Options = {
+  // The tasks in view, or null for all of them.
+  shown: ReadonlySet<number> | null
+  pick: (scope: string) => void
+  close: () => void
+  // Whether scrolling over it comes closer. On a page that scrolls, that would trap the scroll.
+  wheel: boolean
+}
+
+export class Overview {
+  private scene: Scene | null = null
+  private canvas: HTMLCanvasElement | null = null
+  private picture: Picture = { stacks: [], workers: [], current: null, shown: null }
+  private tasks = new Map<number, Task>()
+  private options: Options = {
+    shown: null,
+    pick: () => undefined,
+    close: () => undefined,
+    wheel: false,
+  }
+  private open: (task: number) => void = () => undefined
+  // The last task each count led to, so pressing it again leads to the next.
+  private readonly visited = new Map<Kind, number>()
+  // Where each finger or the mouse is while it's down, and what they've done since.
+  private readonly held = new Map<number, Spot>()
+  private far = 0
+  private gap = 0
+  private push = 0
+  private readonly watching = new ResizeObserver(() => this.fit())
+
+  constructor() {
+    const recolour = () => this.scene?.recolour()
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolour)
+    new MutationObserver(recolour).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    })
+    // Nothing is drawn while the page is hidden.
+    document.addEventListener('visibilitychange', () => this.scene?.look())
+  }
+
+  template(tasks: Task[], show: Show, options: Options): TemplateResult {
+    const { model } = show
+    this.options = options
+    this.open = show.open
+    this.tasks = new Map(tasks.map((task) => [task.seq, task]))
+    this.picture = {
+      stacks: tasks.map((task) => stackOf(task, model)),
+      workers: workersOf(model.agents(), model, show.now),
+      current: show.current,
+      shown: options.shown,
+    }
+    const seen = tasks.filter(({ seq }) => options.shown?.has(seq) ?? true)
+    const asks = tasks.filter(needsAnswer)
+    const listed = [
+      ...asks,
+      ...seen.filter((task) => isUnfinished(task) && !needsAnswer(task)),
+      ...seen.filter((task) => task.status === 'done').toReversed(),
+    ].slice(0, LISTED)
+    return html`<section class="overview" aria-label="Overview">
+      <canvas
+        aria-hidden="true"
+        @pointerdown=${this.press}
+        @pointermove=${this.move}
+        @pointerup=${this.release}
+        @pointercancel=${this.release}
+        @pointerleave=${() => this.name(null)}
+        @wheel=${{ handleEvent: this.scroll, passive: false }}
+      ></canvas>
+      <div class="ov-people" aria-hidden="true">
+        ${repeat(
+          asks,
+          (task) => task.seq,
+          (task) =>
+            html`<button
+              type="button"
+              tabindex="-1"
+              data-person=${task.seq}
+              @click=${() => this.open(task.seq)}
+            >
+              ${personIn(task)}
+            </button>`,
+        )}
+      </div>
+      <p class="ov-tip" aria-hidden="true" hidden></p>
+      <ul class="ov-list" aria-label="Tasks">
+        ${repeat(
+          listed,
+          (task) => task.seq,
+          (task) =>
+            html`<li>
+              <button
+                type="button"
+                class="visually-hidden"
+                data-task=${task.seq}
+                aria-current=${show.current === task.seq ? 'true' : nothing}
+                @focus=${(event: FocusEvent) => this.focused(event, task.seq)}
+                @blur=${() => this.name(null)}
+                @click=${() => this.open(task.seq)}
+              >
+                ${headline(titleOf(task.body))}.${spaced(statusIn(task))}.
+              </button>
+            </li>`,
+        )}
+      </ul>
+      <div class="ov-bar">
+        <div class="ov-counts" role="group" aria-label="Go to the next task that is">
+          ${KINDS.map(({ kind, name }) => {
+            const all = seen.filter((task) => kindOf(task) === kind)
+            return html`<button
+              type="button"
+              data-kind=${kind}
+              ?disabled=${all.length === 0}
+              @click=${() => this.visit(kind, all)}
+            >
+              <i></i><b>${count(all.length)}</b><span>${spaced(name)}</span>
+            </button>`
+          })}
+        </div>
+        <div class="ov-turn">
+          <button type="button" aria-label="Turn left" @click=${() => this.scene?.turn(1)}>
+            ${TURN}
+          </button>
+          <button type="button" aria-label="Turn right" @click=${() => this.scene?.turn(-1)}>
+            ${TURN}
+          </button>
+        </div>
+      </div>
+    </section>`
+  }
+
+  // After each draw, once the canvas is in the page.
+  settle(root: HTMLElement): void {
+    const canvas = root.querySelector<HTMLCanvasElement>('.overview canvas')
+    if (canvas !== this.canvas) {
+      this.scene?.stop()
+      this.watching.disconnect()
+      this.canvas = canvas
+      this.scene = canvas && new Scene(canvas, (labels) => this.place(labels))
+      if (canvas) this.watching.observe(canvas)
+    }
+    if (!this.scene) return
+    this.fit()
+    this.scene.show(this.picture)
+  }
+
+  // Keeps the picture clear of the counts under it, and of a thread that lies over it.
+  private fit(): void {
+    const { canvas } = this
+    if (!canvas) return
+    const { width, height, right } = canvas.getBoundingClientRect()
+    const thread = canvas.closest('.reader')?.querySelector('.thread')?.getBoundingClientRect()
+    const over = thread ? Math.max(0, right - thread.left) : 0
+    const edge = width > 640 ? 36 : 12
+    const bar = canvas.parentElement?.querySelector('.ov-bar')?.clientHeight ?? 0
+    // A thread over all of it leaves nothing to keep clear.
+    const free = over < width * 0.7 ? over : 0
+    this.scene?.resize(width, height, { top: 24, right: edge + free, bottom: bar + 8, left: edge })
+  }
+
+  // Puts each person's name over the task that waits for them.
+  private place(labels: Label[]): void {
+    const parent = this.canvas?.parentElement
+    if (!parent) return
+    const spots = new Map(labels.map((label) => [String(label.seq), label]))
+    for (const person of $$('.ov-people button', parent)) {
+      const spot = spots.get(person.dataset.person ?? '')
+      person.hidden = !spot
+      if (!spot) continue
+      person.style.opacity = String(Math.max(0.25, spot.shown))
+      person.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px) translate(-50%, -100%)`
+    }
+  }
+
+  // Shows what's being pointed at, by name.
+  private name(target: Target | null, spot?: Spot): void {
+    this.scene?.point(target)
+    const tip = this.canvas?.parentElement?.querySelector<HTMLElement>('.ov-tip')
+    const task = this.tasks.get(target?.seq ?? -1)
+    if (!tip || !this.canvas) return
+    tip.hidden = !task || !spot
+    if (!task || !spot) return
+    tip.textContent = headline(titleOf(task.body))
+    const most = this.canvas.clientWidth - tip.offsetWidth - 10
+    const left = Math.max(10, Math.min(most, spot[0] - tip.offsetWidth / 2))
+    tip.style.transform = `translate(${left}px, ${Math.max(10, spot[1] - tip.offsetHeight - 18)}px)`
+  }
+
+  private focused({ target }: FocusEvent, seq: number): void {
+    // A press moves focus here too, as when a thread closes, and then there's nothing to point out.
+    if (!(target instanceof Element) || !target.matches(':focus-visible')) return
+    this.name({ seq }, this.scene?.topOf(seq) ?? undefined)
+  }
+
+  private visit(kind: Kind, all: Task[]): void {
+    // What was asked first comes first, and otherwise what moved last.
+    const sorted = all.toSorted((a, b) => (kind === 'asks' ? 1 : -1) * (a.turn.seq - b.turn.seq))
+    const last = sorted.findIndex(({ seq }) => seq === this.visited.get(kind))
+    const next = sorted[(last + 1) % sorted.length]
+    if (!next) return
+    this.visited.set(kind, next.seq)
+    this.open(next.seq)
+  }
+
+  /* ---------- a drag turns it, a pinch or a scroll comes closer, a press opens a task ---------- */
+
+  private readonly press = (event: PointerEvent): void => {
+    this.canvas?.setPointerCapture(event.pointerId)
+    this.held.set(event.pointerId, [event.offsetX, event.offsetY])
+    this.far = this.gap = this.push = 0
+  }
+
+  private readonly move = (event: PointerEvent): void => {
+    const { canvas, scene } = this
+    if (!canvas || !scene) return
+    const spot: Spot = [event.offsetX, event.offsetY]
+    const was = this.held.get(event.pointerId)
+    if (!was) {
+      const target = scene.find(spot)
+      canvas.dataset.over = target ? 'true' : 'false'
+      if (event.pointerType === 'mouse') this.name(target, spot)
+      return
+    }
+    const across = spot[0] - was[0]
+    this.held.set(event.pointerId, spot)
+    this.far += Math.abs(across) + Math.abs(spot[1] - was[1])
+    if (this.far < 6) return
+    this.name(null)
+    const [first, second] = this.held.values()
+    if (first && second) {
+      const gap = Math.hypot(first[0] - second[0], first[1] - second[1])
+      const middle: Spot = [(first[0] + second[0]) / 2, (first[1] + second[1]) / 2]
+      if (this.gap > 0) scene.zoom(gap / this.gap, middle)
+      this.gap = gap
+    } else {
+      scene.spin(-across * 0.0052)
+      this.push = this.push * 0.6 - across * 0.03
+    }
+  }
+
+  private readonly release = (event: PointerEvent): void => {
+    const { scene } = this
+    if (!this.held.delete(event.pointerId) || !scene) return
+    if (this.far >= 6) {
+      scene.settle(Math.max(-0.8, Math.min(0.8, this.push)))
+      return
+    }
+    if (event.type === 'pointercancel') return
+    const target = scene.find([event.offsetX, event.offsetY])
+    if (target?.seq !== undefined) this.open(target.seq)
+    else if (this.picture.current !== null) this.options.close()
+    // A file's ground leads to it, and anywhere else leads back out.
+    else this.options.pick(target?.path ?? '')
+    scene.recentre()
+  }
+
+  private readonly scroll = (event: WheelEvent): void => {
+    // A pinch on a trackpad arrives as a scroll with this key.
+    if (!this.options.wheel && !event.ctrlKey) return
+    event.preventDefault()
+    const much = event.ctrlKey ? 0.012 : 0.0022
+    this.scene?.zoom(Math.exp(-event.deltaY * much), [event.offsetX, event.offsetY])
+  }
+}
+
+const TURN = html`<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+  <path
+    d="M3 8.5a5 5 0 1 0 1.6-3.7L2.5 6.7M2.5 3v3.7h3.7"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>`
