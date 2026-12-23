@@ -1,4 +1,6 @@
 import type {
+  AppendRequest,
+  AppendResult,
   Entry,
   FileView,
   LiveClose,
@@ -336,6 +338,14 @@ export function follow(
   connect()
   return stop
 }
+
+// Adds an entry to the log. The key lets the browser send it again without adding it twice.
+export const append = (base: string, entry: AppendRequest) =>
+  send<AppendResult>(`${base}/appends`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(entry),
+  })
 
 export async function subscribe(base: string, subscription: PushSubscription): Promise<void> {
   const response = await fetch(`${base}/push`, {

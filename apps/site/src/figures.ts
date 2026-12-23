@@ -247,6 +247,14 @@ const kinds = {
     block('is-agent', [0, 0], [1, 1, 0.4]),
   ),
   'kind-stuck': kind('is-stuck'),
+  // What was stuck, freed.
+  'kind-answer': drawing(
+    'kind',
+    [-0.05, -2.5, 4.6, 3.1],
+    block('is-done', [2.65, 0], [1.55, 1, 0.4]),
+    block('is-stuck', [1, 0], [1.55, 1, 0.4]),
+    block('is-agent', [0, 0], [1, 1, 0.4]),
+  ),
   'kind-response': kind('is-done'),
   'kind-cancel': kind('is-absent'),
 }

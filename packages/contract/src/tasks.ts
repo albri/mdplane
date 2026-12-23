@@ -60,6 +60,12 @@ export const needsOf = (body: string | null) => named(body, 'needs')
 // task's text can't change, so this is how work found later comes before them.
 export const blocksOf = (body: string | null) => named(body, 'blocks')
 
+// A question names who it's for in its first line, as in "For Alex: can we merge?".
+export function questionOf(body: string | null): { who: string; what: string } | null {
+  const [, who, what] = /^for ([^:\n]{1,80}):\s+(\S.*)/i.exec(body?.trimStart() ?? '') ?? []
+  return who && what ? { who, what } : null
+}
+
 // Whether an entry moves its task on. The others say how it's going.
 export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
 
@@ -115,6 +121,8 @@ export function deriveTasks(
       task.status = 'stuck'
       task.holder = null
       leases.delete(task)
+    } else if (entry.type === 'answer') {
+      task.status = 'open'
     } else if (entry.type === 'response' || entry.type === 'cancel') {
       task.status = entry.type === 'response' ? 'done' : 'cancelled'
       task.holder = null

@@ -1,7 +1,7 @@
 // Keeps a reader in step with a real workspace: loads its log, then hands on each new entry from
 // the live stream in order. Bodies load when the reader asks for them.
-import { Bodies, follow, getWorkspace, isGone, type LinkInfo, readLog } from './api.ts'
-import type { LiveStatus } from './model.ts'
+import { append, Bodies, follow, getWorkspace, isGone, type LinkInfo, readLog } from './api.ts'
+import type { LiveStatus, Task } from './model.ts'
 import { notifier, onSwitched, startPush } from './notify.ts'
 import { pushFor } from './push.ts'
 import type { Reader } from './reader/reader.ts'
@@ -32,6 +32,11 @@ export async function watch(
   )
   const bodies = new Bodies(base, () => reader.refresh())
   const push = pushFor(base, workspace)
+  // A stuck task opens again. A question that's a task of its own is done once it's answered.
+  const answer = async ({ path, seq, status }: Task, author: string, body: string) => {
+    const type = status === 'stuck' ? 'answer' : 'response'
+    await append(base, { path, type, author, ref: seq, body })
+  }
   reader.connection('connecting')
   reader.load(
     {
@@ -44,6 +49,7 @@ export async function watch(
       source: bodies,
       mode: 'live',
       push,
+      answer: tier === 'r' ? undefined : answer,
       expiresAt: workspace.expiresAt,
     },
     scope,

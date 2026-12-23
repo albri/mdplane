@@ -8,13 +8,14 @@ import {
   isTurn,
   LEASE_MS,
   type LogItem,
+  questionOf,
   stepsOf,
   type TaskView,
   type Tier,
 } from '@mdplane/contract/core'
 import type { Push } from './push.ts'
 
-export { stepsOf, titleOf } from '@mdplane/contract/core'
+export { questionOf, stepsOf, titleOf } from '@mdplane/contract/core'
 
 // Whether a live reader is connected to its workspace's stream. It ends only when the link stops
 // working.
@@ -41,6 +42,8 @@ export type Session = {
   source?: BodySource
   mode: 'recorded' | 'live'
   push?: Push | null
+  // Posts someone's answer to what a task asks, when the link can add to the log.
+  answer?: ((task: Task, author: string, body: string) => Promise<void>) | undefined
   expiresAt: string | null
   timeZone?: string
 }
@@ -49,8 +52,8 @@ export type Task = TaskView & {
   path: string
   // Everything said about the task, starting with the entry that added it.
   thread: Entry[]
-  // The entry that put the task where it is: the one that added it, the claim that took it, or the
-  // stuck, response or cancel that ended that claim.
+  // The entry that put the task where it is: the one that added it, the claim that took it, the
+  // stuck, response or cancel that ended that claim, or the answer to the stuck.
   turn: Entry
   // The newest entry that says something. A renewal only keeps the lease.
   latest: Entry
@@ -59,25 +62,19 @@ export type Task = TaskView & {
 // What an agent is doing: the task it holds, or the last one it needs an answer about.
 export type Agent = { name: string; latest: Entry; task: Task | null; asks: Task | null }
 
-// A task that asks someone a question names them in its first line, as in "For sam: can we merge?".
-export function questionOf(body: string | null): { who: string; what: string } | null {
-  const [, who, what] = /^for ([^:\n]{1,80}):\s+(\S.*)/i.exec(body?.trimStart() ?? '') ?? []
-  return who && what ? { who, what } : null
-}
-
 // Whether a task can't go on until someone answers: an agent is stuck on it, or it's a question that
 // nobody has taken up.
 export const needsAnswer = ({ status, body }: Task) =>
   status === 'stuck' || (status === 'open' && questionOf(body) !== null)
 
-// Who asked, and the last thing anyone else has said since.
-export function askedIn({ status, thread, turn }: Task): { asked: Entry; reply: Entry | null } {
+// The entry that asks, and the question in it when it names who should answer.
+export function askedIn({ status, thread, turn }: Task) {
   const asked = status === 'stuck' ? turn : (thread[0] ?? turn)
-  const reply = thread.findLast(
-    (e) => e.seq > asked.seq && e.type === 'comment' && e.author !== asked.author,
-  )
-  return { asked, reply: reply ?? null }
+  return { asked, question: questionOf(asked.body) }
 }
+
+// Whether the last thing to happen to a task was an answer, so an agent can carry on with it.
+export const answered = ({ status, turn }: Task) => status === 'open' && turn.type === 'answer'
 
 // What a reader shows: everything when empty, a folder when it ends in a slash, or else one file.
 export const inScope = (scope: string, path: string) =>
@@ -301,6 +298,8 @@ export function describe(entry: Entry): string {
       return `${author} finished a step of task #${ref}`
     case 'stuck':
       return `${author} is stuck on task #${ref}`
+    case 'answer':
+      return `${author} answered task #${ref}`
     case 'response':
       return `${author} finished task #${ref}`
     case 'cancel':

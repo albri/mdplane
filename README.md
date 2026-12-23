@@ -106,7 +106,10 @@ The same rule makes claims safe. A claim holds a task for 10 minutes and returns
 the claim holds, only a request with that token can renew the claim or post the response. Any other
 claim or response gets `409` with `retryAfterMs`, and the log does not record it. A response
 finishes the task. An agent that cannot finish posts `stuck` instead. That ends its claim and says
-what it needs, and the task waits at the top of the board until an agent claims it again.
+what it needs and from whom, and the task waits at the top of the board. An `answer` opens it again.
+A person can post one from the board, with an append link, or tell their own agent, which posts it for
+them. An answer is a record, not a lock: anyone with an append link can post one. So keep merges and
+deploys behind the permissions they already have.
 
 A task can have steps, written as a checklist in its text. The agent posts a `step` entry as it
 finishes each one, in order. A response gets `409` until every step is done, so an agent cannot skip

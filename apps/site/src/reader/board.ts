@@ -3,8 +3,8 @@
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
-import { askedIn, lapsed, needsAnswer, questionOf, type Task, titleOf } from '../model.ts'
-import { age, ago, count } from './format.ts'
+import { answered, askedIn, lapsed, needsAnswer, type Task, titleOf } from '../model.ts'
+import { age, count } from './format.ts'
 import {
   agentName,
   awaited,
@@ -40,10 +40,11 @@ const COLUMN: Record<Task['status'], Name> = {
   cancelled: 'done',
 }
 
-const openOrder = (task: Task) => (lapsed(task) ? 0 : task.status === 'open' ? 1 : 2)
+const openOrder = (task: Task) =>
+  lapsed(task) || answered(task) ? 0 : task.status === 'open' ? 1 : 2
 
 // Tasks that need an answer come before all the others, whoever has waited longest first. Of the open
-// ones, those someone gave up on come first, then the oldest, then any that can't start yet. Work in
+// ones, those an answer freed or someone gave up on come first, then the oldest, then any that can't start yet. Work in
 // progress is oldest first too, so a card keeps its place while it's worked on. The newest result is
 // at the top.
 export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] } {
@@ -105,7 +106,11 @@ function about(task: Task, show: Show): TemplateResult {
         ? html`<span class="card-quiet"
             >${show.model.shortName(turn.author)} went quiet, so it's free to take again</span
           >`
-        : nothing
+        : answered(task)
+          ? html`<span class="card-say"
+              ><b>${show.model.shortName(turn.author)}:</b> ${gist(turn.body)}</span
+            >`
+          : nothing
       const by = show.model.broughtBy(task)
       return html`${quiet} ${by ? progress(task) : nothing}
       ${foot(task, by ? html`<span>Added by ${agentName(by, show.model)}</span>` : progress(task), null, show)}`
@@ -147,14 +152,14 @@ const card = (task: Task, show: Show) =>
       ${about(task, show)}`,
   )
 
-// A question follows "For sam:", so it can start in lower case. A first word with anything but letters
+// A question follows "For Alex:", so it can start in lower case. A first word with anything but letters
 // is a name in code, which keeps its own.
 const sentence = (text: string) => text.replace(/^[a-z](?=[a-z]*\s)/, (c) => c.toUpperCase())
 
 // What someone needs, in place of the title, since that's what there is to act on.
 function ask(task: Task, show: Show): TemplateResult {
-  const { asked, reply } = askedIn(task)
-  const question = task.status === 'stuck' ? null : questionOf(task.body)
+  const { asked, question } = askedIn(task)
+  const stuck = task.status === 'stuck'
   const title = headline(titleOf(task.body))
   const name = html`<b>${show.model.shortName(asked.author)}</b>`
   const link = linkIn(asked.body)
@@ -169,9 +174,9 @@ function ask(task: Task, show: Show): TemplateResult {
           >${avatar(asked.author, show.model.orderOf(asked.author), true)}<span
             >${
               question
-                ? html`${name} asks ${plain(question.who)}`
+                ? html`${name} asks ${plain(question.who)}${stuck ? ` about “${title}”` : ''}`
                 : html`${name} is stuck on “${title}”`
-            }${reply ? `. ${show.model.shortName(reply.author)} replied ${ago(reply.at, show.now)}` : ''}</span
+            }</span
           ></span
         >${numbered(task.seq)}<span class="when">${spaced(age(asked.at, show.now))}</span></span
       >`,

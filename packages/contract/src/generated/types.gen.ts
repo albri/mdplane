@@ -167,7 +167,8 @@ export type TaskView = {
      * done or cancelled, and then it's `open`.
      *
      * A `stuck` task waits for what its newest `stuck` entry asks for.
-     * Nobody holds it, and a claim takes it up again.
+     * Nobody holds it. An `answer` makes it `open` again, and a claim
+     * takes it up again without one.
      *
      */
     status: 'open' | 'waiting' | 'claimed' | 'stuck' | 'done' | 'cancelled';
@@ -204,6 +205,8 @@ export type AppendRequest = ({
 } & StepAppend) | ({
     type: 'stuck';
 } & StuckAppend) | ({
+    type: 'answer';
+} & AnswerAppend) | ({
     type: 'response';
 } & ResponseAppend) | ({
     type: 'cancel';
@@ -260,6 +263,14 @@ export type StuckAppend = {
     token?: ClaimToken;
 };
 
+export type AnswerAppend = {
+    path: FilePath;
+    type: 'answer';
+    author: Author;
+    ref: Seq;
+    body: EntryBody;
+};
+
 export type ResponseAppend = {
     path: FilePath;
     type: 'response';
@@ -294,7 +305,7 @@ export type Lease = {
     token: ClaimToken;
 };
 
-export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'response' | 'cancel';
+export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'answer' | 'response' | 'cancel';
 
 /**
  * One change to the workspace. `write` entries carry the new body's
@@ -441,7 +452,7 @@ export type Problem = {
     title: string;
     status: number;
     detail?: string;
-    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
+    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'invalid_ref' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
     holder?: Author;
     /**
      * For `task_claimed`, the milliseconds until the lease runs out. The
@@ -680,7 +691,8 @@ export type DeleteFileErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
-     * task has steps that aren't done) or
+     * task has steps that aren't done), `not_stuck` (the task has nothing
+     * to answer, perhaps because someone just did) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -813,7 +825,8 @@ export type WriteFileErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
-     * task has steps that aren't done) or
+     * task has steps that aren't done), `not_stuck` (the task has nothing
+     * to answer, perhaps because someone just did) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -891,7 +904,8 @@ export type AppendErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
-     * task has steps that aren't done) or
+     * task has steps that aren't done), `not_stuck` (the task has nothing
+     * to answer, perhaps because someone just did) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1223,7 +1237,8 @@ export type CreateLinkErrors = {
      * `task_claimed` (someone else holds the lease; see `retryAfterMs` and
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
-     * task has steps that aren't done) or
+     * task has steps that aren't done), `not_stuck` (the task has nothing
+     * to answer, perhaps because someone just did) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *

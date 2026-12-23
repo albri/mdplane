@@ -858,8 +858,56 @@
   .did[data-type='stuck'] {
     color: var(--warn);
   }
-  .did[data-type='response'] {
+  .did:is([data-type='response'], [data-type='answer']) {
     color: var(--ok);
+  }
+  /* Where someone answers what the task asks. */
+  .answer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 24px 18px;
+    border-top: 1px solid var(--line);
+    font-size: 0.9375rem;
+  }
+  p.answer {
+    display: block;
+    color: var(--ink-2);
+  }
+  .answer textarea {
+    flex: 1 0 100%;
+    min-height: 60px;
+    max-height: 40vh;
+    padding: 9px 12px;
+    field-sizing: content;
+    resize: vertical;
+  }
+  .answer :is(textarea, input) {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--page);
+    font: inherit;
+    /* Safari zooms in on a field with smaller text. */
+    font-size: max(16px, 1rem);
+    color: var(--ink);
+  }
+  .answer label {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-2);
+  }
+  .answer input {
+    width: 100%;
+    max-width: 160px;
+    height: 36px;
+    padding: 0 10px;
+  }
+  .answer [role='alert'] {
+    flex: 1 0 100%;
+    color: var(--bad);
   }
   .task-link {
     max-width: 100%;

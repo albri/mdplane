@@ -1,12 +1,12 @@
 // What is worth calling someone back for. The server uses this for push notifications and the
 // reader for the ones a page makes itself, so both say the same thing.
 import type { Entry, TaskView } from './generated/types.gen.ts'
-import { isUnfinished } from './tasks.ts'
+import { isUnfinished, questionOf } from './tasks.ts'
 
-// A task with the entry that put it where it is: the one that added it, the claim that took it, or
-// the stuck, response or cancel that ended that claim.
+// A task with the entry that put it where it is: the one that added it, the claim that took it, the
+// stuck, response or cancel that ended that claim, or the answer to the stuck.
 export type Turned = Pick<TaskView, 'seq' | 'status' | 'body'> & {
-  turn: Pick<Entry, 'seq' | 'author' | 'body'>
+  turn: Pick<Entry, 'seq' | 'author' | 'body'> & Partial<Pick<Entry, 'type'>>
 }
 export type News = { seq: number; text: string }
 
@@ -28,12 +28,14 @@ export function news(was: Turned[], now: Turned[], seen: number): News | null {
   const [stuck, ...others] = now.filter((t) => t.status === 'stuck' && t.turn.seq > seen)
   if (stuck) {
     const { seq, author, body } = stuck.turn
+    if (others.length > 0) return { seq, text: `${others.length + 1} tasks are stuck.` }
+    const title = titleOf(stuck.body)
+    const question = questionOf(titleOf(body))
     return {
       seq,
-      text:
-        others.length > 0
-          ? `${others.length + 1} tasks are stuck.`
-          : `${author} is stuck on “${titleOf(stuck.body)}”: ${titleOf(body)}`,
+      text: question
+        ? `${author} asks ${question.who} about “${title}”: ${question.what}`
+        : `${author} is stuck on “${title}”: ${titleOf(body)}`,
     }
   }
   // Deleting a file takes its tasks away without finishing them, so something has to have closed.
@@ -54,9 +56,11 @@ export function news(was: Turned[], now: Turned[], seen: number): News | null {
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,
     }
   }
-  // A claimed task goes back to open only when its lease runs out.
+  // A claimed task goes back to open when its lease runs out, or once it's stuck and then answered.
   const held = new Set(was.filter(({ status }) => status === 'claimed').map(({ seq }) => seq))
-  const [task, ...more] = now.filter(({ seq, status }) => status === 'open' && held.has(seq))
+  const [task, ...more] = now.filter(
+    (t) => t.status === 'open' && held.has(t.seq) && t.turn.type === 'claim',
+  )
   if (!task) return null
   const { seq, author } = task.turn
   return {

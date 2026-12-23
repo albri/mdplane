@@ -21,6 +21,7 @@ const NAMED = 6
 const DID: Partial<Record<Entry['type'], string>> = {
   claim: 'Started',
   stuck: 'Stuck',
+  answer: 'Answered',
   response: 'Finished',
   cancel: 'Cancelled',
 }

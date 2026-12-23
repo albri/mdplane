@@ -464,7 +464,7 @@ export class Workspace extends DurableObject<Env> {
                 ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
          FROM entries
          WHERE path = ? AND seq > ? AND seq <= ?
-           AND type IN ('task', 'claim', 'step', 'stuck', 'response', 'cancel')
+           AND type IN ('task', 'claim', 'step', 'stuck', 'answer', 'response', 'cancel')
          ORDER BY seq`,
         ...(bodyChars > 0 ? [bodyChars] : []),
         path,
@@ -711,8 +711,12 @@ export class Workspace extends DurableObject<Env> {
       if (!isUnfinished(task) && request.type !== 'comment') {
         return fail(409, 'task_closed', `Task ${ref} is ${task.status}.`)
       }
+      if (request.type === 'answer' && task.status !== 'stuck') {
+        const detail = `Task ${ref} is ${task.status}, so it has nothing to answer. Post a comment instead.`
+        return fail(409, 'not_stuck', detail)
+      }
       // Only the token proves who holds a lease. Authors are labels, and two agents can share one.
-      const guarded = request.type !== 'comment' && request.type !== 'cancel'
+      const guarded = !['comment', 'cancel', 'answer'].includes(request.type)
       if (task.status === 'claimed' && guarded) {
         const held = this.leaseToken(ref)
         const offered = 'token' in request ? request.token : undefined
