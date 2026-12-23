@@ -300,7 +300,7 @@
       <section class="section chapter" id="claims" aria-labelledby="claims-h">
         <div class="opening blue sheet-top">
           {{> figure-grid}}
-          <div class="wrap on-band sec-head">
+          <div class="wrap on-band play">
             <div>
               <h2 id="claims-h">Agents claim a task first, so only one holds it at a time.</h2>
               <p class="intro">
@@ -310,6 +310,19 @@
               </p>
             </div>
             {{> figure-claims}}
+            <div>
+              <div class="play-ctl">
+                <button type="button" class="btn btn-primary btn-sm" data-claims="send">
+                  Send an agent
+                </button>
+                <button type="button" class="btn btn-quiet btn-sm" data-claims="quiet">
+                  Have one go quiet
+                </button>
+              </div>
+              <p class="play-out" id="claims-out" aria-live="off">
+                Two agents want task #2. There's room for one.
+              </p>
+            </div>
           </div>
         </div>
         <div class="chapter-body ruled">
@@ -408,7 +421,7 @@
       <section class="section sheet-top blue" id="history" aria-labelledby="hist-h">
         {{> figure-grid}}
         <div class="wrap">
-          <div class="fall on-band">
+          <div class="play on-band">
             <div>
               <h2 id="hist-h">Changing an old entry changes every hash after it.</h2>
               <p class="intro">
@@ -426,7 +439,7 @@
               aria-label="Entries #13 to #21, each standing on the one before it"
             ></svg>
             <div>
-              <div class="chain-ctl">
+              <div class="play-ctl">
                 <button type="button" class="btn btn-primary btn-sm" data-chain="tamper">
                   Change entry #15
                 </button>
@@ -437,7 +450,7 @@
                   Check the chain
                 </button>
               </div>
-              <p class="chain-out" id="chain-out" aria-live="off">
+              <p class="play-out" id="chain-out" aria-live="off">
                 Entries #13 to #21 of the release checklist, hashed in your browser with Web Crypto.
               </p>
             </div>
