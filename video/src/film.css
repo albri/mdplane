@@ -7,6 +7,17 @@
   transition: none !important;
 }
 
+/* The film draws the overview itself, behind the reader. */
+.film-app .reader,
+.film-app .overview {
+  background: none;
+}
+.film-app .overview::before,
+.film-app .overview canvas,
+.film-app .ov-people {
+  display: none;
+}
+
 /* Leaves room for the names below the drawing. */
 .built .architecture {
   max-height: 520px;

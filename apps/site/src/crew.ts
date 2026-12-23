@@ -2,7 +2,7 @@
 // the rules in the instructions agents get: claim, do each step, ask a person and wait, then finish.
 // Nothing leaves the page, and an answer given here goes to them alone.
 import type { Entry } from '@mdplane/contract/core'
-import { jobOf, type Work } from './job.ts'
+import { type Brief, jobOf, type Work } from './job.ts'
 import { Log } from './log.ts'
 import type { Session, Task } from './model.ts'
 
@@ -40,9 +40,11 @@ export class Crew {
   private turn = 0
   // Entries are sealed one after another, so the next waits for the one before it.
   private last: Promise<unknown> = Promise.resolve()
+  private readonly briefs: Brief[]
 
-  constructor() {
-    for (const [name, work] of jobOf().works) {
+  constructor({ briefs, works } = jobOf()) {
+    this.briefs = briefs
+    for (const [name, work] of works) {
       const job: Job = { ...work, seq: 0, state: 'coming', by: null, step: 0, answer: null }
       this.jobs.push(job)
       this.byName.set(name, job)
@@ -67,7 +69,7 @@ export class Crew {
 
   // The lead writes the briefs and adds the tasks it knows about.
   async plan(): Promise<void> {
-    for (const { path, body } of jobOf().briefs) {
+    for (const { path, body } of this.briefs) {
       // oxlint-disable-next-line no-await-in-loop -- each entry is sealed after the last
       await this.log.write(path, body)
     }
@@ -84,7 +86,7 @@ export class Crew {
     return this.after(() => this.act())
   }
 
-  answer(task: Task, author: string, body: string): Promise<Entry | null> {
+  answer(task: Pick<Task, 'seq'>, author: string, body: string): Promise<Entry | null> {
     return this.after(() => {
       const job = this.jobs.find(({ seq }) => seq === task.seq)
       if (!job || job.state === 'done') return null

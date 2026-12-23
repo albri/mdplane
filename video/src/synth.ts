@@ -1,5 +1,5 @@
 // The film's sounds, worked out from code as its drawings are. They have the drawings' vocabulary: a
-// slab is a soft knock, each agent is a note of its own, and the link is a thin tone. The five
+// slab is a soft knock, each agent is a note of its own, and the link is a thin tone. The eight
 // agents' notes make one chord, which closes the film.
 const RATE = 48_000
 
@@ -41,23 +41,19 @@ type Strike = {
   partials?: Partial[]
   // How long it rings, against how long it would.
   ring?: number
-  // How far its pitch slides, in semitones, and over how long.
-  bend?: number
-  over?: number
 }
 
 function strike(
   into: Float32Array,
   pitch: number,
-  { at = 0, level = 0, partials = BAR, ring = 1, bend = 0, over = 1 }: Strike = {},
+  { at = 0, level = 0, partials = BAR, ring = 1 }: Strike = {},
 ): void {
   const from = seconds(at)
   for (const [ratio, share, decay] of partials) {
     let phase = 0
     for (let i = 0; from + i < into.length; i++) {
       const t = i / RATE
-      const slid = bend === 0 ? 1 : 2 ** ((bend * Math.min(1, t / over)) / 12)
-      phase += (2 * Math.PI * pitch * ratio * slid) / RATE
+      phase += (2 * Math.PI * pitch * ratio) / RATE
       // A few milliseconds of attack, which is what makes the mallet soft.
       const attack = Math.min(1, t / 0.004)
       const loudness = attack * Math.exp(-t / (decay * ring))
@@ -141,12 +137,13 @@ function sound(
 
 // ---------- the sounds ----------
 
-// D3, and the notes above it: D, F sharp, A, B and E, one for each agent in the order they arrive.
+// D3, and the notes above it: D, F sharp, A, B and E, then F sharp, A and B again higher up, one for
+// each agent in the order they arrive.
 const BASE = 146.83
-const NOTES = [293.66, 369.99, 440, 493.88, 659.26] as const
-const PANS = [-0.3, -0.15, 0, 0.15, 0.3]
-// The five entries of the chain climb the same key.
-const CHAIN = [293.66, 329.63, 369.99, 440, 493.88]
+const NOTES = [293.66, 369.99, 440, 493.88, 659.26, 739.99, 880, 987.77] as const
+const PANS = [0, -0.15, 0.15, -0.3, 0.3, -0.2, 0.2, 0.1]
+// The entries of the log climb the same key.
+const CHAIN = [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.26, 739.99, 880]
 const FLAT = 2 ** (-0.7 / 12)
 
 const knock = (into: Float32Array, level: number, at = 0) => {
@@ -165,19 +162,15 @@ const each = (
 export type SoundName =
   | 'slab'
   | 'refused'
-  | 'quiet'
+  | 'asks'
   | 'link'
   | 'move'
   | 'press'
   | 'close'
-  | `${'agent' | 'claim' | 'done' | 'entry' | 'broken'}-${number}`
+  | `${'claim' | 'done' | 'entry' | 'broken'}-${number}`
 
 export const SOUNDS: Record<SoundName, () => Stereo> = {
   slab: () => sound(1.2, (into) => knock(into, -12)),
-  // An agent arrives, or says something.
-  ...each('agent', NOTES, (pitch, i) =>
-    sound(2.8, (s) => strike(s, pitch, { level: -15 }), { pan: PANS[i] ?? 0 }),
-  ),
   // It takes a task: its note, and the block going into its place.
   ...each('claim', NOTES, (pitch, i) =>
     sound(
@@ -196,7 +189,7 @@ export const SOUNDS: Record<SoundName, () => Stereo> = {
       strike(into, BASE * 4, { at: 0.11, level: -14, ring: 1.3 })
     }),
   ),
-  // opencode finds the place taken: its note, stopped short, twice.
+  // An agent finds the task taken: a note stopped short, twice.
   refused: () =>
     sound(1, (into) => {
       for (const at of [0, 0.13]) {
@@ -204,9 +197,12 @@ export const SOUNDS: Record<SoundName, () => Stereo> = {
         knock(into, -17, at)
       }
     }),
-  // gemini goes quiet: its note runs down.
-  quiet: () =>
-    sound(3, (into) => strike(into, NOTES[4], { level: -18, ring: 1.4, bend: -3, over: 0.9 })),
+  // It needs someone: two notes that rise and are left there.
+  asks: () =>
+    sound(3, (into) => {
+      strike(into, NOTES[2], { level: -17, ring: 1.4 })
+      strike(into, NOTES[4], { at: 0.16, level: -17, ring: 1.6 })
+    }),
   // The link being drawn.
   link: () =>
     sound(2.8, (into) => {
@@ -236,14 +232,14 @@ export const SOUNDS: Record<SoundName, () => Stereo> = {
       strike(into, pitch, { level: -22, ring: 0.7 })
     }),
   ),
-  // All five agents at once, over the file they share.
+  // All the agents at once, over the file they share.
   close: () =>
     sound(
       5.4,
       (into) => {
         strike(into, BASE, { level: -17, ring: 3 })
         for (const [i, pitch] of NOTES.entries())
-          strike(into, pitch, { at: 0.05 + i * 0.05, level: -20, ring: 3 })
+          strike(into, pitch, { at: 0.05 + i * 0.05, level: -22, ring: 3 })
       },
       { wet: -12 },
     ),

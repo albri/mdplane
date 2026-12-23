@@ -86,7 +86,7 @@ export const Lying = ({
   at: Spot
   size: number
   mono?: boolean
-  anchor?: 'start' | 'end'
+  anchor?: 'start' | 'middle' | 'end'
   fill?: string
   opacity?: number
   children: ReactNode

@@ -1,9 +1,9 @@
 # The mdplane film
 
 A 1:31 film for the top of the README: what mdplane is, how it works and why you can trust the log.
-It is made with [Remotion](https://www.remotion.dev) from the site itself. It loads the site's
-stylesheet, its drawings and its reader, and plays the landing page's sample session in them. So
-when the site changes, the next render does too. The keys in it are made up and masked.
+It is made with [Remotion](https://www.remotion.dev) from the site itself. It runs the site's
+overview and its reader, with the site's styles, and plays the landing page's job in them. So when
+the site changes, the next render does too. The keys in it are made up and masked.
 
 This package also draws the pictures in the README and the site's share card.
 
@@ -29,16 +29,17 @@ film and watch it: `remotion render mdplane out/part.mp4 --frames=2900-3600`.
 
 [`storyboard.md`](storyboard.md) has the brief, the style, the motion rules and the shot list. Then:
 
-- `src/scenes/world.tsx` is one drawing that lasts from the opening logo to the claims, and comes
-  back to close the film. Its camera moves are at the top of the file.
-- `src/scenes/board.tsx` runs the site's own `Reader`. The film loads it at each beat and moves its
-  cards by the frame.
-- `src/scenes/history.tsx` is the hash chain.
-- `src/synth.ts` makes the sounds from code, and `src/sound.tsx` plays one. Each scene lists its own
-  sounds beside the movements they belong to, so they share their times.
-- `src/iso.tsx` draws the site's blocks, `apps/site/src/iso.ts`, under a camera that can tilt.
-- `src/session.ts` takes the sample session from `apps/site/src/sample.ts` and seals it on a fixed
-  day, so every render shows the same hashes.
+- `src/script.ts` says when everything happens: the camera, each entry of the log, the reader and
+  the history. The scenes and the sounds take their times from it, so change them here.
+- `src/job.ts` plays the job once, before the first frame, and says where each task stands.
+- `src/overview.ts` runs the site's overview, `apps/site/src/reader/scene.ts`, a frame at a time.
+  Each page that renders the film plays it from the start up to its own frame, which takes a few
+  milliseconds.
+- `src/scenes/overview.tsx` puts that on screen, and `src/scenes/app.tsx` puts the site's own `Reader`
+  around it. The film loads the reader at each beat and moves its cards by the frame.
+- `src/scenes/mark.tsx` is the logo that opens into a file, and the log that folds back into it.
+- `src/iso.tsx` draws the site's blocks, `apps/site/src/iso.ts`, for that and for the pictures.
+- `src/synth.ts` makes the sounds from code, and `src/sound.tsx` plays one.
 - `src/stills.tsx` has the poster, the README's diagrams and the share card.
 
 ## Remotion is pinned to 4.0.533
