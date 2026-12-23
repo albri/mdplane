@@ -35,11 +35,27 @@
     --code-s: light-dark(#016f82, #8ed1e2);
     --code-c: light-dark(#5f687a, #a0a7b8);
     --shade: light-dark(#0b1222, #000000);
+    /* A history that doesn't check out, behind white, in both themes. */
+    --alarm: #b42318;
+    /* What's moved on since someone last looked. */
+    --fresh: light-dark(#ff5fa8, #ff8cc0);
+
+    /* What's white by day and by night, and what stands on it: fields on amber, slabs, eyes. */
+    --white: #ffffff;
+    --on-white: #0b1222;
+    --on-white-2: #5f687a;
+    --on-white-3: #8297e0;
+    /* What a block's sides are shaded with unless it says otherwise, and what's drawn on its top. */
+    --block-shade: #0a1a5c;
+    --on-block: light-dark(#ffffff, #0b1020);
+    --broken: light-dark(#d5382b, #ff8f8f);
 
     /* The reader's ground and the solids on it. A person's part is amber wherever it's drawn. */
     --ground: light-dark(#2350ee, #0b1434);
     --ground-cast: light-dark(#0b2596, #040818);
     --on-ground: #ffffff;
+    /* On a fill of on-ground: the tab that's showing. */
+    --on-picked: light-dark(#1b3fc6, #0b1434);
     --on-ground-2: light-dark(#dde5ff, #bac6ee);
     /* What's picked or pointed at on it, and its fields. */
     --dip: light-dark(#183bc6, #17235a);
@@ -50,6 +66,8 @@
     --block: light-dark(#f3f6ff, #dbe4ff);
     --block-side: light-dark(#4c6ff0, #2c48b8);
     --ask: #ffbd3d;
+    --ask-hover: #ffc960;
+    --ask-line: #a86a00;
     --ask-side: #a34d00;
     --held: light-dark(#e9a02c, #c07f1c);
     --held-side: light-dark(#6b3300, #3d1d00);
@@ -74,15 +92,22 @@
     --text-display: clamp(2.5rem, 1.5rem + 3.4vw, 4.25rem);
     --text-title: clamp(1.875rem, 1.4rem + 1.7vw, 2.75rem);
     --text-lead: clamp(1.1875rem, 1.05rem + 0.45vw, 1.375rem);
+    /* What names a panel, a column or a part: one size, on the site and in the reader. */
+    --text-heading: 1.1875rem;
     --text-body: 1.0625rem;
     --text-small: 0.9375rem;
     /* The reader's cards, tabs and lists. */
     --text-ui: 0.875rem;
     --text-caption: 0.8125rem;
+    /* Safari and iOS zoom in on a field whose text is smaller. */
+    --text-field: max(16px, 1rem);
 
+    /* A mark within a line of text. */
+    --radius-xs: 3px;
     --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 12px;
+    --radius-full: 99px;
     --gutter: clamp(16px, 4vw, 40px);
     --head-h: 60px;
 

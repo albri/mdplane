@@ -21,6 +21,7 @@
     *,
     *::before,
     *::after {
+      /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the end of it at once, for whoever waits for it to end */
       animation-duration: 1ms !important;
       animation-delay: 0ms !important;
       /* None at all: even a millisecond's leaves what a script has just moved or coloured as it was
