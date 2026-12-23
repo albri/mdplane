@@ -2,14 +2,14 @@
    works in four steps, a chapter for each step, what's under the hood, and the way in again. The
    lines that carry the structure are borders, so they survive forced colours. */
 @layer pages {
-  /* The top of the page and the way in at its end are bands of blue, and what's under the hood is
-     a deeper one. */
-  .hero,
-  .stage,
-  .section.closing {
+  /* One rule, all the way down: pictures stand on blue, as they do in the reader, and words to read
+     go on paper. What's under the hood is a deeper blue. */
+  .blue,
+  .tile {
     background: var(--band);
   }
-  .section:is(.deep, .closing) {
+  .blue,
+  .deep {
     --rule: #ffffff2e;
     --hatch: #ffffff40;
   }
@@ -42,11 +42,6 @@
   .grid {
     mask-image: radial-gradient(ellipse 60% 62% at 76% 48%, black 20%, transparent);
   }
-  /* In a chapter it's under the figure beside the heading. */
-  .section:not(.deep, .closing) .grid {
-    height: 620px;
-    mask-image: radial-gradient(ellipse 34% 60% at 82% 40%, black 10%, transparent);
-  }
   .deep .grid {
     height: 900px;
     mask-image: radial-gradient(ellipse 56% 62% at 84% 36%, black 10%, transparent);
@@ -62,7 +57,10 @@
     position: relative;
   }
   /* The page's own blue in both themes, with colours that are clear on it. */
-  :is(.hero, .stage) {
+  .blue,
+  .tile {
+    --gone: var(--on-ground-2);
+    --broken: #f4503f;
     --ground: var(--band);
     --dip: light-dark(#183bc6, #16319a);
     --file: light-dark(#1c45dc, #1836a6);
@@ -70,10 +68,13 @@
     --plate: light-dark(#2f5bf5, #2b50d8);
     --plate-side: light-dark(#0a1a5c, #0b1a58);
   }
-  .stage .reader {
+  .stage .reader,
+  .blue .on-band {
     --ok: #8df5cd;
     --warn: #ffe0a3;
     --bad: #ffd9d4;
+  }
+  .stage .reader {
     /* Its height is set, so nothing below it moves. Keeping an old view in place would only stop the
        page on its way here, as it did in Safari. */
     overflow-anchor: none;
@@ -173,7 +174,7 @@
   }
   .how-steps li {
     display: grid;
-    grid-template-columns: clamp(88px, 24vw, 170px) minmax(0, 1fr);
+    grid-template-columns: clamp(88px, 25vw, 200px) minmax(0, 1fr);
     align-content: center;
     gap: 4px clamp(14px, 4vw, 32px);
     counter-increment: step;
@@ -181,13 +182,7 @@
   .how-steps .figure {
     grid-row: 1 / span 2;
     align-self: center;
-  }
-  /* Drawn this small, a full line would fill in the gaps between its dashes. */
-  @media (max-width: 599.98px) {
-    .how-steps .is-absent path:nth-child(n) {
-      stroke-width: 0.75;
-      stroke-dasharray: 2 1.5;
-    }
+    border-radius: var(--radius-md);
   }
   .how-steps a {
     align-self: end;
@@ -235,10 +230,12 @@
     .how-steps a {
       font-size: var(--text-body);
     }
+    /* Its picture fills the top of its cell. */
     .how-steps .figure {
       grid-row: auto;
-      max-width: 250px;
-      margin-bottom: 20px;
+      width: auto;
+      margin: -28px calc(var(--gutter) / -2) 16px;
+      border-radius: 0;
     }
   }
   @media (min-width: 1000px) {
@@ -329,8 +326,21 @@
     padding-block: clamp(72px, 8vw, 116px) clamp(56px, 7vw, 100px);
     scroll-margin-top: var(--head-h);
   }
-  .section.alt {
-    background: var(--sunk);
+  /* A chapter opens on blue, where its picture stands, and its details are on paper under it. */
+  .chapter {
+    padding-block: 0;
+  }
+  .opening {
+    padding-block: clamp(72px, 8vw, 116px) clamp(40px, 5vw, 72px);
+  }
+  .chapter-body {
+    padding-bottom: clamp(56px, 7vw, 100px);
+  }
+  .chapter-body > .split {
+    padding-top: clamp(40px, 5vw, 72px);
+  }
+  .chapter-body > .wrap > .cells {
+    border-top: 0;
   }
   .deep {
     background: var(--deep);
@@ -348,6 +358,8 @@
     display: grid;
     gap: 32px 64px;
     align-items: center;
+  }
+  .sec-head:not(.wrap) {
     margin-bottom: clamp(28px, 3.5vw, 44px);
   }
   .section :is(h1, h2) + .intro {
@@ -417,7 +429,7 @@
   /* A file, part by part: what it is, how it looks in this one, and what it does. */
   .parts > div {
     display: grid;
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: 96px minmax(0, 1fr);
     gap: 4px 20px;
     padding-block: 18px;
   }
@@ -451,12 +463,20 @@
     grid-row: 1 / span 3;
     align-self: center;
     width: 100%;
+    border-radius: var(--radius-md);
   }
   @media (min-width: 900px) {
     .parts > div {
-      grid-template-columns: 92px 88px minmax(0, 1fr) minmax(0, 21rem);
+      grid-template-columns: 168px 80px minmax(0, 1fr) minmax(0, 20rem);
       gap: 24px;
       align-items: center;
+      padding-block: 0;
+      padding-left: 0;
+    }
+    /* The pictures are one strip of the blue above, all the way down the log. */
+    .parts .kind {
+      height: 116px;
+      border-radius: 0;
     }
     .parts .ty {
       align-self: center;
@@ -489,16 +509,15 @@
     justify-content: space-between;
     gap: 2px 12px;
     padding: 12px 16px;
-    border-bottom: 1px solid var(--line);
-    background: var(--sunk);
+    background: var(--band);
     font: 400 var(--text-caption)/1.4 var(--font-mono);
-    color: var(--ink-3);
+    color: var(--on-ground-2);
   }
   .srcfig-head span {
     white-space: nowrap;
   }
   .srcfig-head span:first-child {
-    color: var(--ink);
+    color: var(--on-ground);
   }
   .srcfig-body {
     max-height: 600px;
@@ -534,9 +553,6 @@
   }
 
   /* What each link allows. Its list reads down its stack, each line marked with its layer. */
-  .tiers {
-    margin-bottom: clamp(36px, 5vw, 64px);
-  }
   #link h2 {
     max-width: 34ch;
   }
@@ -592,7 +608,7 @@
     }
     .tiers .figure {
       grid-row: auto;
-      max-width: 190px;
+      max-width: 230px;
       margin-bottom: 20px;
     }
   }
@@ -617,9 +633,10 @@
   .timeline li {
     position: relative;
     display: grid;
-    grid-template-columns: var(--time) 22px minmax(0, 1fr);
+    grid-template-columns: var(--time) 30px minmax(0, 1fr);
     column-gap: 12px;
-    padding-bottom: 18px;
+    align-items: center;
+    padding-bottom: 12px;
   }
   .timeline li:last-child {
     padding-bottom: 0;
@@ -631,14 +648,14 @@
   }
   .timeline .cube {
     grid-area: 1 / 2;
-    width: 22px;
+    width: 30px;
   }
   /* The line from this event to the next, from under one cube to the top of the other. */
   .timeline li:not(:last-child)::after {
     content: '';
     position: absolute;
-    left: calc(var(--time) + 22px);
-    top: 25px;
+    left: calc(var(--time) + 26px);
+    top: 34px;
     bottom: 1px;
     border-left: 2px solid var(--line-strong);
   }
@@ -694,9 +711,9 @@
     gap: 8px;
     align-content: start;
     padding: 14px;
-    border: 1px solid var(--line);
+    border: 1px solid transparent;
     border-radius: var(--radius-md);
-    background: var(--page);
+    background: var(--sheet);
     transition:
       border-color var(--t-move) var(--ease),
       background-color var(--t-move) var(--ease);
@@ -705,8 +722,8 @@
     flex: 0 0 34px;
     align-self: center;
     position: relative;
-    height: 1px;
-    background: var(--line-strong);
+    height: 2px;
+    background: var(--on-ground);
   }
   .link::after {
     content: '';
@@ -714,7 +731,7 @@
     right: 0;
     top: -4px;
     border: 4.5px solid transparent;
-    border-left: 6px solid var(--line-strong);
+    border-left: 6px solid var(--on-ground);
     border-right: 0;
   }
   .blk-top {
@@ -771,15 +788,21 @@
   }
   .blk.is-bad {
     border-color: var(--bad);
-    background: color-mix(in srgb, var(--bad) 7%, var(--page));
+    background: color-mix(in srgb, var(--bad) 7%, var(--sheet));
   }
   .blk.is-bad .blk-status {
     color: var(--bad);
   }
   /* After the break an entry is only an outline, as in the figure. */
   .blk.is-after {
-    border: 1px dashed var(--bad);
+    --ink: var(--on-ground);
+    --ink-2: var(--on-ground-2);
+    --ink-3: var(--on-ground-2);
+    --ok: var(--on-ground);
+    --action: var(--on-ground);
+    border: 1px dashed var(--on-ground);
     background: none;
+    color: var(--ink);
   }
   .blk.is-after .blk-status {
     color: var(--ink-3);
@@ -839,7 +862,7 @@
     .link::after {
       inset: auto auto 0 -4px;
       border: 4.5px solid transparent;
-      border-top: 6px solid var(--line-strong);
+      border-top: 6px solid var(--on-ground);
       border-bottom: 0;
     }
   }
@@ -922,28 +945,26 @@
       display: none;
     }
   }
-  /* Name and value rows, ruled: the reference part of the page. */
+  /* The reference part of the page, a cell for each thing. */
   .summary {
-    margin-top: clamp(40px, 5vw, 64px);
-    border-top: 1px solid var(--line);
-  }
-  .summary div {
-    display: grid;
-    gap: 4px 24px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--line);
-  }
-  @media (min-width: 760px) {
-    .summary div {
-      grid-template-columns: 10rem minmax(0, 1fr);
-    }
+    margin-block: clamp(40px, 5vw, 64px) 20px;
   }
   .summary dt {
+    margin-bottom: 6px;
     font-weight: 600;
   }
   .summary dd {
-    max-width: 72ch;
+    font-size: var(--text-small);
     color: var(--ink-2);
+  }
+  @media (min-width: 760px) {
+    .summary {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    /* The ones with most to say. */
+    .summary > :is(:nth-child(4), :last-child) {
+      grid-column: span 2;
+    }
   }
   /* Worked examples, one ruled row each, open on request. */
   .more {

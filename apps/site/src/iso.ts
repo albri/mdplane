@@ -27,6 +27,17 @@ export function faces([x, y, z = 0]: Spot, [width, depth, height]: Size): string
   ]
 }
 
+// The eyes of an agent's cube, on its left: the whites, and what looks out of them. They're closed when
+// it has gone quiet.
+export function eyes([x, y, z = 0]: Spot, size: number, awake: boolean): [string, string] {
+  const at = (across: number, up: number): Spot => [x, y + across * size, z + up * size]
+  const patch = (from: number, to: number, low: number, high: number) =>
+    shape(at(from, low), at(to, low), at(to, high), at(from, high))
+  const whites = awake ? patch(0.18, 0.42, 0.38, 0.76) + patch(0.58, 0.82, 0.38, 0.76) : ''
+  const looks = [0.24, 0.64].map((from) => patch(from, from + 0.14, 0.44, awake ? 0.64 : 0.53))
+  return [whites, looks.join('')]
+}
+
 // Lays text flat, along x, starting from a spot.
 export const flat = (spot: Spot): string =>
   `matrix(${[COS, -0.5, COS, 0.5, ...place(spot)].join(',')})`

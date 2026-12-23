@@ -1,7 +1,7 @@
 // The overview's solids at the size of a line of text: an agent's cube, and a task's stack with
 // whoever is working on it on top.
 import { nothing, svg, html, type TemplateResult } from 'lit-html'
-import { faces, shape, type Size, type Spot } from '../iso.ts'
+import { eyes, faces, type Size, type Spot } from '../iso.ts'
 import { blocksOf, type Stack } from './stack.ts'
 
 // Colours there are for agents, in the styles. They're handed out in the order agents arrive, so
@@ -11,22 +11,13 @@ export const COLOURS = 9
 const solid = (kind: string, spot: Spot, size: Size) =>
   svg`<g class=${`block is-${kind}`}>${faces(spot, size).map((d) => svg`<path d=${d}></path>`)}</g>`
 
-// Two on the side of a cube that faces left. They're closed when the agent has gone quiet.
-function eyes([x, y, z = 0]: Spot, size: number, awake: boolean): TemplateResult {
-  const at = (across: number, up: number): Spot => [x, y + across * size, z + up * size]
-  const patch = (from: number, to: number, low: number, high: number) =>
-    shape(at(from, low), at(to, low), at(to, high), at(from, high))
-  const [white, dark] = awake
-    ? [patch(0.18, 0.42, 0.38, 0.76) + patch(0.58, 0.82, 0.38, 0.76), 0.2]
-    : ['', 0.09]
-  const looks = [0.24, 0.64].map((from) => patch(from, from + 0.14, 0.44, 0.44 + dark)).join('')
-  return svg`<path class="eye" d=${white}></path><path class="look" d=${looks}></path>`
-}
-
-const agent = (order: number, spot: Spot, size: number, awake: boolean) =>
-  svg`<g data-colour=${order % COLOURS}>
-    ${solid('agent', spot, [size, size, size])}${eyes(spot, size, awake)}
+function agent(order: number, spot: Spot, size: number, awake: boolean): TemplateResult {
+  const [whites, looks] = eyes(spot, size, awake)
+  return svg`<g class="block is-agent" data-colour=${order % COLOURS}>
+    ${faces(spot, [size, size, size]).map((d) => svg`<path d=${d}></path>`)}
+    <path class="eye" d=${whites}></path><path class="look" d=${looks}></path>
   </g>`
+}
 
 // Its name is always beside it, so this is only for the eye.
 export const cube = (order: number, { small = false, awake = true } = {}): TemplateResult =>

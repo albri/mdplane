@@ -1,10 +1,19 @@
 // The site's isometric drawings as components, so the film can move their parts. The geometry is the
 // site's (apps/site/src/iso.ts), and so are the class names, which bring the site's colours.
 import type { CSSProperties, ReactNode } from 'react'
-import { faces, flat, line, shape, type Size, type Spot } from '../../apps/site/src/iso.ts'
+import { eyes, faces, flat, line, shape, type Size, type Spot } from '../../apps/site/src/iso.ts'
 import { H, MONO, SANS, W } from './theme.ts'
 
-export type Kind = 'paper' | 'blue' | 'mid' | 'done' | 'edited' | 'absent' | 'broken'
+export type Kind =
+  | 'paper'
+  | 'blue'
+  | 'mid'
+  | 'built'
+  | 'planned'
+  | 'plate'
+  | 'edited'
+  | 'absent'
+  | 'broken'
 
 export function Block({
   at,
@@ -30,11 +39,15 @@ export function Block({
     ...(face && { '--face': face }),
     ...(side && { '--side': side }),
   }
+  // A cube has eyes. One lying flat, at the head of what it wrote, has no side to put them on.
+  const [whites, looks] = agent !== undefined && size[0] === size[2] ? eyes(at, size[0], true) : []
   return (
     <g className={`block is-${kind ?? 'agent'}`} data-colour={agent} style={style}>
       {faces(at, size).map((d, i) => (
         <path key={i} d={d} opacity={i === 2 ? top : 1} />
       ))}
+      {whites ? <path className="eye" d={whites} /> : null}
+      {looks ? <path className="look" d={looks} /> : null}
     </g>
   )
 }
