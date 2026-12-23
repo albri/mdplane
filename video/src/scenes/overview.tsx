@@ -3,8 +3,8 @@ import { type CSSProperties, useLayoutEffect, useRef } from 'react'
 import { useCurrentFrame } from 'remotion'
 import { Player } from '../overview.ts'
 import type { Job } from '../job.ts'
-import { ramp, travel } from '../motion.tsx'
-import { APP, NEAR, scriptOf } from '../script.ts'
+import { ramp } from '../motion.tsx'
+import { APP, scriptOf } from '../script.ts'
 import { FPS, H, SANS, W } from '../theme.ts'
 
 const NAME: CSSProperties = {
@@ -28,10 +28,7 @@ export function Overview({ job, shown }: { job: Job; shown: number }) {
   // In the reader it stops at the sidebar, and the other views take its place.
   const inReader = ramp(t, APP.enter, 0.7) - ramp(t, APP.exit, 0.5)
   const away = ramp(t, APP.board, 0.3) - ramp(t, APP.exit + 0.35, 0.6)
-  // Close up, what's around the file fades out before the frame cuts it off.
-  const near = ramp(t, NEAR.from, 1.3, travel) - ramp(t, NEAR.until, 0.9, travel)
   const edge = `rgb(0 0 0 / ${1 - inReader})`
-  const around = `rgb(0 0 0 / ${1 - near})`
   const canvas = useRef<HTMLCanvasElement>(null)
   const names = useRef<HTMLDivElement>(null)
   const drawing = useRef<Player>(null)
@@ -54,10 +51,7 @@ export function Overview({ job, shown }: { job: Job; shown: number }) {
         position: 'absolute',
         inset: 0,
         opacity: shown * (1 - away),
-        maskImage:
-          near > 0
-            ? `radial-gradient(ellipse 900px 640px at 1200px 640px, #000 74%, ${around} 100%)`
-            : `linear-gradient(90deg, ${edge} 440px, #000 500px)`,
+        maskImage: `linear-gradient(90deg, ${edge} 440px, #000 500px)`,
       }}
     >
       <canvas ref={canvas} style={{ position: 'absolute', width: W, height: H }} />

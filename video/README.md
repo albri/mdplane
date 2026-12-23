@@ -1,6 +1,6 @@
 # The mdplane film
 
-A 1:31 film for the top of the README: what mdplane is, how it works and why you can trust the log.
+A 1:35 film for the top of the README: what mdplane is, how it works and why you can trust the log.
 It is made with [Remotion](https://www.remotion.dev) from the site itself. It runs the site's
 overview and its reader, with the site's styles, and plays the landing page's job in them. So when
 the site changes, the next render does too. The keys in it are made up and masked.
@@ -37,6 +37,9 @@ film and watch it: `remotion render mdplane out/part.mp4 --frames=2900-3600`.
   milliseconds.
 - `src/scenes/overview.tsx` puts that on screen, and `src/scenes/app.tsx` puts the site's own `Reader`
   around it. The film loads the reader at each beat and moves its cards by the frame.
+- `src/scenes/acts.tsx` runs the landing page's own pictures of the links and the race for a task, and
+  draws the workspace's outline around the job. The sounds for those two are timed by hand in
+  `src/Film.tsx`, so check them if the page's pictures change.
 - `src/scenes/mark.tsx` is the logo that opens into a file, and the log that folds back into it.
 - `src/iso.tsx` draws the site's blocks, `apps/site/src/iso.ts`, for that and for the pictures.
 - `src/synth.ts` makes the sounds from code, and `src/sound.tsx` plays one.

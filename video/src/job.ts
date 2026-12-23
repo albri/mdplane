@@ -73,9 +73,6 @@ export type Job = {
   asked: { task: number; at: number }
   // Who each task asks, by its number.
   people: ReadonlyMap<number, string>
-  // The first task to be taken, and the agent that comes for it too late.
-  first: number
-  refused: string
   // An entry someone changed.
   edited: number
 }
@@ -125,7 +122,6 @@ export async function playJob(): Promise<Job> {
       if (said) entries.push(said)
     }
   }
-  const claims = entries.filter(({ type }) => type === 'claim')
   // Late enough to be one of the last things said, with a tower of others on it.
   const edited = entries.slice(0, -6).findLast(({ type }) => type === 'answer')?.seq ?? 1
   return {
@@ -138,10 +134,6 @@ export async function playJob(): Promise<Job> {
         .filter(({ type }) => type === 'stuck')
         .map(({ ref, body }) => [ref ?? 0, whoIn(body)]),
     ),
-    first: claims[0]?.ref ?? 0,
-    refused:
-      claims.map(({ author }) => author).findLast((name, i, names) => names.indexOf(name) === i) ??
-      '',
     edited,
   }
 }

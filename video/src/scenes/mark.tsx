@@ -7,7 +7,7 @@ import { backToFront, FRAMES, type Pose, sidesOf, Tower } from '../../../apps/si
 import { Block, Sheet } from '../iso.tsx'
 import type { Job } from '../job.ts'
 import { mix, ramp, travel, useT } from '../motion.tsx'
-import { HISTORY, NAME, OPENED, sheetAt } from '../script.ts'
+import { HISTORY, NAME, OPENED, sheetAt, RAISED } from '../script.ts'
 import { MONO, SANS } from '../theme.ts'
 
 type Solid = { at: Spot; size: Size }
@@ -188,7 +188,7 @@ export function Wordmark() {
       style={{
         position: 'absolute',
         left: 798,
-        top: 460,
+        top: 460 - (t > 45 ? RAISED : 0),
         height: 147,
         display: 'flex',
         alignItems: 'center',
