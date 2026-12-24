@@ -43,6 +43,20 @@ describe('a task', () => {
     expect(model.task(1)?.status).toBe('open')
   })
 
+  test("still says whose claim ran out once the log does, and mdplane isn't an agent", () => {
+    const model = new Model(
+      entries([
+        [0, 'task', LEAD],
+        [1, 'claim', CODEX, { ref: 1 }],
+        [1 + LEASE, 'lapse', 'mdplane', { ref: 1 }],
+      ]),
+    )
+    const task = model.task(1)
+    expect(task).toMatchObject({ status: 'open', turn: { type: 'claim', author: CODEX } })
+    expect(task && lapsed(task)).toBe(true)
+    expect(model.agents().map(({ name }) => name)).toEqual([LEAD, CODEX])
+  })
+
   test('knows what put it where it is and what was said last', () => {
     const model = new Model(
       entries([

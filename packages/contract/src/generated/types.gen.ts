@@ -314,12 +314,15 @@ export type Lease = {
     token: ClaimToken;
 };
 
-export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'answer' | 'response' | 'cancel';
+export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'answer' | 'response' | 'cancel' | 'lapse';
 
 /**
  * One change to the workspace. `write` entries carry the new body's
  * `version` and `contentHash` instead of a body. `write` and `delete`
  * entries are authored by the ID of the link that made them.
+ *
+ * The workspace adds a `lapse` entry itself when a claim runs out, signed
+ * `mdplane`. Its task is already open again by then.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,

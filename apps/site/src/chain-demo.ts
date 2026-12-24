@@ -5,8 +5,8 @@ import { $, $as, motionOK } from './dom.ts'
 import type { Sample } from './sample.ts'
 import { backToFront, FRAMES, sidesOf, Tower } from './tower.ts'
 
-const FIRST = 13
-const EDITED = 15
+const FIRST = 14
+const EDITED = 16
 // A result someone would rather have had.
 const [FROM, TO] = ['green', 'red']
 

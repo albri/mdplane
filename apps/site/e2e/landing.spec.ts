@@ -191,16 +191,16 @@ test('changing an old entry brings down every one after it', async ({ page }) =>
   const said = page.locator('#chain-out')
   await expect(tower.locator('.block')).toHaveCount(9)
   await page.getByRole('button', { name: 'Check the chain' }).click()
-  await expect(said).toContainText('All 21 entries match their hashes.')
-  await page.getByRole('button', { name: 'Change entry #15' }).click()
-  await expect(said).toContainText('broken from #15 onward')
+  await expect(said).toContainText('All 22 entries match their hashes.')
+  await page.getByRole('button', { name: 'Change entry #16' }).click()
+  await expect(said).toContainText('broken from #16 onward')
   await expect(wrong).toHaveCount(7)
-  await expect(tower.locator('.block:not(.is-wrong)')).toContainText(['#13', '#14'])
+  await expect(tower.locator('.block:not(.is-wrong)')).toContainText(['#14', '#15'])
 
   await page.getByRole('button', { name: 'Undo the change' }).click()
   await expect(wrong).toHaveCount(0)
   await page.getByRole('button', { name: 'Check the chain' }).click()
-  await expect(said).toContainText('All 21 entries match their hashes.')
+  await expect(said).toContainText('All 22 entries match their hashes.')
 })
 
 test('the tower falls by itself once, and only for people who take animation', async ({ page }) => {

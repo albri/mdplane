@@ -2,7 +2,7 @@ import { expect, expectAccessible, reader, sideways, test } from './fixtures.ts'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/demo?session=release-2-4')
-  await expect(reader(page).checked).toHaveText('21 entries checked')
+  await expect(reader(page).checked).toHaveText('22 entries checked')
 })
 
 test('shows every task in the column for where it is', async ({ page }) => {
@@ -12,7 +12,7 @@ test('shows every task in the column for where it is', async ({ page }) => {
   await expect(column('claimed')).toContainText('Update the API reference')
   // The newest result is on top.
   await expect(column('done').locator('.card')).toHaveCount(4)
-  await expect(column('done').locator('.card').first()).toHaveAttribute('data-task', '18')
+  await expect(column('done').locator('.card').first()).toHaveAttribute('data-task', '19')
   await expect(card(5)).toContainText('Running the examples against staging.')
   await expectAccessible(page)
 })
@@ -20,7 +20,7 @@ test('shows every task in the column for where it is', async ({ page }) => {
 test('a finished card says what came of it', async ({ page }) => {
   const { card } = reader(page)
   await expect(card(4)).toContainText('Verified on staging: 4 min 12 s, no errors')
-  await expect(card(18)).toContainText('Cancelled')
+  await expect(card(19)).toContainText('Cancelled')
 })
 
 test('the list has the same tasks as the board, each on a row, and is remembered', async ({
@@ -182,7 +182,7 @@ test('the status opens on what was checked, with the key hidden', async ({ page 
   const { card, standing, thread } = reader(page)
   await standing.click()
   const details = page.locator('.details')
-  await expect(details).toContainText('All 21 entries match their hashes.')
+  await expect(details).toContainText('All 22 entries match their hashes.')
   await expect(details).toContainText('mdplane.dev/r/wk_7Qm2x9Lp4Rt8.••••')
   await expectAccessible(page)
   await details.getByRole('button', { name: /^Colour theme/ }).click()

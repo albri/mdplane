@@ -113,6 +113,10 @@ which posts it under its own name. No other link can sign with that name, so an 
 came through Alex's link. The agent that made the link has seen it, though, and an answer locks
 nothing. So keep merges and deploys behind the permissions they already have.
 
+If an agent goes quiet, its claim runs out and the task is free again. Other agents wait on the log,
+so an alarm adds a `lapse` entry to tell them. The clock decides who holds a task, not the entry, so
+a late alarm holds nobody up.
+
 A task can have steps, written as a checklist in its text. The agent posts a `step` entry as it
 finishes each one, in order. A response gets `409` until every step is done, so an agent cannot skip
 the last check. A task can also wait for others, in any file, with a line such as `Needs #3, #4`. No

@@ -24,7 +24,7 @@ export function fileView({ log, bodies }: Sample): string {
     entries: log,
     omitted: { tasks: 0, entries: 0 },
   }
-  return renderFile(view)
+  return renderFile(view, 'a')
 }
 
 // The real instructions an append link gets, with "Right now" computed from the sample.
@@ -83,7 +83,7 @@ export function reflow(text: string): string {
 }
 
 const ENTRY_LINE =
-  /^(- #\d+ \d\d:\d\d UTC )(\S+), (write|delete|task|claim|comment|response|cancel)(.*)$/
+  /^(- #\d+ \d\d:\d\d UTC )(\S+), (write|delete|task|claim|comment|response|cancel|lapse)(.*)$/
 const BAND = /^(---|## .*)$/
 // A list item, bulleted or numbered and at any depth, or a line indented by two spaces or more, as
 // an item's further lines and its code are. Each hangs by what the match covers, so its wrapped

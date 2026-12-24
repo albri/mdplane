@@ -102,7 +102,7 @@ const read = (path: string) => readFileSync(new URL(path, pages), 'utf8')
 const sample = await sampleSession()
 // One entry of each kind, in the order they were posted. The sample has no step or stuck, so the page
 // writes its own.
-const ENTRIES = { task: 5, claim: 16, comment: 17, response: 19, cancel: 20 }
+const ENTRIES = { task: 5, claim: 17, comment: 18, response: 20, cancel: 21 }
 const [greeting, instructions] = opening(reflow(agentInstructions(sample)), 3)
 const drawn = new Map([
   ...Object.entries(figures).map(([name, svg]) => [`figure-${name}`, svg] as const),

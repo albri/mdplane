@@ -73,11 +73,13 @@ describe('the sample session', async () => {
     const { entry, kids, task } = story(5)
     expect(kids.map((k) => `${k.type} ${k.author}`)).toEqual([
       'claim gemini@desktop',
+      'lapse mdplane',
       'claim claude@laptop',
       'comment claude@laptop',
     ])
-    const [quiet, taken, progress] = kids
+    const [quiet, over, taken, progress] = kids
     const lapse = leaseEnd(need(quiet, 'claim'))
+    expect(Date.parse(need(over, 'lapse').at)).toBe(lapse)
     expect(Date.parse(need(taken, 'second claim').at)).toBeGreaterThan(lapse)
     const stops = timeline(5)
     expect(stops.map((s) => s.time)).toEqual([
@@ -94,6 +96,6 @@ describe('the sample session', async () => {
   })
 
   test('has the entry the chain demo edits', () => {
-    expect(sample.log[14]?.body).toContain('CI is green')
+    expect(sample.log[15]?.body).toContain('CI is green')
   })
 })
