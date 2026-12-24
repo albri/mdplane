@@ -33,7 +33,10 @@ export const authorOf = (name: string): string =>
 // Questions that "yes" answers. The others need words.
 const YES_OR_NO =
   /^(?:(?:please|ok(?:ay)? to) |(?:can|could|may|should|shall|is|are|do|does|did|will|would|has|have)\b.*\?)/i
-export const takesYes = (question: string) => YES_OR_NO.test(question)
+// One that starts like those can still offer a choice or want a detail, as in "Is it Thursday or Friday?"
+// and "Do they expire, and if so, when?". Only the first answer counts, so when in doubt it needs words.
+const WANTS_MORE = /\b(?:or|how|what|when|where|which|who|whose|why)\b/i
+export const takesYes = (question: string) => YES_OR_NO.test(question) && !WANTS_MORE.test(question)
 
 // Someone else can answer while this one is still being written, or have a link with this name on it.
 const problemOf = (error: unknown) => {
