@@ -65,6 +65,7 @@ const RAW: Raw[] = [
     'Changelog drafted in CHANGELOG.md: 14 entries, 2 marked for review because #471 and #479 change default timeouts. PR #483.',
   ],
   [15, 'claim', 'opencode@vps', 4, 'Snapshot restored (38 GB). Renewing while the migration runs.'],
+  [17, 'lapse', 'mdplane', 5, "gemini@desktop's claim ran out."],
   [19, 'response', 'codex@ci', 2, 'CI is green on Node 22. Two workflow files changed. PR #482.'],
   [
     20,
@@ -92,7 +93,7 @@ const RAW: Raw[] = [
     25,
     'cancel',
     'lead@devbox',
-    18,
+    19,
     'Not needed: the release workflow posts the note in #eng when 2.4 is tagged.',
   ],
   [

@@ -66,8 +66,10 @@ export function questionOf(body: string | null): { who: string; what: string } |
   return who && what ? { who, what } : null
 }
 
-// Whether an entry moves its task on. The others say how it's going.
-export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
+// Whether an entry moves its task on. The others say how it's going, or that a claim ran out, which
+// the clock had already seen to.
+export const isTurn = ({ type }: Pick<Entry, 'type'>) =>
+  type !== 'comment' && type !== 'step' && type !== 'lapse'
 
 // Pass a file's entries oldest first. A delete starts the file over. A lease is the claim's time
 // plus the lease length, and lapses on its own once `asOf` passes it. `unfinished` says whether a

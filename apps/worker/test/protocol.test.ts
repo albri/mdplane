@@ -1,4 +1,5 @@
 import {
+  type Entry,
   verifyChain,
   zAppendResult,
   zCreateLinkResult,
@@ -10,9 +11,9 @@ import {
   zWorkspace,
   zWriteResult,
 } from '@mdplane/contract'
-import { evictDurableObject, runInDurableObject } from 'cloudflare:test'
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { LIMITS } from '../src/workspace.ts'
 import { append, call, createWorkspace, json, ORIGIN, sleep, writeFile } from './helpers.ts'
 
@@ -43,6 +44,19 @@ async function claimed(link: string, ref: number, author: string) {
   if (!lease) throw new Error('A claim returns a lease')
   return lease
 }
+
+// Whether the queue tells an agent to wait for a claim to run out.
+async function told(link: string, query = '') {
+  const text = await (await call(`${link}/files/queue.md${query}`)).text()
+  return text.includes("Don't stop yet: 1 task is claimed")
+}
+
+// Every entry of a workspace's log, as a link to all of it sees them.
+async function logOf(link: string): Promise<Entry[]> {
+  const { entries } = zLogPage.parse(await json(await call(`${link}/log`)))
+  return entries.flatMap((item) => ('redacted' in item ? [] : [item]))
+}
+const typesOf = async (link: string) => (await logOf(link)).map(({ type }) => type)
 
 const seqOf = async (response: Response) => zAppendResult.parse(await json(response)).entry.seq
 
@@ -283,7 +297,10 @@ describe('the log', () => {
   test('a long poll with nothing new returns an empty page when the wait is up', async () => {
     const ws = await withQueue()
     const response = await call(`${ws.read}/log?after=2`, { headers: { Prefer: 'wait=1' } })
-    expect(zLogPage.parse(await json(response))).toMatchObject({ entries: [], cursor: 2 })
+    const text = await response.text()
+    expect(zLogPage.parse(JSON.parse(text))).toMatchObject({ entries: [], cursor: 2 })
+    // The command that the instructions give for waiting looks for this.
+    expect(text).toContain('"entries":[]')
   })
 
   // Eviction tears the object down as hibernation does, once nothing in it is still running. An
@@ -355,6 +372,109 @@ describe('claims and leases', () => {
     expect(next.token).not.toBe(first.token)
     // The lapsed lease's token is no use once someone else holds the task.
     expect((await claim(ws.append, ws.task, 'codex@ci', first.token)).status).toBe(409)
+  })
+
+  test('a claim that runs out adds one entry, which anyone waiting on the log gets', async () => {
+    const ws = await withQueue()
+    await claimed(ws.append, ws.task, 'codex@ci')
+    const wait = { headers: { Prefer: 'wait=5' } }
+    const poll = await call(`${ws.append}/log?path=queue.md&after=${ws.task + 1}`, wait)
+    const lapse = {
+      path: 'queue.md',
+      type: 'lapse',
+      author: 'mdplane',
+      ref: ws.task,
+      body: "codex@ci's claim ran out.",
+    }
+    expect(zLogPage.parse(await json(poll)).entries).toMatchObject([lapse])
+    // Neither the next alarm nor the next claim says it again.
+    await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
+    await claimed(ws.append, ws.task, 'claude@laptop')
+    const log = await logOf(ws.read)
+    expect(log.map(({ type }) => type)).toEqual(['write', 'task', 'claim', 'lapse', 'claim'])
+    expect(log[3]).toMatchObject(lapse)
+    expect((await verifyChain(log)).ok).toBe(true)
+  })
+
+  test('a claim that is renewed adds it when the last lease ends, and one that is over never does', async () => {
+    const ws = await withQueue()
+    const about = { path: 'queue.md', author: 'codex@ci' }
+    for (const type of ['response', 'stuck', 'cancel']) {
+      // oxlint-disable no-await-in-loop -- one after another, as an agent would
+      const ref = await seqOf(await append(ws.append, { ...about, type: 'task', body: 'One.' }))
+      const { token } = await claimed(ws.append, ref, 'codex@ci')
+      const over = { ...about, type, ref, body: 'Over.', ...(type !== 'cancel' && { token }) }
+      expect((await append(ws.append, over)).status).toBe(201)
+      // oxlint-enable no-await-in-loop
+    }
+    const { token } = await claimed(ws.append, ws.task, 'codex@ci')
+    await sleep(200)
+    expect((await claim(ws.append, ws.task, 'codex@ci', token)).status).toBe(201)
+    await sleep(150)
+    // Every lease but the renewed one would be over by now.
+    expect(await typesOf(ws.read)).not.toContain('lapse')
+    await vi.waitFor(async () => expect(await typesOf(ws.read)).toContain('lapse'), 2000)
+    const lapses = (await logOf(ws.read)).filter(({ type }) => type === 'lapse')
+    expect(lapses.map(({ ref }) => ref)).toEqual([ws.task])
+  })
+
+  test('a claim that runs out comes before what is done next, however late its alarm is', async () => {
+    const ws = await withQueue()
+    await claimed(ws.append, ws.task, 'codex@ci')
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) =>
+      state.storage.deleteAlarm(),
+    )
+    await sleep(400)
+    expect(await typesOf(ws.read)).toEqual(['write', 'task', 'claim'])
+    await claimed(ws.append, ws.task, 'claude@laptop')
+    expect(await typesOf(ws.read)).toEqual(['write', 'task', 'claim', 'lapse', 'claim'])
+  })
+
+  test('a claim that runs out in a deleted file or a full log is passed over', async () => {
+    const deleted = await withQueue()
+    await claimed(deleted.append, deleted.task, 'codex@ci')
+    const file = `${deleted.write}/files/queue.md`
+    const etag = (await call(file)).headers.get('ETag') ?? ''
+    await call(file, { method: 'DELETE', headers: { 'If-Match': etag } })
+
+    const full = await withQueue()
+    await claimed(full.append, full.task, 'codex@ci')
+    await runInDurableObject(env.WORKSPACES.getByName(full.id), (_, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO entries SELECT ?, at, path, 'comment', author, NULL, 'Last.', NULL, NULL, prev, hash
+         FROM entries WHERE seq = 1`,
+        LIMITS.entries,
+      )
+    })
+    await sleep(400)
+    expect(await typesOf(deleted.read)).toEqual(['write', 'task', 'claim', 'delete'])
+    expect(await typesOf(full.read)).toEqual(['write', 'task', 'claim', 'comment'])
+    // Or the alarm would go off for it again and again.
+    for (const { id } of [deleted, full]) {
+      // oxlint-disable-next-line no-await-in-loop -- each has an object of its own
+      const next = await runInDurableObject(env.WORKSPACES.getByName(id), (_, state) =>
+        state.storage.getAlarm(),
+      )
+      expect(next).toBeGreaterThan(Date.now() + 60_000)
+    }
+  })
+
+  test('an agent with nothing left to start is told to stay while a claim can run out', async () => {
+    const ws = await withQueue()
+    expect(await told(ws.append)).toBe(false)
+    const at = await seqOf(await claim(ws.append, ws.task, 'codex@ci'))
+    expect(await told(ws.append)).toBe(true)
+    // A read link can't take the task over.
+    expect(await told(ws.read)).toBe(false)
+    await append(ws.append, {
+      path: 'queue.md',
+      type: 'task',
+      author: 'lead@devbox',
+      body: 'Draft the changelog.',
+    })
+    // Now there is something to start. How the file was before that says nothing about now.
+    expect(await told(ws.append)).toBe(false)
+    expect(await told(ws.append, `?at=${at}`)).toBe(false)
   })
 
   test('a response completes the task, and only the holder can send it', async () => {
@@ -682,6 +802,7 @@ describe('idempotency', () => {
       state.storage.sql.exec(`DROP INDEX entries_that_delete`)
       state.storage.sql.exec(`DROP INDEX links_by_name`)
       state.storage.sql.exec(`ALTER TABLE links DROP COLUMN name`)
+      state.storage.sql.exec(`ALTER TABLE leases DROP COLUMN ends`)
       state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
       Reflect.set(instance, 'exists', false)
     })
@@ -723,6 +844,9 @@ describe('invalid requests', () => {
     const ws = await withQueue()
     const comment = { path: 'queue.md', type: 'comment', author: 'a', body: 'hi', seq: 999 }
     expect((await append(ws.append, comment)).status).toBe(400)
+    // Only the workspace itself says that a claim ran out.
+    const lapse = { path: 'queue.md', type: 'lapse', author: 'a', ref: ws.task }
+    expect((await append(ws.append, lapse)).status).toBe(400)
     const create = await call('/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

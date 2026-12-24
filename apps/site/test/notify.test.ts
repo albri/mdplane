@@ -56,7 +56,7 @@ describe('what is worth coming back for', () => {
     const log = entries([
       [0, 'task', LEAD, { body: 'Update the API reference\nand its examples' }],
       [1, 'claim', CODEX, { ref: 1 }],
-      [1 + LEASE, 'comment', LEAD],
+      [1 + LEASE, 'lapse', 'mdplane', { ref: 1 }],
       [2 + LEASE, 'claim', CLAUDE, { ref: 1 }],
     ])
     expect(between(log, 2, 3)).toEqual({

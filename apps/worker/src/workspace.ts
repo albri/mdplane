@@ -95,6 +95,9 @@ type SavedAnswer = { seq: number; lease: Lease | null }
 const SETTLE_MS = 15_000
 // How long a push service keeps a message for a browser that is away.
 const PUSH_TTL_SECONDS = 24 * 60 * 60
+// Signs the entries a workspace adds itself, so nobody else can.
+const SELF = 'mdplane'
+const isSelf = (name: string) => name.toLowerCase() === SELF
 const ALL: readonly Tier[] = ['r', 'a', 'w']
 
 const NOT_FOUND: Failure = { code: 'not_found', status: 404 }
@@ -173,6 +176,9 @@ const MIGRATIONS = [
   // 9: who a link is for, if anyone. No two links share a name, in any case.
   `ALTER TABLE links ADD COLUMN name TEXT COLLATE NOCASE;
    CREATE UNIQUE INDEX links_by_name ON links (name);`,
+  // 10: when each claim runs out. From here on a claim that's over has no row. One that was running
+  // before this has no end, so nothing says when it runs out.
+  `ALTER TABLE leases ADD COLUMN ends INTEGER;`,
 ]
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -267,18 +273,27 @@ export class Workspace extends DurableObject<Env> {
     if (input.expiresAt) await this.ctx.storage.setAlarm(Date.parse(input.expiresAt))
   }
 
-  // An object has one alarm, so it is set for whichever comes first: the next look for news or the
-  // end of the workspace.
-  private setAlarm(look: number | null): void {
+  // An object has one alarm, so it is set for whichever comes first: a claim running out, the next
+  // look for news or the end of the workspace.
+  private setAlarm(): void {
+    const { next } = this.sql
+      .exec<{ next: number | null }>(
+        `SELECT MIN(next) AS next
+         FROM (SELECT ends AS next FROM leases UNION ALL SELECT next FROM look)`,
+      )
+      .one()
     const { expiresAt } = this.meta()
-    const time = Math.min(look ?? Infinity, expiresAt ? Date.parse(expiresAt) : Infinity)
+    const time = Math.min(next ?? Infinity, expiresAt ? Date.parse(expiresAt) : Infinity)
     if (time < Infinity) void this.ctx.storage.setAlarm(time)
   }
 
   override async alarm(): Promise<void> {
     if (!this.created()) return
     const { expiresAt } = this.meta()
-    if (!expiresAt || Date.now() < Date.parse(expiresAt)) return this.tell()
+    if (!expiresAt || Date.now() < Date.parse(expiresAt)) {
+      this.lapse(Date.now())
+      return this.tell()
+    }
     for (const socket of this.ctx.getWebSockets()) this.end(socket, 1008, 'Workspace expired')
     await this.ctx.storage.deleteAll()
     this.exists = false
@@ -712,6 +727,7 @@ export class Workspace extends DurableObject<Env> {
     if (!link || !inScope(link.folder, request.path)) return { ok: false, problem: NOT_FOUND }
 
     const now = Date.now()
+    this.lapse(now)
     const key = idempotencyKey === null ? null : `${link.id}:${idempotencyKey}`
     const requestHash = sha256(JSON.stringify(request))
     if (key) {
@@ -880,17 +896,13 @@ export class Workspace extends DurableObject<Env> {
     if (request.type === 'claim' && ref !== null) {
       // A renewal keeps its token, so the holder never has to swap one for another.
       const token = renewing ?? newClaimToken()
-      if (renewing === null) {
-        this.sql.exec(`INSERT OR REPLACE INTO leases VALUES (?, ?)`, ref, token)
-      }
-      lease = {
-        holder: request.author,
-        expiresAt: new Date(Date.parse(entry.at) + this.leaseMs).toISOString(),
-        token,
-      }
-      this.lookBy(Date.parse(lease.expiresAt))
+      const ends = Date.parse(entry.at) + this.leaseMs
+      this.sql.exec(`INSERT OR REPLACE INTO leases VALUES (?, ?, ?)`, ref, token, ends)
+      lease = { holder: request.author, expiresAt: new Date(ends).toISOString(), token }
+      this.setAlarm()
     }
     if (request.type === 'stuck' || request.type === 'response' || request.type === 'cancel') {
+      this.sql.exec(`DELETE FROM leases WHERE task = ?`, ref)
       this.lookBy(now + SETTLE_MS)
     }
     if (key) {
@@ -906,6 +918,37 @@ export class Workspace extends DurableObject<Env> {
     return ok({ entry, lease }, { created: true })
   }
 
+  // Says in the log which claims have run out since it last did, for the agents that wait on it. The
+  // clock has already opened their tasks, so a late alarm holds nobody up. An append can come before
+  // the alarm does, and then this goes first.
+  private lapse(now: number): void {
+    const over = this.sql
+      .exec<{ task: number }>(`SELECT task FROM leases WHERE ends <= ? ORDER BY ends, task`, now)
+      .toArray()
+    if (over.length === 0) return
+    this.sql.exec(`DELETE FROM leases WHERE ends <= ?`, now)
+    // With their rows gone, nothing else says that it's time to look for news.
+    this.lookBy(now)
+    for (const { task } of over) {
+      const path = this.taskPath(task)
+      if (path === null || this.logFull()) continue
+      const { author } = this.sql
+        .exec<{ author: string }>(
+          `SELECT author FROM entries WHERE path = ? AND ref = ? AND type = 'claim'
+           ORDER BY seq DESC LIMIT 1`,
+          path,
+          task,
+        )
+        .one()
+      const body = `${author}'s claim ran out.`
+      this.spend(utf8Bytes(body))
+      this.seal(
+        { path, type: 'lapse', author: SELF, ref: task, body, version: null, contentHash: null },
+        null,
+      )
+    }
+  }
+
   // A name on a link belongs to it: the link signs as nobody else, and nobody else signs as the name.
   // Returns what's wrong, if anything.
   private wrongAuthor(link: Link, author: string): string | null {
@@ -913,6 +956,7 @@ export class Workspace extends DurableObject<Env> {
       if (author === link.name) return null
       return `This link is ${link.name}'s, and signs only as ${link.name}. If you aren't ${link.name}, ask for an append link of your own.`
     }
+    if (isSelf(author)) return `Only the workspace itself signs as ${SELF}. Use another author.`
     const owner = this.linkNamed(author)
     return owner && `Only ${owner}'s own link can sign as ${owner}. Use another author.`
   }
@@ -1042,6 +1086,9 @@ export class Workspace extends DurableObject<Env> {
     if (request.name !== null && request.tier !== 'a') {
       return fail(422, 'invalid_request', 'Only an append link can have a name.')
     }
+    if (request.name !== null && isSelf(request.name)) {
+      return fail(422, 'invalid_request', `${SELF} is the workspace's own name. Use another.`)
+    }
     const owner = request.name === null ? null : this.linkNamed(request.name)
     if (owner) {
       return fail(422, 'invalid_request', `${owner} already has a link. Revoke it to make another.`)
@@ -1071,7 +1118,6 @@ export class Workspace extends DurableObject<Env> {
     return ok(null)
   }
 
-  // The first look comes soon after, and finds when any lease that is already running ends.
   async subscribe(
     auth: Auth,
     { endpoint, keys }: PushSubscription,
@@ -1102,13 +1148,11 @@ export class Workspace extends DurableObject<Env> {
       keys.p256dh,
       keys.auth,
     )
-    const now = Date.now()
     this.sql.exec(
       `INSERT INTO look SELECT ?, ?, NULL WHERE NOT EXISTS (SELECT 1 FROM look)`,
-      now,
+      Date.now(),
       this.head().seq,
     )
-    this.lookBy(now + SETTLE_MS)
     if (
       greet &&
       (await this.push({ endpoint, keys }, { text: GREETING, greeting: true })) !== 'sent'
@@ -1137,7 +1181,7 @@ export class Workspace extends DurableObject<Env> {
     const [look] = this.sql.exec<{ next: number | null }>(`SELECT next FROM look`).toArray()
     if (!look || (look.next !== null && look.next <= time)) return
     this.sql.exec(`UPDATE look SET next = ?`, time)
-    this.setAlarm(time)
+    this.setAlarm()
   }
 
   // Sends each subscribed browser what has happened in its link's folder since the last look. The
@@ -1154,13 +1198,13 @@ export class Workspace extends DurableObject<Env> {
       .toArray()
     if (!look || subscriptions.length === 0 || !pushKey(this.env)) {
       this.sql.exec(`DELETE FROM look`)
-      this.setAlarm(null)
+      this.setAlarm()
       return
     }
     const now = Date.now()
-    const { was, is, leaseEnd } = this.turns(look.at, now)
-    this.sql.exec(`UPDATE look SET at = ?, seen = ?, next = ?`, now, this.head().seq, leaseEnd)
-    this.setAlarm(leaseEnd)
+    const { was, is } = this.turns(look.at, now)
+    this.sql.exec(`UPDATE look SET at = ?, seen = ?, next = NULL`, now, this.head().seq)
+    this.setAlarm()
 
     await Promise.all(
       subscriptions.map(async ({ endpoint, p256dh, auth, folder }) => {
@@ -1174,11 +1218,10 @@ export class Workspace extends DurableObject<Env> {
   }
 
   // Every file's tasks at two times, both from the log as it is now. A claim made and run out in
-  // between is then held at the first and open at the second. Also when the next lease ends.
+  // between is then held at the first and open at the second.
   private turns(before: number, now: number) {
     const was: (Turned & { path: string })[] = []
     const is: (Turned & { path: string })[] = []
-    let leaseEnd: number | null = null
     const head = this.head().seq
     for (const { path } of this.liveFiles()) {
       const { since } = this.fileState(path, head) ?? { since: 0 }
@@ -1188,13 +1231,9 @@ export class Workspace extends DurableObject<Env> {
       const at = (time: number) =>
         deriveTasks(rows, time, this.leaseMs, (seq) => this.unfinished(seq))
       was.push(...at(before).map(turned))
-      const tasks = at(now)
-      is.push(...tasks.map(turned))
-      for (const { leaseExpiresAt } of tasks) {
-        if (leaseExpiresAt) leaseEnd = Math.min(leaseEnd ?? Infinity, Date.parse(leaseExpiresAt))
-      }
+      is.push(...at(now).map(turned))
     }
-    return { was, is, leaseEnd }
+    return { was, is }
   }
 
   // The Worker forwards WebSocket upgrades here with the link already parsed into headers, and

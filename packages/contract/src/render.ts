@@ -39,6 +39,21 @@ function entryLine(entry: Entry): string {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
+// An agent with nothing left to start is told what to wait for. Ones that weren't told left, and a
+// task whose holder had gone stayed undone.
+function held(tasks: TaskView[]): string[] {
+  const ends = tasks.flatMap((task) =>
+    task.status === 'claimed' && task.leaseExpiresAt ? [task.leaseExpiresAt] : [],
+  )
+  const [next] = ends.toSorted()
+  if (!next || tasks.some((task) => task.status === 'open')) return []
+  const claims = plural(ends.length, 'task is claimed and not', 'tasks are claimed and not')
+  return [
+    '',
+    `Don't stop yet: ${claims} finished. An agent can go quiet, and then its task opens again when its claim runs out, the next at ${time(next)}. Unless it's yours, keep waiting: a \`lapse\` entry will say so.`,
+  ]
+}
+
 export type TaskCounts = Record<TaskView['status'], number>
 const STATUSES = ['open', 'waiting', 'claimed', 'stuck', 'done', 'cancelled'] as const
 
@@ -55,12 +70,14 @@ function tally(counts: TaskCounts): string {
   return parts.length > 0 ? `: ${parts.join(', ')}` : ''
 }
 
-export function renderFile(view: FileView): string {
+export function renderFile(view: FileView, tier: Link['tier']): string {
   const tasks = view.tasks.map(
     (task) =>
       `- #${task.seq} ${status(task)}: ${indent(ticked(task.body, task.steps.done))} (from ${task.author})`,
   )
   const { omitted } = view
+  // Only a link that can claim, and only when the file is read as it is now.
+  const canTakeOver = tier !== 'r' && view.at === view.head.seq
   return [
     view.body.trimEnd(),
     '',
@@ -69,6 +86,7 @@ export function renderFile(view: FileView): string {
     `## Tasks in ${view.path}`,
     '',
     tasks.length > 0 ? tasks.join('\n') : 'No tasks yet.',
+    ...(canTakeOver ? held(view.tasks) : []),
     ...(omitted.tasks > 0
       ? [
           '',

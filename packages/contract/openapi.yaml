@@ -395,7 +395,8 @@ paths:
         can sign as its name, and it can't sign as anyone else. Any other entry
         gets 422 `wrong_author`. So an answer from `Alex` came through Alex's
         own link, if there is one. An answer is still a record, not a lock:
-        anyone with an append or write link can post one as themselves.
+        anyone with an append or write link can post one as themselves. No link
+        can sign as `mdplane`, which is the workspace's own name.
 
         A task's steps are a checklist in its `body`: each line after the
         first that starts with `- [ ] `. They're done in order, and a
@@ -415,7 +416,8 @@ paths:
         carries the lease's `token` gets through: a claim with it renews the
         lease, and any other gets 409 `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
         isn't in the log, so an agent that loses it waits for the lease to
-        run out and claims again.
+        run out and claims again. When a lease runs out, a `lapse` entry for
+        the task says so.
 
         Send `Idempotency-Key` so a retried request is applied once; a replay
         returns the original response with `Idempotent-Replayed: true`.
@@ -685,6 +687,7 @@ paths:
         Give a person an append link with their `name` on it. They can answer
         agents from the reader, and no other link can sign as them while it
         works. Names are matched in any case, and each can be on one link.
+        `mdplane` is the workspace's own.
       tags: [Links]
       requestBody:
         required: true
@@ -1444,7 +1447,7 @@ components:
 
     EntryType:
       type: string
-      enum: [write, delete, task, claim, comment, step, stuck, answer, response, cancel]
+      enum: [write, delete, task, claim, comment, step, stuck, answer, response, cancel, lapse]
     Entry:
       type: object
       additionalProperties: false
@@ -1453,6 +1456,9 @@ components:
         One change to the workspace. `write` entries carry the new body's
         `version` and `contentHash` instead of a body. `write` and `delete`
         entries are authored by the ID of the link that made them.
+
+        The workspace adds a `lapse` entry itself when a claim runs out, signed
+        `mdplane`. Its task is already open again by then.
 
         `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
         JSON with no whitespace and its fields in this order: `seq`, `at`,

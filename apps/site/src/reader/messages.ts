@@ -179,6 +179,14 @@ function added(entries: Entry[], show: Show, inThread: boolean): TemplateResult 
   </li>`
 }
 
+// Something that happened without anyone saying it.
+const event = (entry: Entry, what: TemplateResult, show: Show) =>
+  html`<li class="aside" data-seq=${entry.seq} aria-current=${current(entry, show)}>
+    <p class="aside-line">
+      ${what} <time datetime=${entry.at}>${show.time(entry.at)}</time> ${numbered(entry.seq)}
+    </p>
+  </li>`
+
 function row(item: Row, show: Show, inThread: boolean): TemplateResult {
   switch (item.kind) {
     case 'day':
@@ -192,19 +200,23 @@ function row(item: Row, show: Show, inThread: boolean): TemplateResult {
     case 'message':
       return message(item.entry, item.joined, show, inThread)
     case 'file': {
-      const { seq, type, version, path, at } = item.entry
+      const { type, version, path } = item.entry
       const what =
         type === 'delete'
           ? 'was deleted'
           : version === 1
             ? 'was created'
             : `brief updated to version ${version}`
-      return html`<li class="aside" data-seq=${seq} aria-current=${current(item.entry, show)}>
-        <p class="aside-line">
-          <b>${path}</b> <span>${what}</span> <time datetime=${at}>${show.time(at)}</time>
-          ${numbered(seq)}
-        </p>
-      </li>`
+      return event(item.entry, html`<b>${path}</b> <span>${what}</span>`, show)
+    }
+    case 'lapse': {
+      const { seq, ref } = item.entry
+      const who = agentName(show.model.lapses.get(seq) ?? '', show.model)
+      const what =
+        inThread || ref === null
+          ? html`<span>timed out</span>`
+          : html`<span>timed out on</span> ${taskLink(ref, show)}`
+      return event(item.entry, html`${who} ${what}`, show)
     }
   }
 }

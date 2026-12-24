@@ -351,7 +351,7 @@ app.get(
       const headers = { ETag: `"${view.contentHash}"`, Vary: 'Accept' }
       const type = negotiate(c.req.header('Accept'), ['text/markdown', 'application/json'])
       if (type === 'application/json') return c.json(view, 200, headers)
-      return c.body(renderFile(view), 200, {
+      return c.body(renderFile(view, auth.tier), 200, {
         ...headers,
         'Content-Type': 'text/markdown; charset=utf-8',
       })

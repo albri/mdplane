@@ -292,6 +292,17 @@ describe('a name on a link', () => {
     expect((await createLink(ws.write, { tier: 'a', name: 'alex' })).response.status).toBe(201)
   })
 
+  test("can't be the workspace's own, which no link can sign as either", async () => {
+    const ws = await withNamedLink()
+    for (const name of ['mdplane', 'MDplane']) {
+      // oxlint-disable no-await-in-loop -- each one is refused on its own
+      expect(await problemCode(await addTask(ws.append, name))).toBe('wrong_author')
+      expect(await problemCode(await addTask(ws.write, name))).toBe('wrong_author')
+      expect((await createLink(ws.write, { tier: 'a', name })).response.status).toBe(422)
+      // oxlint-enable no-await-in-loop
+    }
+  })
+
   test('is in what the link returns, so an agent given it by mistake knows', async () => {
     const ws = await withNamedLink()
     const view = await json(await call(ws.alex, { headers: { Accept: 'application/json' } }))

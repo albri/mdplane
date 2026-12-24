@@ -11,6 +11,8 @@ export type Row = { key: string } & (
   | { kind: 'added'; entries: Entry[] }
   // A new version of a file's brief, or its deletion.
   | { kind: 'file'; entry: Entry }
+  // A claim that ran out.
+  | { kind: 'lapse'; entry: Entry }
   // Joined to the message above it when the same author carries on.
   | { kind: 'message'; entry: Entry; joined: boolean }
   // Claims that only kept the lease, with the time of the last one.
@@ -104,6 +106,8 @@ export function feed(
     const key = String(entry.seq)
     if (entry.type === 'write' || entry.type === 'delete') {
       rows.push({ key, kind: 'file', entry })
+    } else if (entry.type === 'lapse') {
+      rows.push({ key, kind: 'lapse', entry })
     } else if (entry.type !== 'task') {
       rows.push({ key, kind: 'message', entry, joined: carriesOn(last, entry) })
     } else if (addsTo(last, entry)) {
@@ -122,6 +126,7 @@ export function thread(model: Model, task: Task): Row[] {
     const last = rows.at(-1)
     const key = String(entry.seq)
     if (entry.type === 'task') rows.push({ key, kind: 'added', entries: [entry] })
+    else if (entry.type === 'lapse') rows.push({ key, kind: 'lapse', entry })
     else if (!model.renewals.has(entry.seq)) {
       rows.push({ key, kind: 'message', entry, joined: carriesOn(last, entry) })
     } else if (last?.kind === 'renewed') last.at = entry.at

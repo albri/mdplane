@@ -15,7 +15,8 @@ const shape = (rows: Row[]) =>
       case 'message':
         return [row.joined ? 'joined' : 'message', row.entry.seq]
       case 'file':
-        return ['file', row.entry.seq]
+      case 'lapse':
+        return [row.kind, row.entry.seq]
       default:
         return [row.kind]
     }
@@ -71,6 +72,31 @@ describe('the messages', () => {
     expect(list(apart)).toEqual([
       ['added', 1, 2, 3],
       ['added', 4],
+    ])
+  })
+
+  test("have a line for each claim that ran out, which isn't anyone's message", () => {
+    const gone = entries([
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [11, 'lapse', 'mdplane', { ref: 1 }],
+      [12, 'claim', CLAUDE, { ref: 1 }],
+      [22, 'lapse', 'mdplane', { ref: 1 }],
+    ])
+    const rows = [
+      ['added', 1],
+      ['message', 2],
+      ['lapse', 3],
+      ['message', 4],
+      ['lapse', 5],
+    ]
+    expect(list(gone)).toEqual(rows)
+    const model = new Model(gone)
+    const task = model.task(1)
+    expect(task && shape(thread(model, task))).toEqual(rows)
+    expect([...model.lapses]).toEqual([
+      [3, CODEX],
+      [5, CLAUDE],
     ])
   })
 

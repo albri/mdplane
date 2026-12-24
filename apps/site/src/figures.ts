@@ -413,6 +413,8 @@ export const figures: Record<string, string> = {
   architecture,
   cube,
   'cube-absent': drawing('cube', CUBE, block('is-absent', [0, 0], [1, 1, 1])),
+  // The workspace itself, which has no eyes since it isn't an agent.
+  'cube-own': drawing('cube', CUBE, block('is-blue', [0, 0], [1, 1, 1])),
   start,
   missing,
   unreachable,

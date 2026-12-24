@@ -96,8 +96,9 @@ const leaseEnd = (claim: Entry) => Date.parse(claim.at) + LEASE_MS
 // Four characters with a digit among them, as the instructions suggest ending a name.
 const bare = (name: string) => name.replace(/-(?=[a-z]*\d)[a-z\d]{4}$/, '')
 
-// Writes and deletes are signed by the link that made them, so their author isn't an agent.
-const byAgent = (entry: Entry) => entry.type !== 'write' && entry.type !== 'delete'
+// Writes and deletes are signed by the link that made them, and a lapse by mdplane itself, so their
+// author isn't an agent.
+const byAgent = ({ type }: Entry) => type !== 'write' && type !== 'delete' && type !== 'lapse'
 
 type File = {
   // Since the file was last deleted, which starts it over.
@@ -114,6 +115,8 @@ export class Model {
   readonly renewals = new Set<number>()
   // The step that each step entry finished.
   readonly steps = new Map<number, string>()
+  // Whose claim each lapse entry is about.
+  readonly lapses = new Map<number, string>()
   // The tasks that each task has to wait for: the ones it names, then any later ones that block it.
   readonly needs = new Map<number, number[]>()
   // Every task's own entry, even once its file has been deleted.
@@ -169,6 +172,7 @@ export class Model {
       const thread = file.threads.get(item.ref)
       if (item.type === 'claim' && thread && renews(item, thread)) this.renewals.add(item.seq)
       if (item.type === 'step' && thread) this.steps.set(item.seq, nextStep(thread))
+      if (item.type === 'lapse') this.lapses.set(item.seq, thread?.findLast(isTurn)?.author ?? '')
       thread?.push(item)
       if (thread && (item.type === 'response' || item.type === 'cancel')) {
         this.finished.add(item.ref)
@@ -333,5 +337,7 @@ export function describe(entry: Entry): string {
       return `${author} finished task #${ref}`
     case 'cancel':
       return `${author} cancelled task #${ref}`
+    case 'lapse':
+      return `A claim on task #${ref} ran out`
   }
 }
