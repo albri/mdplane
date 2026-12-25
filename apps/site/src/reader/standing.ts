@@ -1,5 +1,6 @@
 // How the reader stands: whether it's live, and whether the history checks out. It's one quiet
 // button until something is wrong, and it opens on the details.
+import { LOG_LIMIT } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 import type { LiveStatus, Session } from '../model.ts'
@@ -8,9 +9,8 @@ import type { Push } from '../push.ts'
 import { count, plural } from './format.ts'
 import type { Verdict } from './history-check.ts'
 
-// The most entries a workspace holds, and how many are close enough to it to say so.
-const FULL = 10_000
-const NEARLY = 8000
+// How many entries are close enough to the most a workspace holds to say so.
+const NEARLY = 0.8 * LOG_LIMIT
 
 const TIERS = {
   r: 'Read: view, search and watch',
@@ -51,7 +51,7 @@ export function finding(verdict: Verdict, entries: number): string {
 function note(verdict: Verdict, entries: number): string {
   if (verdict.state === 'checking') return 'Checking…'
   if (isBad(verdict)) return heading(verdict)
-  if (entries >= NEARLY) return `${count(entries)} of ${count(FULL)} entries`
+  if (entries >= NEARLY) return `${count(entries)} of ${count(LOG_LIMIT)} entries`
   return `${plural(entries, 'entry', 'entries')}${verdict.state === 'ok' ? ' checked' : ''}`
 }
 
