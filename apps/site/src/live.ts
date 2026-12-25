@@ -52,6 +52,7 @@ export async function watch(
       answer: tier === 'r' ? undefined : answer,
       person: workspace.link.name,
       expiresAt: workspace.expiresAt,
+      end: async () => (await getWorkspace(base)).expiresAt,
     },
     scope,
   )

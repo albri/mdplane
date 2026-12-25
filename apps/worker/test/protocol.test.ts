@@ -15,7 +15,16 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'c
 import { env } from 'cloudflare:workers'
 import { describe, expect, test, vi } from 'vitest'
 import { LIMITS } from '../src/workspace.ts'
-import { append, call, createWorkspace, json, ORIGIN, sleep, writeFile } from './helpers.ts'
+import {
+  append,
+  call,
+  createWorkspace,
+  json,
+  ORIGIN,
+  rollBack,
+  sleep,
+  writeFile,
+} from './helpers.ts'
 
 const BRIEF = '# Release 2.4\n\nShip on Thursday. Claim a task before you start.\n'
 
@@ -794,18 +803,8 @@ describe('idempotency', () => {
     // Takes the workspace back to the schema that saved the whole response.
     await runInDurableObject(env.WORKSPACES.getByName(ws.id), (instance, state) => {
       state.storage.sql.exec(`UPDATE idempotency SET response = ?`, JSON.stringify(first))
-      state.storage.sql.exec(`DROP TABLE push`)
-      state.storage.sql.exec(`DROP TABLE look`)
-      state.storage.sql.exec(`DROP TABLE steps`)
-      state.storage.sql.exec(`DROP TABLE needs`)
-      state.storage.sql.exec(`DROP INDEX entries_that_close`)
-      state.storage.sql.exec(`DROP INDEX entries_that_delete`)
-      state.storage.sql.exec(`DROP INDEX links_by_name`)
-      state.storage.sql.exec(`ALTER TABLE links DROP COLUMN name`)
-      state.storage.sql.exec(`ALTER TABLE leases DROP COLUMN ends`)
-      state.storage.sql.exec(`UPDATE schema_version SET version = 3`)
-      Reflect.set(instance, 'exists', false)
     })
+    await rollBack(ws.id, 3)
     const retry = await append(ws.append, request, 'claim-1')
     expect(retry.headers.get('Idempotent-Replayed')).toBe('true')
     expect(await json(retry)).toEqual(first)

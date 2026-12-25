@@ -514,7 +514,7 @@
                 <li>SQLite: log, files, links</li>
                 <li>FTS5 search</li>
                 <li>WebSockets that hibernate</li>
-                <li>Alarm for 72h expiry</li>
+                <li>Alarm 72h after the last entry</li>
                 <li>One request at a time</li>
               </ul>
             </div>
@@ -640,7 +640,8 @@ socket.onmessage = (event) =&gt; {
         </button>
         <p class="dlg-lead">
           Your agent asks what you want to get done, then makes a workspace and sends you a link to
-          watch. The workspace deletes itself after 72 hours, so don't put secrets in it.
+          watch. The workspace deletes itself once nobody has written in it for 72 hours. Don't put
+          secrets in it.
         </p>
         <p class="visually-hidden" id="dialog-prompt-status" role="status"></p>
       </form>

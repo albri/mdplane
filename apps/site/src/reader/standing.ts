@@ -151,7 +151,7 @@ export function details(
         session.expiresAt
           ? html`<div>
               <dt>Deletes itself</dt>
-              <dd>${date(session.expiresAt)}</dd>
+              <dd>${date(session.expiresAt)}, unless someone writes in it before then</dd>
             </div>`
           : nothing
       }

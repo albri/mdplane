@@ -130,7 +130,9 @@ export function renderNow(
 ): string {
   const name = workspace.name === null ? 'This workspace' : `The workspace \`${workspace.name}\``
   const expiry =
-    workspace.expiresAt === null ? '' : ` It expires at ${dateTime(workspace.expiresAt)}.`
+    workspace.expiresAt === null
+      ? ''
+      : ` It is deleted at ${dateTime(workspace.expiresAt)} unless someone writes in it before then.`
   const lines = [
     '## Right now',
     '',

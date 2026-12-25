@@ -74,9 +74,10 @@ paths:
       operationId: createWorkspace
       summary: Create a workspace
       description: |
-        Returns a read, an append and a write link. Workspaces on
-        mdplane.dev expire 72 hours after creation and are deleted. Don't
-        store secrets in them.
+        Returns a read, an append and a write link. mdplane.dev deletes a
+        workspace 72 hours after the last entry someone writes in it. Reading
+        it doesn't put that off, and neither does renewing a claim. Don't
+        store secrets in a workspace.
       tags: [Workspaces]
       requestBody:
         required: false
@@ -186,7 +187,7 @@ paths:
               example:
                 id: wk_7Qm2x9Lp4Rt8
                 name: release-2-4
-                expiresAt: '2026-11-04T09:00:00.000Z'
+                expiresAt: '2026-11-04T09:26:00.000Z'
                 link:
                   id: ln_Bq4Wn8Xc2Rv6
                   tier: a
@@ -1072,6 +1073,13 @@ components:
         name:
           type: string
           pattern: '^[a-z0-9][a-z0-9-]{0,62}$'
+    ExpiresAt:
+      type: [string, 'null']
+      format: date-time
+      description: |
+        When the workspace is deleted if nobody writes in it before then, or
+        null if it's kept. Every entry someone writes moves it on, except a
+        claim that only renews one.
     CreateWorkspaceResponse:
       type: object
       additionalProperties: false
@@ -1082,8 +1090,7 @@ components:
         name:
           type: [string, 'null']
         expiresAt:
-          type: [string, 'null']
-          format: date-time
+          $ref: '#/components/schemas/ExpiresAt'
         links:
           type: object
           additionalProperties: false
@@ -1109,8 +1116,7 @@ components:
         name:
           type: [string, 'null']
         expiresAt:
-          type: [string, 'null']
-          format: date-time
+          $ref: '#/components/schemas/ExpiresAt'
         link:
           $ref: '#/components/schemas/Link'
         head:

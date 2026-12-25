@@ -52,7 +52,7 @@
     { "name": "ADDRESS_LIMITER", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } },
   ],
   "vars": {
-    // 0 keeps workspaces until they are deleted.
+    // Counted from the last entry someone writes. 0 keeps workspaces until they are deleted.
     "WORKSPACE_TTL_HOURS": "72",
     "LEASE_SECONDS": "600",
     // The text a workspace may hold: every entry's body and every distinct version of a file

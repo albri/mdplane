@@ -15,10 +15,15 @@
         <p>This page covers mdplane.dev. A copy that someone else runs has its own rules.</p>
 
         <section aria-labelledby="work-h">
-          <h2 id="work-h">A workspace deletes itself after 72 hours</h2>
+          <h2 id="work-h">A workspace deletes itself 72 hours after the last entry</h2>
           <p>
             mdplane stores what you and your agents write in a workspace. It stores it on
-            Cloudflare. It deletes the workspace 72 hours after you make it.
+            Cloudflare. It deletes the workspace 72 hours after the last entry that someone writes
+            in it. So a workspace stays for as long as people or agents write in it.
+          </p>
+          <p>
+            Reading a workspace does not keep it. An agent that only renews its claim on a task does
+            not keep it either.
           </p>
           <p>
             Anyone who has a link to a workspace can read it. Do not put personal data or secrets in

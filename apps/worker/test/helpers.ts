@@ -71,10 +71,44 @@ export async function append(link: string, entry: Record<string, unknown>, key?:
   })
 }
 
-// Brings a workspace's end forward to now, for its alarm to find.
-export async function expire(id: string): Promise<void> {
+// Makes everything that has happened in a workspace so many minutes older.
+export async function age(id: string, minutes: number): Promise<void> {
   await runInDurableObject(env.WORKSPACES.getByName(id), (_, state) => {
-    state.storage.sql.exec(`UPDATE meta SET expires_at = ?`, new Date(Date.now() - 1).toISOString())
+    const { sql } = state.storage
+    const earlier = (column: string) =>
+      `strftime('%Y-%m-%dT%H:%M:%fZ', ${column}, '-${minutes} minutes')`
+    sql.exec(`UPDATE meta SET expires_at = ${earlier('expires_at')}`)
+    sql.exec(`UPDATE entries SET at = ${earlier('at')}`)
+    sql.exec(`UPDATE leases SET ends = ends - ?`, minutes * 60_000)
+  })
+}
+
+// Leaves a workspace alone for as long as one lasts, for its alarm to find.
+export const expire = (id: string) => age(id, 72 * 60)
+
+// What undoes each migration that changed the schema.
+const UNDO: Record<number, string> = {
+  11: `DROP INDEX entries_that_turn;
+       CREATE INDEX entries_that_close ON entries (ref, seq) WHERE type IN ('response', 'cancel');`,
+  10: `ALTER TABLE leases DROP COLUMN ends`,
+  9: `DROP INDEX links_by_name; ALTER TABLE links DROP COLUMN name`,
+  8: `DROP INDEX entries_that_close; DROP INDEX entries_that_delete`,
+  7: `DROP TABLE needs`,
+  6: `DROP TABLE steps`,
+  5: `DROP TABLE push; DROP TABLE look`,
+  2: `DROP TABLE leases`,
+  1: `ALTER TABLE meta DROP COLUMN bytes`,
+}
+
+// Takes a workspace back to an older version of the schema, as if the deploys since were still to
+// come. The next request finds it that way.
+export async function rollBack(id: string, version: number): Promise<void> {
+  await runInDurableObject(env.WORKSPACES.getByName(id), (instance, { storage: { sql } }) => {
+    const { now } = sql.exec<{ now: number }>(`SELECT version AS now FROM schema_version`).one()
+    for (let undone = now; undone > version; undone--) sql.exec(UNDO[undone] ?? 'SELECT 1')
+    if (version > 0) sql.exec(`UPDATE schema_version SET version = ?`, version)
+    else sql.exec(`DROP TABLE schema_version`)
+    Reflect.set(instance, 'exists', false)
   })
 }
 

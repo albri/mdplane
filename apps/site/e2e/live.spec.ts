@@ -80,6 +80,23 @@ it('a revoked link stops following and says the link no longer works', async ({
   await expectAccessible(page)
 })
 
+// A link to one folder can't see all the entries that move the end, so the page asks for it.
+it('the details show when the workspace ends now, not when the page was opened', async ({
+  page,
+  files,
+  shared,
+}) => {
+  await files({ [named('end')]: 'Brief\n' })
+  await page.goto(shared.read)
+  await expect(badge(page)).toHaveText('Live')
+  await page.route(shared.read, async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ json: { ...(await response.json()), expiresAt: '2040-02-03T12:00:00Z' } })
+  })
+  await reader(page).standing.click()
+  await expect(page.locator('.details')).toContainText('3 Feb')
+})
+
 it('a fragment that does not decode still opens the workspace', async ({ page, shared, files }) => {
   const path = named('fragment')
   await files({ [path]: '# Brief' })

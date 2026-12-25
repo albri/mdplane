@@ -1,7 +1,7 @@
 // Asks the browser for push messages about a workspace, so its news arrives with the page closed.
 import type { Workspace } from '@mdplane/contract/core'
-import { subscribe } from './api.ts'
-import { saveLink } from './saved-links.ts'
+import { getWorkspace, isGone, subscribe } from './api.ts'
+import { saveLink, tidyLinks } from './saved-links.ts'
 
 export type Push = {
   // Once it's on, news comes by push and the page has none to give. A browser's first subscription
@@ -30,6 +30,16 @@ function script(): string {
       .createScriptURL('') ?? '/sw.js'
   return url
 }
+
+// When the workspace of a link ends now, or undefined if the link has stopped working.
+const endOf = (link: string) =>
+  getWorkspace(link).then(
+    ({ expiresAt }) => expiresAt,
+    (error: unknown) => {
+      if (isGone(error)) return undefined
+      throw error
+    },
+  )
 
 // Null where the browser or the server has no push. An iPhone has it only on the Home Screen.
 export function pushFor(
@@ -62,6 +72,7 @@ export function pushFor(
         await subscribe(base, subscription, greet)
         state = 'on'
         await saveLink(id, base, expiresAt)
+        await tidyLinks(endOf)
       } catch {
         if (state !== 'on') state = 'failed'
         // The page's own notifications carry on, and the next visit asks again.

@@ -34,7 +34,7 @@ import {
 } from './http.ts'
 import { hashSecret, linkUrl, newLinkId, newSecret, newWorkspaceId, parseLink } from './keys.ts'
 import { isPushService, isUsable } from './push.ts'
-import { type Auth, LIMITS, type Result, Workspace } from './workspace.ts'
+import { type Auth, lifetimeMs, LIMITS, type Result, Workspace } from './workspace.ts'
 
 export { Quota } from './quota.ts'
 export { Workspace }
@@ -232,8 +232,8 @@ app.post('/workspaces', async (c) => {
   }
 
   const id = newWorkspaceId()
-  const hours = Number(c.env.WORKSPACE_TTL_HOURS)
-  const expiresAt = hours > 0 ? new Date(Date.now() + hours * 3_600_000).toISOString() : null
+  const lifetime = lifetimeMs(c.env)
+  const expiresAt = lifetime === null ? null : new Date(Date.now() + lifetime).toISOString()
   const links = await Promise.all(
     ALL.map(async (tier) => {
       const secret = newSecret()

@@ -17,7 +17,16 @@ import { describe, expect, test } from 'vitest'
 import { clientAddress } from '../src/http.ts'
 import { hashSecret } from '../src/keys.ts'
 import { LIMITS, type Workspace } from '../src/workspace.ts'
-import { append, call, createWorkspace, json, sleep, withVars, writeFile } from './helpers.ts'
+import {
+  append,
+  call,
+  createWorkspace,
+  json,
+  rollBack,
+  sleep,
+  withVars,
+  writeFile,
+} from './helpers.ts'
 
 const problemOf = async (response: Response) => zProblem.parse(await json(response))
 
@@ -162,21 +171,7 @@ describe('the text budget', () => {
       const ws = await createWorkspace()
       await writeFile(ws.write, 'brief.md', 'x'.repeat(30_000))
       // Takes the workspace back to the schema it had before any migration.
-      const stub = env.WORKSPACES.getByName(ws.id)
-      await runInDurableObject(stub, (instance, state) => {
-        state.storage.sql.exec(`DROP TABLE schema_version`)
-        state.storage.sql.exec(`DROP TABLE leases`)
-        state.storage.sql.exec(`DROP TABLE push`)
-        state.storage.sql.exec(`DROP TABLE look`)
-        state.storage.sql.exec(`DROP TABLE steps`)
-        state.storage.sql.exec(`DROP TABLE needs`)
-        state.storage.sql.exec(`DROP INDEX entries_that_close`)
-        state.storage.sql.exec(`DROP INDEX entries_that_delete`)
-        state.storage.sql.exec(`DROP INDEX links_by_name`)
-        state.storage.sql.exec(`ALTER TABLE links DROP COLUMN name`)
-        state.storage.sql.exec(`ALTER TABLE meta DROP COLUMN bytes`)
-        Reflect.set(instance, 'exists', false)
-      })
+      await rollBack(ws.id, 0)
       const big = { path: 'brief.md', type: 'comment', author: 'a', body: 'y'.repeat(15_000) }
       expect((await append(ws.append, big)).status).toBe(409)
     })
