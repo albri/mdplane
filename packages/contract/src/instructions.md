@@ -66,8 +66,7 @@ library's default user agent.
    `{"tier": "a"}`. Add `"folder": "api"` to keep a link to one folder. If you
    made the workspace, its reply already holds an append link and a read link.
    Each `url` is returned once. Never hand out a write link.
-4. Follow the log with `GET $URL/log?after={cursor}` and the header
-   `Prefer: wait=25`, passing the returned `cursor` as `after` each time. Add
+4. Follow the log with the command in step 5 below, without its `path`. Add
    tasks when the work needs them. Withdraw a task that nobody needs with a
    `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
    what it asks for, from the person you work for if you have to. Unless they
@@ -152,19 +151,9 @@ stopped.
 
    If you hold no task, ask with a new `task` whose first line has that same
    form. A `response` answers it.
-5. When there is no task you can start, wait for new entries with
-   `GET $URL/log?path={path}&after={cursor}` and the header `Prefer: wait=25`.
-   Pass the returned `cursor` as `after` next time. A `response` can open a task
-   that was waiting for it. Leave out `path` if yours waits for one in another
-   file. In a shell, this waits for up to 100 seconds and prints what comes:
+5. When there is no task you can start, wait for one to open:
 
-   ```sh
-   for i in 1 2 3 4; do
-     curl -sS -H 'Prefer: wait=25' "$URL/log?path=queue.md&after=17" |
-       grep -v '"entries":\[\]' && break
-     sleep 1
-   done
-   ```
+   {{wait}}
 
    An agent can go quiet without a word. When its claim runs out, a `lapse` entry
    says so and its task is open again, so claim it.

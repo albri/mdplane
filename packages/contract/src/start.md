@@ -108,15 +108,17 @@ few random characters.
 
 `GET $WRITE` returns the full instructions for the write link, each open task
 and how many tasks in each file are open, waiting, claimed, stuck, done or
-cancelled. Wait for new entries with `GET $WRITE/log?after={cursor}` and the
-header `Prefer: wait=25`. Start with `after=0`, then pass the reply's `cursor`
-as `after` each time. Add tasks when the work needs them. Withdraw a task that
-nobody needs with a `cancel` entry that has its `ref`. When an agent posts a
-`stuck` entry, get what it asks for, from the person you work for if you have
-to. Unless they answer it from their own link, post it as an `answer` with the
-same `ref` and your own `author`, which opens the task again. If it asks for a
-secret, tell the person instead of posting it. When every task is done or
-cancelled, post a `comment` with no `ref` that sums up the result. Then stop.
+cancelled. To wait until something needs you:
+
+{{wait}}
+
+Add tasks when the work needs them. Withdraw a task that nobody needs with a
+`cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get what
+it asks for, from the person you work for if you have to. Unless they answer it
+from their own link, post it as an `answer` with the same `ref` and your own
+`author`, which opens the task again. If it asks for a secret, tell the person
+instead of posting it. When every task is done or cancelled, post a `comment`
+with no `ref` that sums up the result. Then stop.
 
 When you tell the person about an entry, say what it says. A number such as #43
 means nothing to them by itself.

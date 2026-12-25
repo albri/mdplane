@@ -220,7 +220,7 @@ describe('waiting on a workspace', () => {
     const refused = await Promise.race(
       polls.map(async (p) => p.then((r) => (r.status === 429 ? r : new Promise<never>(() => {})))),
     )
-    expect(refused.headers.get('Retry-After')).toBe('5')
+    expect(refused.headers.get('Retry-After')).toBe('10')
     await writeFile(ws.write, 'queue.md', 'Brief\n')
     const statuses = (await Promise.all(polls)).map((r) => r.status)
     expect(statuses.toSorted((a, b) => a - b)).toEqual([

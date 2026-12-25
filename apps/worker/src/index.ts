@@ -118,10 +118,11 @@ app.onError((error) => {
 const INTEGER_PARAMS = new Set(['after', 'limit', 'at'])
 // Digits alone, since Number() reads 0x10 and 1e2 too.
 const integer = (text: string) => (/^\d{1,15}$/.test(text) ? Number(text) : text)
-function query(c: Context<App>): Record<string, string | number> {
-  const out: Record<string, string | number> = {}
+function query(c: Context<App>): Record<string, string | string[] | number> {
+  const out: Record<string, string | string[] | number> = {}
   for (const [name, value] of Object.entries(c.req.query())) {
-    out[name] = INTEGER_PARAMS.has(name) ? integer(value) : value
+    if (name === 'type') out[name] = value.split(',')
+    else out[name] = INTEGER_PARAMS.has(name) ? integer(value) : value
   }
   return out
 }
@@ -487,12 +488,14 @@ app.get(
       })
     if (wait <= 0) return respond(await link.stub.readLog(link.auth, q.data), (p) => send(p, false))
 
-    const { after, limit, path } = q.data
+    const { after, limit, path, type, except } = q.data
     const opened = await upgrade(link, '/wait', {
       after: String(after),
       limit: String(limit),
       wait: String(wait),
       ...(path ? { path } : {}),
+      ...(type ? { type: type.join() } : {}),
+      ...(except ? { except } : {}),
     })
     if (opened.status === 200) return send(await opened.json<LogPage>(), false)
     if (opened.status === 429) {
@@ -502,7 +505,8 @@ app.get(
           code: 'rate_limited',
           detail: `At most ${LIMITS.polls} requests can wait on a workspace at once. Try again shortly, or follow it over /live.`,
         },
-        { 'Retry-After': '5' },
+        // As often as one that waits comes back, or a crowd of them would use up the link's requests.
+        { 'Retry-After': String(wait) },
       )
     }
     if (opened.status !== 101 || !opened.webSocket) return notFound()

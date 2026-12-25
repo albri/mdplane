@@ -536,9 +536,22 @@ paths:
         Entries outside the link's folder appear as sequence number and hash
         only, so the chain can still be checked. At most 20 requests wait on
         a workspace at once; another one gets 429 straight away.
+
+        `type` narrows it to some types of entry, and then only those end a
+        wait. With `type=task,stuck,answer,response,cancel,lapse,delete` it
+        answers when a task may have opened, or when only stuck ones may be
+        left, not each time someone comments or claims. Of the entries
+        outside the link's folder, only those that ended a task which one in
+        the folder needs are there, whatever types it asks for.
+
+        `except` leaves out what one author wrote. An agent that waits gives
+        its own, so that what it posts doesn't end its wait. An entry outside
+        the link's folder is there whoever wrote it.
       tags: [Log]
       parameters:
         - $ref: '#/components/parameters/LogPath'
+        - $ref: '#/components/parameters/LogType'
+        - $ref: '#/components/parameters/LogExcept'
         - $ref: '#/components/parameters/After'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Prefer'
@@ -849,6 +862,23 @@ components:
       description: Only entries for this file.
       schema:
         $ref: '#/components/schemas/FilePath'
+    LogType:
+      name: type
+      in: query
+      description: Only entries of these types, with commas between them.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items:
+          $ref: '#/components/schemas/EntryType'
+    LogExcept:
+      name: except
+      in: query
+      description: Leave out the entries of this author.
+      schema:
+        $ref: '#/components/schemas/Author'
     At:
       name: at
       in: query

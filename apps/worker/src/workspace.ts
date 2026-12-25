@@ -42,6 +42,7 @@ import {
   type Workspace as WorkspaceView,
   type WriteResult,
   type zAppendRequest,
+  zEntryType,
 } from '@mdplane/contract'
 import { randomString } from './keys.ts'
 import { deliver, pushKey } from './push.ts'
@@ -62,7 +63,13 @@ export type NewLink = {
   name: string | null
   secretHash: string
 }
-export type LogQuery = { path?: string | undefined; after: number; limit: number }
+export type LogQuery = {
+  path?: string | undefined
+  type?: Entry['type'][] | undefined
+  except?: string | undefined
+  after: number
+  limit: number
+}
 // `tasks` holds each file's unfinished tasks, with only as much of each body as the summary
 // shows, and `counts` tallies all of them. Both are empty when the overview is asked for without
 // tasks.
@@ -238,7 +245,7 @@ function etagMatches(header: string, hash: string): boolean {
 // A socket either follows the log for a reader or holds one long poll for the Worker. A poll's
 // socket keeps what the poll asked for, because hibernation drops everything held in memory.
 // `until` is when the Worker will have closed it.
-type Poll = { after: number; path: string | null; until: number }
+type Poll = Omit<LogQuery, 'limit'> & { until: number }
 // `upto` is the last entry to take into account, and `leases` when each running claim ends.
 type TaskQuery = {
   since: number
@@ -458,7 +465,7 @@ export class Workspace extends DurableObject<Env> {
   // no entries and the new head. The Worker answers with the first page that has an entry, or
   // the last one when the wait is up.
   private answer({ socket, folder, poll }: Waiting, entry: Entry): void {
-    const wanted = entry.seq > poll.after && (poll.path === null || entry.path === poll.path)
+    const wanted = this.wants(folder, poll, entry)
     const page: LogPage = {
       entries: wanted ? [visible(entry, folder)] : [],
       cursor: Math.max(poll.after, entry.seq),
@@ -466,6 +473,19 @@ export class Workspace extends DurableObject<Env> {
     }
     socket.send(JSON.stringify(page))
     if (wanted) socket.close(1000, 'Answered')
+  }
+
+  // Whether `page` would have a new entry for this poll.
+  private wants(folder: string | null, poll: Poll, entry: Entry): boolean {
+    const { after, path, type, except } = poll
+    if (entry.seq <= after || (path && entry.path !== path)) return false
+    if (inScope(folder, entry.path)) {
+      return entry.author !== except && (!type || type.includes(entry.type))
+    }
+    if (!type) return true
+    // Nothing else ends a task, so most entries don't have to be looked up.
+    const ends = ['response', 'cancel', 'delete'].includes(entry.type)
+    return ends && this.endsOutside(folder).includes(entry.seq)
   }
 
   // A socket closed here, after its backlog, a revoke or an answer, stays listed until the other
@@ -1153,19 +1173,63 @@ export class Workspace extends DurableObject<Env> {
     return stepsOf(body)[index] ?? ''
   }
 
+  // The entries outside a folder that ended a task which one inside it needs: the response or cancel
+  // that finished it, or the delete that took its file away. Any of them can open the task that
+  // waits, and a link to the folder sees that one stop waiting, so these tell it nothing more.
+  private endsOutside(folder: string | null): number[] {
+    if (folder === null) return []
+    const needed = this.sql
+      .exec<{ task: number; tasks: string }>(`SELECT task, tasks FROM needs`)
+      .toArray()
+      .filter(({ task }) => inScope(folder, this.taskPath(task) ?? ''))
+      .flatMap(({ tasks }): number[] => JSON.parse(tasks))
+    return this.sql
+      .exec<{ seq: number; path: string }>(
+        `SELECT seq, path FROM entries WHERE seq IN (
+           SELECT COALESCE(
+             (SELECT seq FROM entries
+              WHERE ref = task.seq AND type IN (${TURNS}) AND type IN ('response', 'cancel')),
+             (SELECT MIN(seq) FROM entries
+              WHERE path = task.path AND seq > task.seq AND type = 'delete'))
+           FROM json_each(?) AS need JOIN entries AS task ON task.seq = need.value)`,
+        JSON.stringify(needed),
+      )
+      .toArray()
+      .filter(({ path }) => !inScope(folder, path))
+      .map(({ seq }) => seq)
+  }
+
   // A page stops at `limit` entries or LIMITS.pageBytes of their bodies, whichever comes first.
   // Sizes are read first, so no body past the budget is read. Entries outside the folder are sent
-  // as their hashes alone, so their bodies neither count nor leave the database.
-  private page(folder: string | null, path: string | undefined, after: number, limit: number) {
+  // as their hashes alone, so their bodies neither count nor leave the database. A page of some
+  // types has only the ones from `endsOutside`, whatever their type: among entries of one type, even a
+  // hash would say that there is one. A missing hash would say who wrote it, so `except` leaves out
+  // none of them.
+  private page(folder: string | null, { path, type, except, after, limit }: LogQuery) {
     const scope = folder === null ? '' : `${folder}/`
+    const only = `${path ? 'AND path = ?' : ''} ${
+      type
+        ? `AND (seq IN (SELECT value FROM json_each(?))
+             OR (type IN (SELECT value FROM json_each(?)) AND substr(path, 1, ?) = ?))`
+        : ''
+    } ${except ? 'AND NOT (author = ? AND substr(path, 1, ?) = ?)' : ''}`
+    const asked = [
+      ...(path ? [path] : []),
+      ...(type
+        ? [JSON.stringify(this.endsOutside(folder)), JSON.stringify(type), scope.length, scope]
+        : []),
+      ...(except ? [except, scope.length, scope] : []),
+    ]
     const sizes = this.sql
       .exec<{ seq: number; bytes: number }>(
         `SELECT seq, CASE WHEN substr(path, 1, ?) = ? THEN COALESCE(octet_length(body), 0) ELSE 0 END
                 AS bytes
-         FROM entries WHERE seq > ? ${path ? 'AND path = ?' : ''} ORDER BY seq LIMIT ?`,
+         FROM entries WHERE seq > ? ${only} ORDER BY seq LIMIT ?`,
         scope.length,
         scope,
-        ...(path ? [after, path, limit] : [after, limit]),
+        after,
+        ...asked,
+        limit,
       )
       .toArray()
     const fit = fitting(
@@ -1179,15 +1243,17 @@ export class Workspace extends DurableObject<Env> {
         `SELECT seq, at, path, type, author, ref,
                 CASE WHEN substr(path, 1, ?) = ? THEN body END AS body,
                 version, content_hash AS contentHash, prev, hash
-         FROM entries WHERE seq > ? AND seq <= ? ${path ? 'AND path = ?' : ''} ORDER BY seq`,
+         FROM entries WHERE seq > ? AND seq <= ? ${only} ORDER BY seq`,
         scope.length,
         scope,
-        ...(path ? [after, last, path] : [after, last]),
+        after,
+        last,
+        ...asked,
       )
       .toArray()
     const head = this.head()
     // A page that ended before its limit and budget has seen everything up to the head, even
-    // entries the path filter skipped.
+    // entries the filters skipped.
     const cursor = fit === sizes.length && fit < limit ? Math.max(after, head.seq) : last
     return { entries: rows.map((row) => visible(row, folder)), cursor, head }
   }
@@ -1197,7 +1263,7 @@ export class Workspace extends DurableObject<Env> {
     if (!link || (query.path && !inScope(link.folder, query.path))) {
       return { ok: false, problem: NOT_FOUND }
     }
-    return ok(this.page(link.folder, query.path, query.after, query.limit))
+    return ok(this.page(link.folder, query))
   }
 
   search(
@@ -1406,7 +1472,9 @@ export class Workspace extends DurableObject<Env> {
     if (url.pathname === '/wait') {
       return this.wait(link, {
         after,
-        path: url.searchParams.get('path'),
+        path: url.searchParams.get('path') ?? undefined,
+        type: zEntryType.array().optional().parse(url.searchParams.get('type')?.split(',')),
+        except: url.searchParams.get('except') ?? undefined,
         limit: Number(url.searchParams.get('limit')),
         until: Date.now() + Number(url.searchParams.get('wait')) * 1000 + POLL_GRACE_MS,
       })
@@ -1417,7 +1485,7 @@ export class Workspace extends DurableObject<Env> {
     // Sent before any new entry can be sealed, so the backlog and the live stream don't overlap.
     // A connection gets at most one page of the log. When there is more, it closes after that
     // page, and the client reconnects from the last entry it has, as after any drop.
-    const backlog = this.page(link.folder, undefined, after, LIMITS.backlog)
+    const backlog = this.page(link.folder, { after, limit: LIMITS.backlog })
     for (const item of backlog.entries) server.send(JSON.stringify(item))
     if (backlog.cursor < backlog.head.seq) {
       this.end(server, MORE_BACKLOG, 'More to send: reconnect with after set to the last entry')
@@ -1429,10 +1497,10 @@ export class Workspace extends DurableObject<Env> {
   // socket while the Worker holds the request, so the object can sleep until an entry arrives.
   // An object that held the request itself would be billed for every second of the wait.
   private wait(link: Link, { limit, ...poll }: Poll & { limit: number }): Response {
-    if (poll.path !== null && !inScope(link.folder, poll.path)) {
+    if (poll.path && !inScope(link.folder, poll.path)) {
       return new Response(null, { status: 404 })
     }
-    const page = this.page(link.folder, poll.path ?? undefined, poll.after, limit)
+    const page = this.page(link.folder, { ...poll, limit })
     if (page.entries.length > 0) return Response.json(page)
     // Each waiting poll is a socket, and a socket to /live serves any number of readers for less.
     if (this.waiting().length >= LIMITS.polls) return new Response(null, { status: 429 })
