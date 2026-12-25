@@ -145,29 +145,60 @@ export type FileView = {
      */
     since: number;
     /**
-     * The file's tasks, oldest first. When they don't all fit in 100
-     * tasks and 128 KiB of bodies, the unfinished ones come
-     * first, oldest first, then the newest done and cancelled ones.
+     * The file's tasks, oldest first: the 20 that were done or cancelled
+     * last, and the unfinished ones. When those don't all fit in 100
+     * tasks and 128 KiB of their bodies, the oldest are here.
      *
      */
     tasks: Array<TaskView>;
     /**
-     * The file's newest log entries up to `at`, oldest first: at most
-     * 100, and at most 128 KiB of their bodies.
+     * The newest entries of the file's log up to `at` that say what
+     * `tasks` doesn't, oldest first: at most 100, and at most 128 KiB of
+     * their bodies. The newest one about each of `tasks` has a place
+     * before the others. A `task`, a `claim` without a `body` and
+     * whatever led to a finished task's `result` are never here. What was
+     * said about it since can be.
      *
      */
     entries: Array<Entry>;
     /**
-     * What the view leaves out to stay within its limits.
+     * What there was no room for.
      */
     omitted: {
+        /**
+         * How many tasks are missing from `tasks`.
+         */
         tasks: number;
         /**
-         * Older entries, which `GET $URL/log?path={path}&after={since}`
-         * reads.
+         * Whether older entries are missing from `entries`. The file's
+         * log has them.
          *
          */
-        entries: number;
+        entries: boolean;
+    };
+};
+
+export type TaskThread = {
+    path: FilePath;
+    head: Head;
+    task: TaskView;
+    /**
+     * The newest entries that refer to the task, oldest first: at most
+     * 100, and at most 128 KiB of their bodies. A `claim` without a `body`
+     * is never here.
+     *
+     */
+    entries: Array<Entry>;
+    /**
+     * What there was no room for.
+     */
+    omitted: {
+        /**
+         * Whether older entries are missing from `entries`. The file's
+         * log has them.
+         *
+         */
+        entries: boolean;
     };
 };
 
@@ -211,6 +242,13 @@ export type TaskView = {
         done: number;
         total: number;
     };
+    /**
+     * What a finished task came to: the first line of the `response` or
+     * `cancel` that ended it, up to 240 characters. When that's a heading
+     * or a single word, the line after it is here too.
+     *
+     */
+    result: string | null;
 };
 
 export type WriteResult = {
@@ -521,6 +559,11 @@ export type Key = string;
  * The file's path, which may include folders (`release/queue.md`).
  */
 export type FilePath2 = FilePath;
+
+/**
+ * The `seq` of the `task` entry.
+ */
+export type TaskSeq = Seq;
 
 /**
  * Only entries for this file.
@@ -900,6 +943,56 @@ export type WriteFileResponses = {
 };
 
 export type WriteFileResponse = WriteFileResponses[keyof WriteFileResponses];
+
+export type ReadTaskData = {
+    body?: never;
+    path: {
+        /**
+         * The link's tier. It must match the key.
+         */
+        tier: Tier;
+        /**
+         * The workspace ID and the link's secret, joined by a dot.
+         */
+        key: string;
+        /**
+         * The `seq` of the `task` entry.
+         */
+        seq: Seq;
+    };
+    query?: never;
+    url: '/{tier}/{key}/tasks/{seq}';
+};
+
+export type ReadTaskErrors = {
+    /**
+     * The request doesn't match the contract.
+     */
+    400: Problem;
+    /**
+     * No such workspace, link or file, or the key is wrong. Every case gets
+     * the same response.
+     *
+     */
+    404: Problem;
+    /**
+     * Too many requests from this address or link, or too many waiting on
+     * this workspace at once.
+     *
+     */
+    429: Problem;
+};
+
+export type ReadTaskError = ReadTaskErrors[keyof ReadTaskErrors];
+
+export type ReadTaskResponses = {
+    /**
+     * The task and what was said about it.
+     */
+    200: TaskThread;
+};
+
+export type ReadTaskResponse = ReadTaskResponses[keyof ReadTaskResponses];
 
 export type AppendData = {
     body: AppendRequest;

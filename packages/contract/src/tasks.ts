@@ -13,6 +13,24 @@ export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 
   needs?: number[]
 }
 
+// The first line of a text that says something: a task's title, or what a response came to.
+export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''
+
+// The same line, cut to at most `max` characters, but not between the two halves of an emoji.
+export function firstLine(body: string | null, max: number): string {
+  const line = titleOf(body)
+  return line.length > max ? `${line.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : line
+}
+
+// What a finished task came to: the first line of the entry that ended it. Agents are asked to put
+// what matters most there, so another one seldom has to read the rest. A heading or a single word,
+// such as "Done.", says too little, so the line after it comes along.
+export function resultOf(body: string): string {
+  const first = titleOf(body)
+  const more = /^#+ |^\S+$/.test(first) ? titleOf(body.trimStart().slice(first.length)) : ''
+  return firstLine(`${first} ${more}`, 240)
+}
+
 const STEP = '- [ ] '
 // A task's first line is its title, whatever it starts with.
 const isStep = (line: string, i: number) => i > 0 && line.startsWith(STEP)
@@ -99,6 +117,7 @@ export function deriveTasks(
         holder: null,
         leaseExpiresAt: null,
         steps: { done: 0, total: entry.steps ?? stepsOf(entry.body).length },
+        result: null,
       }
       tasks.set(entry.seq, task)
       const needed = entry.needs ?? needsOf(entry.body)
@@ -124,6 +143,7 @@ export function deriveTasks(
       task.holder = null
     } else if (entry.type === 'response' || entry.type === 'cancel') {
       task.status = entry.type === 'response' ? 'done' : 'cancelled'
+      task.result = resultOf(entry.body ?? '')
       task.holder = null
     }
   }
@@ -145,25 +165,10 @@ export function deriveTasks(
 // a log gets close.
 export const LOG_LIMIT = 50_000
 
-// A file view's tasks and its entries each stop at this many items or this many bytes of their
-// bodies, so a view stays small enough to send however busy the file gets.
-export const FILE_VIEW_LIMITS = { tasks: 100, entries: 100, bytes: 131_072 }
-
-// A string's length in UTF-8, as SQLite stores it, so the reader cuts a view where the server
-// does.
-export function utf8Length(text: string): number {
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code < 0xdc00 && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-      bytes += 4
-      i += 1
-    } else bytes += 3
-  }
-  return bytes
-}
+// A file view's tasks and its entries each stop at this many items. The unfinished tasks and the
+// entries also stop at this many bytes of their bodies, so a view stays small enough to send however
+// busy the file gets. Agents pay for all of it before each task, so few of the tasks are finished ones.
+export const FILE_VIEW_LIMITS = { tasks: 100, finished: 20, entries: 100, bytes: 131_072 }
 
 // How many items, taken in order, fit within `count` and `bytes`. The first always fits, so a
 // page of the log always moves on.
@@ -182,26 +187,37 @@ export function fitting(sizes: Iterable<number>, count: number, bytes: number): 
 export const isUnfinished = ({ status }: Pick<TaskView, 'status'>) =>
   status !== 'done' && status !== 'cancelled'
 
-// The tasks a file view shows when they don't all fit: the unfinished ones first, oldest
-// first, since they are the ones to work on, then the newest done and cancelled ones. The server
-// and the reader both use this, so the reader shows what an agent gets. The server passes the
-// sizes of bodies it hasn't read.
-export function pickTasks(
-  tasks: TaskView[],
-  size: (task: TaskView) => number = (task) => utf8Length(task.body),
-): TaskView[] {
-  const ranked = [
-    ...tasks.filter(isUnfinished),
-    ...tasks.filter((task) => !isUnfinished(task)).toReversed(),
-  ]
-  const shown = fitting(ranked.map(size), FILE_VIEW_LIMITS.tasks, FILE_VIEW_LIMITS.bytes)
-  return ranked.slice(0, shown).toSorted((a, b) => a.seq - b.seq)
+// The tasks a file view shows. The ones finished last always have a place, because the view leaves out
+// the entries that say how they ended. One that was added long ago can be the last to finish, so they
+// go by the entry that ended them. The rest is for the unfinished ones, oldest first. `size` says how
+// many bytes a task's body has.
+export function pickTasks<T extends TaskView & { turn: Pick<Entry, 'seq'> }>(
+  tasks: T[],
+  size: (task: T) => number,
+): T[] {
+  const finished = tasks
+    .filter((task) => !isUnfinished(task))
+    .toSorted((a, b) => b.turn.seq - a.turn.seq)
+    .slice(0, FILE_VIEW_LIMITS.finished)
+  const left = tasks.filter(isUnfinished)
+  const room = FILE_VIEW_LIMITS.tasks - finished.length
+  const shown = left.slice(0, fitting(left.map(size), room, FILE_VIEW_LIMITS.bytes))
+  return [...finished, ...shown].toSorted((a, b) => a.seq - b.seq)
 }
 
-// The newest of a file's entries, given oldest first, that a file view shows.
-export function pickEntries(entries: Entry[]): Entry[] {
-  const sizes = entries.toReversed().map((entry) => utf8Length(entry.body ?? ''))
-  return entries.slice(
-    entries.length - fitting(sizes, FILE_VIEW_LIMITS.entries, FILE_VIEW_LIMITS.bytes),
+// The entries of a file, given and returned oldest first, that say what the list of its tasks
+// doesn't. The list has the tasks, who has claimed them and what the finished ones came to, so what
+// led to a result is left out. What was said about it since stays: it can say that the result no
+// longer holds. So does a claim that says something. The landing page picks from its sample with
+// this, and the server asks SQLite for the same ones.
+export function unsaid(entries: Entry[]): Entry[] {
+  const ends = new Map(
+    entries
+      .filter(({ type }) => type === 'response' || type === 'cancel')
+      .map(({ ref, seq }) => [ref, seq]),
+  )
+  return entries.filter(
+    ({ seq, type, ref, body }) =>
+      type !== 'task' && (type !== 'claim' || body !== null) && seq > (ends.get(ref) ?? 0),
   )
 }

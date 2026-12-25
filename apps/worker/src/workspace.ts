@@ -32,9 +32,11 @@ import {
   type SearchResults,
   type TaskCounts,
   type TaskSource,
+  type TaskThread,
   type TaskView,
   type Tier,
   pickTasks,
+  resultOf,
   stepsOf,
   tallyTasks,
   type Workspace as WorkspaceView,
@@ -120,6 +122,9 @@ const SNIPPET_SCAN = 32_768
 const LINK = `id, tier, folder, name, created_at AS createdAt`
 // SQLite uses the index of these only for a query that names them all in the same words.
 const TURNS = `'claim', 'stuck', 'answer', 'response', 'cancel', 'lapse'`
+// The entries that can say more than the list of tasks does, for the index of those. `unsaid` picks
+// the same ones for the landing page.
+const TELLING = `type <> 'task' AND (type <> 'claim' OR body IS NOT NULL)`
 
 const SCHEMA = `
   CREATE TABLE meta (id TEXT NOT NULL, name TEXT, expires_at TEXT);
@@ -197,6 +202,9 @@ const MIGRATIONS = [
      WHERE type = 'claim' AND seq = (
        SELECT MAX(seq) FROM entries WHERE ref = claim.ref AND type IN (${TURNS}))
      ON CONFLICT (task) DO UPDATE SET ends = COALESCE(ends, excluded.ends);`,
+  // 13: an index that leads to what was said about a file or about one of its tasks, so that a view
+  // reads no more than it shows, however much there is.
+  `CREATE INDEX entries_that_tell ON entries (path, ref, seq) WHERE ${TELLING};`,
 ]
 
 // How long a workspace lasts after the last entry someone writes, or null if it's kept.
@@ -239,6 +247,10 @@ type TaskQuery = {
   leases?: Map<number, number> | undefined
   only?: number | undefined
 }
+
+// A task, or null for the file itself, the entry after which to look for what was said about it, and
+// whether the newest of that has a place before anything else.
+type About = [ref: number | null, after: number, first: boolean]
 
 type SocketState = { linkId: string; folder: string | null; poll?: Poll }
 type SocketKind = 'live' | 'poll'
@@ -671,7 +683,7 @@ export class Workspace extends DurableObject<Env> {
     // octet_length() reads a body's size without reading the body. The log doesn't say when a claim
     // was due to end, so only a view of now does.
     const leases = at === undefined ? this.leases() : undefined
-    const all = this.tasks(path, { since, upto, bodyChars: 0, leases })
+    const all = this.turned(path, { since, upto, bodyChars: 0, leases })
     const sizes = new Map(
       this.sql
         .exec<{ seq: number; bytes: number }>(
@@ -687,45 +699,30 @@ export class Workspace extends DurableObject<Env> {
     const shown = pickTasks(all, (task) => sizes.get(task.seq) ?? 0)
     const bodies = new Map(
       this.sql
-        .exec<{ seq: number; body: string }>(
+        .exec<{ seq: number; body: string | null }>(
           `SELECT seq, body FROM entries WHERE seq IN (SELECT value FROM json_each(?))`,
-          JSON.stringify(shown.map((task) => task.seq)),
+          JSON.stringify(shown.flatMap(({ seq, turn }) => [seq, turn.seq])),
         )
         .toArray()
         .map((row) => [row.seq, row.body]),
     )
-    const tasks = shown.map((task) => ({ ...task, body: bodies.get(task.seq) ?? '' }))
-    const { count } = this.sql
-      .exec<{ count: number }>(
-        `SELECT COUNT(*) AS count FROM entries WHERE path = ? AND seq > ? AND seq <= ?`,
-        path,
-        since,
-        upto,
-      )
-      .one()
-    const newest = this.sql
-      .exec<{ seq: number; bytes: number }>(
-        `SELECT seq, COALESCE(octet_length(body), 0) AS bytes FROM entries
-         WHERE path = ? AND seq > ? AND seq <= ? ORDER BY seq DESC LIMIT ?`,
-        path,
-        since,
-        upto,
-        FILE_VIEW_LIMITS.entries,
-      )
-      .toArray()
-    const fit = fitting(
-      newest.map((row) => row.bytes),
-      FILE_VIEW_LIMITS.entries,
-      FILE_VIEW_LIMITS.bytes,
-    )
-    const entries = this.sql
-      .exec<Entry>(
-        `SELECT ${ENTRY} FROM entries WHERE path = ? AND seq >= ? AND seq <= ? ORDER BY seq`,
-        path,
-        newest[fit - 1]?.seq ?? upto + 1,
-        upto,
-      )
-      .toArray()
+    const tasks = shown.map(({ turn, ...task }) => ({
+      ...task,
+      body: bodies.get(task.seq) ?? '',
+      result: isUnfinished(task) ? null : resultOf(bodies.get(turn.seq) ?? ''),
+    }))
+    // What led to a result isn't shown, so a finished task has something to add only after its end. A
+    // long thread about one task doesn't push out the last word on another that's listed: there are
+    // never more tasks in the list than places for entries.
+    const listed = new Set(tasks.map(({ seq }) => seq))
+    const { entries, cut } = this.said(path, upto, [
+      [null, since, false],
+      ...all.map((task): About => [
+        task.seq,
+        isUnfinished(task) ? task.seq : task.turn.seq,
+        listed.has(task.seq),
+      ]),
+    ])
     return ok({
       path,
       at: upto,
@@ -736,8 +733,65 @@ export class Workspace extends DurableObject<Env> {
       since,
       tasks,
       entries,
-      omitted: { tasks: all.length - tasks.length, entries: count - entries.length },
+      omitted: { tasks: all.length - tasks.length, entries: cut },
     })
+  }
+
+  // The newest entries about any of these that a view has room for, oldest first, and whether there
+  // are more. An index leads to them, and for each one it reads at most one more than a view shows:
+  // that's enough to know that something is left out, and a count would read the whole log.
+  private said(path: string, upto: number, about: About[]): { entries: Entry[]; cut: boolean } {
+    const enough = FILE_VIEW_LIMITS.entries + 1
+    const newest = this.sql
+      .exec<{ seq: number; bytes: number }>(
+        `SELECT seq, COALESCE(octet_length(body), 0) AS bytes
+         FROM json_each(?) AS about CROSS JOIN entries AS said
+         WHERE said.seq IN (
+           SELECT seq FROM entries
+           WHERE path = ? AND ref IS about.value ->> 0 AND seq > about.value ->> 1 AND seq <= ?
+             AND ${TELLING}
+           ORDER BY seq DESC LIMIT ?)
+         ORDER BY about.value ->> 2
+                  AND ROW_NUMBER() OVER (PARTITION BY about.key ORDER BY seq DESC) = 1 DESC,
+                  seq DESC
+         LIMIT ?`,
+        JSON.stringify(about),
+        path,
+        upto,
+        enough,
+        enough,
+      )
+      .toArray()
+    const fit = fitting(
+      newest.map((row) => row.bytes),
+      FILE_VIEW_LIMITS.entries,
+      FILE_VIEW_LIMITS.bytes,
+    )
+    const entries = this.sql
+      .exec<Entry>(
+        `SELECT ${ENTRY} FROM entries WHERE seq IN (SELECT value FROM json_each(?)) ORDER BY seq`,
+        JSON.stringify(newest.slice(0, fit).map((row) => row.seq)),
+      )
+      .toArray()
+    return { entries, cut: fit < newest.length }
+  }
+
+  readTask(auth: Auth, seq: number): Result<TaskThread> {
+    const link = this.authorize(auth)
+    if (!link) return { ok: false, problem: NOT_FOUND }
+    const path = this.taskPath(seq)
+    if (path === null || !inScope(link.folder, path)) return { ok: false, problem: NOT_FOUND }
+    const head = this.head()
+    const [task] = this.tasks(path, {
+      since: seq - 1,
+      upto: head.seq,
+      bodyChars: LIMITS.pageBytes,
+      leases: this.leases(),
+      only: seq,
+    })
+    if (!task) return { ok: false, problem: NOT_FOUND }
+    const { entries, cut } = this.said(path, head.seq, [[seq, seq, true]])
+    return ok({ path, head, task, entries, omitted: { entries: cut } })
   }
 
   writeFile(

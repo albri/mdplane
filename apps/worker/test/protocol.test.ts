@@ -8,6 +8,7 @@ import {
   zLogPage,
   zProblem,
   zSearchResults,
+  zTaskThread,
   zWorkspace,
   zWriteResult,
 } from '@mdplane/contract'
@@ -86,6 +87,9 @@ async function logOf(link: string): Promise<Entry[]> {
 const typesOf = async (link: string) => (await logOf(link)).map(({ type }) => type)
 
 const seqOf = async (response: Response) => zAppendResult.parse(await json(response)).entry.seq
+
+const taskStatus = async (link: string, seq: number | string) =>
+  (await call(`${link}/tasks/${seq}`)).status
 
 async function problemCode(response: Response) {
   return zProblem.parse(await json(response)).code
@@ -235,7 +239,63 @@ describe('file bodies', () => {
     const text = await (await call(`${ws.read}/files/queue.md`)).text()
     expect(text.startsWith(BRIEF.trimEnd())).toBe(true)
     expect(text).toMatch(/#2 claimed by codex@ci until \d\d:\d\d UTC: Upgrade CI/)
-    expect(text).toContain('codex@ci, claim on #2')
+    // The task says who has claimed it, so the log doesn't say it again.
+    expect(text).not.toContain('claim on #2')
+  })
+})
+
+describe('one task', () => {
+  test('reads with everything said about it, even after it was finished', async () => {
+    const ws = await withQueue()
+    const add = (entry: Record<string, unknown>) =>
+      append(ws.append, { path: 'queue.md', author: 'codex@ci', ...entry })
+    const { token } = await claimed(ws.append, ws.task, 'codex@ci')
+    const now = await (await call(`${ws.read}/tasks/${ws.task}`)).text()
+    expect(now).toMatch(/- #2 claimed by codex@ci until \d\d:\d\d UTC: Upgrade CI to Node 22\./)
+    await add({ type: 'comment', ref: ws.task, body: 'The cache key changes too.' })
+    await add({ type: 'comment', body: 'About the file.' })
+    await add({ type: 'response', ref: ws.task, token, body: 'Runs on 22.\n\nTwo jobs moved.' })
+    await add({ type: 'comment', ref: ws.task, body: 'Use 22.18, not 22.' })
+
+    const read = (accept: string) =>
+      call(`${ws.read}/tasks/${ws.task}`, { headers: { Accept: accept } })
+    const thread = zTaskThread.parse(await json(await read('application/json')))
+    expect(thread).toMatchObject({
+      path: 'queue.md',
+      task: { seq: 2, status: 'done', body: 'Upgrade CI to Node 22.', result: 'Runs on 22.' },
+    })
+    expect(thread.entries.map((entry) => entry.seq)).toEqual([4, 6, 7])
+    const text = await (await read('text/markdown')).text()
+    expect(text).toContain('- #2 done: Upgrade CI to Node 22. (from lead@devbox)')
+    expect(text).toMatch(/response on #2: Runs on 22\.\n {2}\n {2}Two jobs moved\./)
+    expect(text).toContain('comment on #2: Use 22.18, not 22.')
+    expect(text).not.toContain('About the file.')
+  })
+
+  test('is not there for a link that cannot see it, or an entry that is not a task', async () => {
+    const ws = await withQueue()
+    const { url } = zCreateLinkResult.parse(
+      await json(
+        await call(`${ws.write}/links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier: 'r', folder: 'web' }),
+        }),
+      ),
+    )
+    expect(await taskStatus(ws.read, ws.task)).toBe(200)
+    expect(await taskStatus(new URL(url).pathname, ws.task)).toBe(404)
+    expect(await taskStatus(`${ws.read}x`, ws.task)).toBe(404)
+    expect(await taskStatus(ws.read, 1)).toBe(404)
+    expect(await taskStatus(ws.read, 99)).toBe(404)
+    for (const seq of ['two', '0x2', '2e0', '-2', '%202']) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time says which was let through
+      expect([seq, await taskStatus(ws.read, seq)]).toEqual([seq, 400])
+    }
+
+    const etag = (await call(`${ws.write}/files/queue.md`)).headers.get('ETag') ?? ''
+    await call(`${ws.write}/files/queue.md`, { method: 'DELETE', headers: { 'If-Match': etag } })
+    expect(await taskStatus(ws.read, ws.task)).toBe(404)
   })
 })
 

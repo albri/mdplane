@@ -12,6 +12,7 @@ import {
   blocksOf,
   needsOf,
   proseOf,
+  resultOf,
   verifyChain,
 } from '../src/index.ts'
 
@@ -65,6 +66,30 @@ describe('agent instructions', () => {
     expect(instructions.w).not.toContain('$URL/push')
     for (const path of keyed) {
       expect(instructions.w).toContain(`$URL${path.slice('/{tier}/{key}'.length)}`)
+    }
+  })
+})
+
+describe('what a finished task came to', () => {
+  test.each([
+    ['the first line that says something', '\n\nRuns on 22. \n\nTwo jobs moved.', 'Runs on 22.'],
+    [
+      'a heading with the line after it',
+      '## Summary\n\nRuns on 22.\nHow',
+      '## Summary Runs on 22.',
+    ],
+    ['a single word with the line after it', 'Done.\r\nRuns on 22.\r\nHow', 'Done. Runs on 22.'],
+    ['a single word that is all there is', 'Done.\n', 'Done.'],
+    ['nothing', '', ''],
+  ])('is %s', (_, body, result) => {
+    expect(resultOf(body)).toBe(result)
+  })
+
+  test('is never cut in the middle of an emoji', () => {
+    for (const before of [237, 238, 239]) {
+      const result = resultOf(`${'x'.repeat(before)}🚀🚀🚀`)
+      expect(result).toMatch(/^x+(🚀)?…$/u)
+      expect(result.length).toBeLessThanOrEqual(240)
     }
   })
 })

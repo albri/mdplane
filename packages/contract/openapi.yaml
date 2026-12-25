@@ -218,13 +218,20 @@ paths:
       operationId: readFile
       summary: Read a file
       description: |
-        The body, the file's tasks with their current status, and its newest
-        log entries. `at` shows the file as it was at that sequence number.
-        `Accept: application/json` gets JSON; anything else gets markdown.
+        The body, the file's tasks with their current status, and what the log
+        says besides: about the file, the tasks that are left, and a finished
+        one since it ended. `at` shows the file as it was at that sequence
+        number.
+        `Accept: application/json` gets JSON; anything else gets markdown,
+        where a finished task is one line that says what it came to.
 
-        A view holds at most 100 tasks and 100 entries, and at most 128 KiB
-        of task bodies and 128 KiB of entry bodies, so it stays small however
-        busy the file gets. `omitted` counts what was left out, and
+        A view holds at most 100 tasks: the 20 that were finished last, and
+        the unfinished ones, oldest first, up to 128 KiB of their bodies. It
+        holds at most 100 entries, up to 128 KiB of their bodies, and the
+        newest about each of those tasks comes first. So it follows what's
+        left to do, not how much has been done. `omitted` says what didn't
+        fit.
+        `GET $URL/tasks/{seq}` reads any task, and
         `GET $URL/log?path={path}&after={since}` reads every entry.
       tags: [Files]
       parameters:
@@ -264,32 +271,22 @@ paths:
                     steps:
                       done: 0
                       total: 0
+                    result: null
                 entries:
-                  - seq: 2
-                    at: '2026-11-01T09:01:00.000Z'
+                  - seq: 7
+                    at: '2026-11-01T09:06:00.000Z'
                     path: queue.md
-                    type: task
-                    author: lead@devbox
-                    ref: null
-                    body: Upgrade CI to Node 22 and fix any jobs that fail.
-                    version: null
-                    contentHash: null
-                    prev: 3b8e1d5f9a2c6e0b4d8f3a7c1e5b9d2f6a0c4e8b3d7f1a5c9e2b6d0f4a8c3e7b
-                    hash: a1c5e9b3d7f2a6c0e4b8d1f5a9c3e7b0d4f8a2c6e1b5d9f3a7c0e4b8d2f6a1c5
-                  - seq: 6
-                    at: '2026-11-01T09:04:00.000Z'
-                    path: queue.md
-                    type: claim
+                    type: comment
                     author: codex@ci
                     ref: 2
-                    body: Taking this. Running the test matrix on Node 22.
+                    body: Two jobs pin Node 20. Moving them now.
                     version: null
                     contentHash: null
                     prev: e7b1d5f9a3c8e2b6d0f4a9c3e7b2d6f0a5c9e3b8d2f6a0c4e9b3d7f1a6c0e4b8
                     hash: 5d9f3a7c1e6b0d4f8a2c7e1b5d9f4a8c2e6b1d5f9a3c8e2b6d0f5a9c3e7b1d6f
                 omitted:
                   tasks: 0
-                  entries: 0
+                  entries: false
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':
@@ -374,6 +371,42 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /{tier}/{key}/tasks/{seq}:
+    parameters:
+      - $ref: '#/components/parameters/AnyTier'
+      - $ref: '#/components/parameters/Key'
+      - $ref: '#/components/parameters/TaskSeq'
+    get:
+      operationId: readTask
+      summary: Read one task and what was said about it
+      description: |
+        The task with its current status, and the entries that refer to it,
+        whichever file it's in and however long ago it was finished. A claim
+        that says nothing is left out, since the status says who holds it.
+        It holds the newest 100, up to 128 KiB of their bodies, and `omitted`
+        says whether there are more.
+        `Accept: application/json` gets JSON; anything else gets markdown.
+      tags: [Files]
+      responses:
+        '200':
+          description: The task and what was said about it.
+          headers:
+            ETag:
+              $ref: '#/components/headers/HeadETag'
+          content:
+            text/markdown:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskThread'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -803,6 +836,13 @@ components:
       description: The file's path, which may include folders (`release/queue.md`).
       schema:
         $ref: '#/components/schemas/FilePath'
+    TaskSeq:
+      name: seq
+      in: path
+      required: true
+      description: The `seq` of the `task` entry.
+      schema:
+        $ref: '#/components/schemas/Seq'
     LogPath:
       name: path
       in: query
@@ -1187,38 +1227,74 @@ components:
           type: array
           maxItems: 100
           description: |
-            The file's tasks, oldest first. When they don't all fit in 100
-            tasks and 128 KiB of bodies, the unfinished ones come
-            first, oldest first, then the newest done and cancelled ones.
+            The file's tasks, oldest first: the 20 that were done or cancelled
+            last, and the unfinished ones. When those don't all fit in 100
+            tasks and 128 KiB of their bodies, the oldest are here.
           items:
             $ref: '#/components/schemas/TaskView'
         entries:
           type: array
           maxItems: 100
           description: |
-            The file's newest log entries up to `at`, oldest first: at most
-            100, and at most 128 KiB of their bodies.
+            The newest entries of the file's log up to `at` that say what
+            `tasks` doesn't, oldest first: at most 100, and at most 128 KiB of
+            their bodies. The newest one about each of `tasks` has a place
+            before the others. A `task`, a `claim` without a `body` and
+            whatever led to a finished task's `result` are never here. What was
+            said about it since can be.
           items:
             $ref: '#/components/schemas/Entry'
         omitted:
           type: object
           additionalProperties: false
           required: [tasks, entries]
-          description: What the view leaves out to stay within its limits.
+          description: What there was no room for.
           properties:
             tasks:
               type: integer
               minimum: 0
+              description: How many tasks are missing from `tasks`.
             entries:
-              type: integer
-              minimum: 0
+              type: boolean
               description: |
-                Older entries, which `GET $URL/log?path={path}&after={since}`
-                reads.
+                Whether older entries are missing from `entries`. The file's
+                log has them.
+    TaskThread:
+      type: object
+      additionalProperties: false
+      required: [path, head, task, entries, omitted]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        head:
+          $ref: '#/components/schemas/Head'
+        task:
+          $ref: '#/components/schemas/TaskView'
+        entries:
+          type: array
+          maxItems: 100
+          description: |
+            The newest entries that refer to the task, oldest first: at most
+            100, and at most 128 KiB of their bodies. A `claim` without a `body`
+            is never here.
+          items:
+            $ref: '#/components/schemas/Entry'
+        omitted:
+          type: object
+          additionalProperties: false
+          required: [entries]
+          description: What there was no room for.
+          properties:
+            entries:
+              type: boolean
+              description: |
+                Whether older entries are missing from `entries`. The file's
+                log has them.
     TaskView:
       type: object
       additionalProperties: false
-      required: [seq, author, body, createdAt, status, waitingFor, holder, leaseExpiresAt, steps]
+      required:
+        [seq, author, body, createdAt, status, waitingFor, holder, leaseExpiresAt, steps, result]
       properties:
         seq:
           $ref: '#/components/schemas/Seq'
@@ -1269,6 +1345,12 @@ components:
             total:
               type: integer
               minimum: 0
+        result:
+          type: [string, 'null']
+          description: |
+            What a finished task came to: the first line of the `response` or
+            `cancel` that ended it, up to 240 characters. When that's a heading
+            or a single word, the line after it is here too.
     WriteResult:
       type: object
       additionalProperties: false
