@@ -7,12 +7,23 @@ import {
   zProblem,
   zWorkspace,
 } from '@mdplane/contract'
-import { runDurableObjectAlarm } from 'cloudflare:test'
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 import config from '../wrangler.jsonc?raw'
-import { append, call, createWorkspace, expire, json, ORIGIN, writeFile } from './helpers.ts'
+import {
+  age,
+  append,
+  call,
+  createWorkspace,
+  expire,
+  json,
+  ORIGIN,
+  rollBack,
+  withVars,
+  writeFile,
+} from './helpers.ts'
 
 const MADE_UP = 'wk_AAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
 
@@ -337,6 +348,22 @@ describe('paths', () => {
   })
 })
 
+const HOUR = 60
+const LIFETIME = 72 * HOUR * 60_000
+
+async function endOf(ws: { id: string; read: string }) {
+  const response = await call(ws.read, { headers: { Accept: 'application/json' } })
+  return Date.parse(zWorkspace.parse(await json(response)).expiresAt ?? '')
+}
+const alarmOf = (id: string) =>
+  runInDurableObject(env.WORKSPACES.getByName(id), (_, state) => state.storage.getAlarm())
+const isGone = async (id: string) =>
+  runInDurableObject(
+    env.WORKSPACES.getByName(id),
+    (_, { storage }) =>
+      storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE name = 'entries'`).toArray().length === 0,
+  )
+
 describe('expiry', () => {
   test('ends a workspace when it is due, even before the alarm runs', async () => {
     const ws = await createWorkspace()
@@ -359,6 +386,91 @@ describe('expiry', () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true)
     expect((await call(`${ws.read}/files/queue.md`)).status).toBe(404)
     expect((await call(ws.write)).status).toBe(404)
+  })
+
+  test('is counted from the last entry someone wrote', async () => {
+    const ws = await createWorkspace()
+    const stub = env.WORKSPACES.getByName(ws.id)
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    await age(ws.id, 71 * HOUR)
+    const comment = { path: 'queue.md', type: 'comment', author: 'a', body: 'Still going.' }
+    const { entry } = zAppendResult.parse(await json(await append(ws.append, comment)))
+    expect(await endOf(ws)).toBe(Date.parse(entry.at) + LIFETIME)
+
+    // The alarm set when it was made finds that it goes on, and is set again for the new end.
+    await age(ws.id, 2 * HOUR)
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+    expect((await call(`${ws.read}/files/queue.md`)).status).toBe(200)
+    const end = await endOf(ws)
+    expect(end).toBeLessThan(Date.now() + LIFETIME - 119 * 60_000)
+    expect(await alarmOf(ws.id)).toBe(end)
+
+    await age(ws.id, 70 * HOUR)
+    expect((await call(ws.read)).status).toBe(404)
+    await runDurableObjectAlarm(stub)
+    expect(await isGone(ws.id)).toBe(true)
+  })
+
+  test('is not put off by reading, by renewing a claim or by a claim that runs out', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await createWorkspace()
+      await writeFile(ws.write, 'queue.md', 'Brief\n')
+      const post = async (entry: Record<string, unknown>) =>
+        zAppendResult.parse(
+          await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
+        )
+      const task = (await post({ type: 'task', body: 'One.' })).entry.seq
+      const claimed = await post({ type: 'claim', ref: task })
+      const token = claimed.lease?.token
+      const end = Date.parse(claimed.entry.at) + LIFETIME
+
+      await age(ws.id, 5)
+      await post({ type: 'claim', ref: task, token })
+      await age(ws.id, 5)
+      await post({ type: 'claim', ref: task, token, body: 'Still on it.' })
+      expect(await endOf(ws)).toBe(end - 10 * 60_000)
+
+      await age(ws.id, 11)
+      await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
+      const log = zLogPage.parse(await json(await call(`${ws.read}/log`)))
+      expect(log.entries.at(-1)).toMatchObject({ type: 'lapse' })
+      expect(await endOf(ws)).toBe(end - 21 * 60_000)
+
+      // Taking the task up again is work, whoever does it.
+      const again = await post({ type: 'claim', ref: task })
+      expect(await endOf(ws)).toBe(Date.parse(again.entry.at) + LIFETIME)
+      // So is taking it over with the token that its holder passed on.
+      await age(ws.id, 5)
+      const taken = await post({ type: 'claim', author: 'b', ref: task, token: again.lease?.token })
+      expect(await endOf(ws)).toBe(Date.parse(taken.entry.at) + LIFETIME)
+    })
+  })
+
+  test('is put off for a workspace from before entries counted, once it is used', async () => {
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    await age(ws.id, 71 * HOUR)
+    const comment = { path: 'queue.md', type: 'comment', author: 'a', body: 'Still going.' }
+    await append(ws.append, comment)
+    await rollBack(ws.id, 10)
+    // Its alarm is the first to use it after the deploy.
+    await age(ws.id, 2 * HOUR)
+    await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
+    expect((await append(ws.append, comment)).status).toBe(201)
+  })
+
+  test('never comes to a workspace that is kept', async () => {
+    // One had an end until now, and the other is made to be kept.
+    const due = await createWorkspace()
+    let kept = due
+    await withVars({ WORKSPACE_TTL_HOURS: '0' }, async () => {
+      kept = await createWorkspace()
+      await expire(due.id)
+      expect((await call(due.read)).status).toBe(200)
+    })
+    await expire(kept.id)
+    expect((await call(kept.read)).status).toBe(200)
+    expect(await endOf(kept)).toBeNaN()
   })
 })
 

@@ -47,7 +47,10 @@ export type Session = {
   answer?: ((task: Task, author: string, body: string) => Promise<void>) | undefined
   // The name on the link, which is all it can sign as.
   person?: string | null
+  // When the workspace deletes itself if nobody writes in it before then. A link to one folder can't
+  // see every entry that puts this off, so `end` asks the server again.
   expiresAt: string | null
+  end?: () => Promise<string | null>
   timeZone?: string
 }
 

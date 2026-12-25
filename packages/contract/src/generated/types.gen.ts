@@ -83,10 +83,18 @@ export type CreateWorkspaceRequest = {
     name?: string;
 };
 
+/**
+ * When the workspace is deleted if nobody writes in it before then, or
+ * null if it's kept. Every entry someone writes moves it on, except a
+ * claim that only renews one.
+ *
+ */
+export type ExpiresAt = string | null;
+
 export type CreateWorkspaceResponse = {
     id: WorkspaceId;
     name: string | null;
-    expiresAt: string | null;
+    expiresAt: ExpiresAt;
     links: {
         read: string;
         append: string;
@@ -97,7 +105,7 @@ export type CreateWorkspaceResponse = {
 export type Workspace = {
     id: WorkspaceId;
     name: string | null;
-    expiresAt: string | null;
+    expiresAt: ExpiresAt;
     link: Link;
     head: Head;
     /**

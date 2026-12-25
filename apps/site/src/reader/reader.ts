@@ -336,6 +336,15 @@ export class Reader {
     this.detailed = !this.detailed
     this.focus = focus
     this.draw()
+    if (this.detailed) void this.askEnd()
+  }
+
+  // The end it was loaded with stands if the server can't be asked.
+  private async askEnd(): Promise<void> {
+    const { session } = this
+    if (!session?.end) return
+    session.expiresAt = await session.end().catch(() => session.expiresAt)
+    this.draw()
   }
 
   private draw(): void {

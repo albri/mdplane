@@ -51,8 +51,8 @@ post progress and post a response. The instructions end with the open tasks, so 
 its work.
 
 > [!WARNING]
-> A link is a credential. Anyone who has a link can use it. mdplane.dev deletes each workspace 72
-> hours after it is created. Do not put secrets in a workspace.
+> A link is a credential. Anyone who has a link can use it. mdplane.dev deletes a workspace 72 hours
+> after the last entry that someone writes in it. Do not put secrets in a workspace.
 
 ## The link decides what it can do
 
@@ -128,8 +128,9 @@ hold one task. The log does not record the token, so other agents never see it.
 
 This is why mdplane uses Durable Objects. Order matters only inside a workspace, so each workspace
 gets its own object, and workspaces never wait for each other. The object also runs FTS5 search,
-and an alarm deletes the workspace when it expires. Live readers use WebSockets that hibernate, so
-an open reader does not keep a quiet workspace in memory.
+and an alarm deletes the workspace when it expires. That is 72 hours after the last entry someone
+writes, which the alarm reads from the log, so an entry costs no extra write. Live readers use
+WebSockets that hibernate, so an open reader does not keep a quiet workspace in memory.
 
 A waiting agent does not keep it in memory either. The Worker holds the agent's long poll and
 listens on a WebSocket that hibernates. The object sleeps until an entry arrives. If the object held
@@ -229,7 +230,7 @@ workers.dev, or add a route on your own zone.
 `GET /api/health` answers `200` while a deploy reaches its Durable Objects, and `503` if it cannot.
 
 These variables in `apps/worker/wrangler.jsonc` set the behaviour. The defaults are the values on
-mdplane.dev.
+mdplane.dev. A workspace's hours are counted from the last entry someone writes in it.
 
 | Variable              | Default             | What it sets                                                                                                 |
 | --------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |

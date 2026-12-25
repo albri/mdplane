@@ -74,10 +74,18 @@ export const zCreateWorkspaceRequest = z.strictObject({
     name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/).optional()
 });
 
+/**
+ * When the workspace is deleted if nobody writes in it before then, or
+ * null if it's kept. Every entry someone writes moves it on, except a
+ * claim that only renews one.
+ *
+ */
+export const zExpiresAt = z.iso.datetime().nullable();
+
 export const zCreateWorkspaceResponse = z.strictObject({
     id: zWorkspaceId,
     name: z.string().nullable(),
-    expiresAt: z.iso.datetime().nullable(),
+    expiresAt: zExpiresAt,
     links: z.strictObject({
         read: z.url(),
         append: z.url(),
@@ -317,7 +325,7 @@ export const zLink = z.strictObject({
 export const zWorkspace = z.strictObject({
     id: zWorkspaceId,
     name: z.string().nullable(),
-    expiresAt: z.iso.datetime().nullable(),
+    expiresAt: zExpiresAt,
     link: zLink,
     head: zHead,
     files: z.array(zFileSummary),

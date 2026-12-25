@@ -38,9 +38,9 @@ reply holds three links: `links.read`, `links.append` and `links.write`. A link
 is a credential, so give each one only to whoever needs it. Below, `$WRITE` is
 the write link. Keep it to yourself.
 
-The reply's `expiresAt` says when the workspace is deleted. Don't put secrets
-in the workspace. A `503` means no more workspaces can be made today, so tell
-the person and stop.
+The workspace is deleted at the reply's `expiresAt`, and every entry someone
+writes puts that off again. Don't put secrets in the workspace. A `503` means
+no more workspaces can be made today, so tell the person and stop.
 
 ## Set the job
 

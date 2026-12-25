@@ -100,7 +100,7 @@ async function workspaceWith(...paths: string[]) {
     expect(response.status).toBe(201)
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the append's own tests check it
     return (await json(response)) as {
-      entry: { seq: number }
+      entry: { seq: number; at: string }
       lease: { token: string; expiresAt: string } | null
     }
   }
@@ -439,20 +439,20 @@ describe('news by push', () => {
 describe('the alarm', () => {
   test('comes for whichever is first, a claim running out, news or the end', async () => {
     const ws = await workspaceWith('queue.md')
-    const end = await alarmAt(ws.id)
-    expect(end).toBeGreaterThan(Date.now() + 71 * 60 * 60 * 1000)
+    expect(await alarmAt(ws.id)).toBeGreaterThan(Date.now() + 71 * 60 * 60 * 1000)
     const { entry } = await ws.post('task', 'queue.md', { body: 'One.' })
     const { lease } = await ws.post('claim', 'queue.md', { ref: entry.seq })
     // The log says when it runs out, whether or not there is a browser to tell.
     expect(await alarmAt(ws.id)).toBe(Date.parse(lease?.expiresAt ?? ''))
 
     await subscribe(ws.read)
-    await ws.post('response', 'queue.md', { ref: entry.seq, token: lease?.token, body: 'Done.' })
+    const done = { ref: entry.seq, token: lease?.token, body: 'Done.' }
+    const { entry: last } = await ws.post('response', 'queue.md', done)
     // The claim is over, so the news is next, once it has settled.
     expect(await alarmAt(ws.id)).toBeGreaterThan(Date.now() + 10_000)
     expect(await alarmAt(ws.id)).toBeLessThan(Date.now() + 60_000)
     await alarm(ws.id)
-    expect(await alarmAt(ws.id)).toBe(end)
+    expect(await alarmAt(ws.id)).toBe(Date.parse(last.at) + 72 * 60 * 60 * 1000)
     expect((await call(ws.read)).status).toBe(200)
   })
 

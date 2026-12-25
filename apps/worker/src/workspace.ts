@@ -119,6 +119,8 @@ const SUMMARY_CHARS = 240
 // gets a snippet of the body's opening.
 const SNIPPET_SCAN = 32_768
 const LINK = `id, tier, folder, name, created_at AS createdAt`
+// SQLite uses the index of these only for a query that names them all in the same words.
+const TURNS = `'claim', 'stuck', 'answer', 'response', 'cancel', 'lapse'`
 
 const SCHEMA = `
   CREATE TABLE meta (id TEXT NOT NULL, name TEXT, expires_at TEXT);
@@ -180,7 +182,17 @@ const MIGRATIONS = [
   // 10: when each claim runs out. From here on a claim that's over has no row. One that was running
   // before this has no end, so nothing says when it runs out.
   `ALTER TABLE leases ADD COLUMN ends INTEGER;`,
+  // 11: the entries that say where a task stands, so that finding its newest one reads no others.
+  // That one also says whether the task is finished, which had an index of its own.
+  `CREATE INDEX entries_that_turn ON entries (ref, seq) WHERE type IN (${TURNS});
+   DROP INDEX entries_that_close;`,
 ]
+
+// How long a workspace lasts after the last entry someone writes, or null if it's kept.
+export function lifetimeMs(env: Env): number | null {
+  const hours = Number(env.WORKSPACE_TTL_HOURS)
+  return hours > 0 ? hours * 3_600_000 : null
+}
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const newClaimToken = () => randomString(20)
@@ -288,6 +300,8 @@ export class Workspace extends DurableObject<Env> {
     if (time < Infinity) void this.ctx.storage.setAlarm(time)
   }
 
+  // An entry moves the workspace's end but not its alarm, so an alarm set for an end that has moved
+  // finds time left, and is set again for the new one.
   override async alarm(): Promise<void> {
     if (!this.created()) return
     const { expiresAt } = this.meta()
@@ -300,12 +314,40 @@ export class Workspace extends DurableObject<Env> {
     this.exists = false
   }
 
-  private meta() {
-    return this.sql
-      .exec<{ id: string; name: string | null; expiresAt: string | null }>(
-        `SELECT id, name, expires_at AS expiresAt FROM meta`,
+  private meta(): { id: string; name: string | null; expiresAt: string | null } {
+    const { first, ...meta } = this.sql
+      .exec<{ id: string; name: string | null; first: string | null }>(
+        `SELECT id, name, expires_at AS first FROM meta`,
       )
       .one()
+    return { ...meta, expiresAt: first === null ? null : this.endsAt(first) }
+  }
+
+  // A workspace lasts for its lifetime after the last thing someone wrote in it, and at least until
+  // `first`, the end it was made with. The log says when that was, so an entry costs no other write.
+  private endsAt(first: string): string | null {
+    const lifetime = lifetimeMs(this.env)
+    if (lifetime === null) return null
+    const wrote = this.lastWritten()
+    const end = wrote === null ? first : new Date(Date.parse(wrote) + lifetime).toISOString()
+    return end > first ? end : first
+  }
+
+  // When someone last wrote something. The workspace's own entries don't count, and neither does a
+  // renewed claim, or a script that someone forgot could keep a workspace for good.
+  private lastWritten(): string | null {
+    const [last] = this.sql
+      .exec<{ at: string }>(
+        `SELECT at FROM entries AS entry
+         WHERE type != 'lapse' AND NOT (type = 'claim' AND EXISTS (
+           SELECT 1 FROM entries AS before
+           WHERE type = 'claim' AND author = entry.author AND seq = (
+             SELECT MAX(seq) FROM entries
+             WHERE ref = entry.ref AND seq < entry.seq AND type IN (${TURNS}))))
+         ORDER BY seq DESC LIMIT 1`,
+      )
+      .toArray()
+    return last?.at ?? null
   }
 
   // Every way a link can fail to authorise ends in the same NOT_FOUND.
@@ -501,14 +543,16 @@ export class Workspace extends DurableObject<Env> {
 
   private unfinished(seq: number, upto = Number.MAX_SAFE_INTEGER): boolean {
     if (this.taskPath(seq, upto) === null) return false
-    const closed = this.sql
-      .exec(
-        `SELECT 1 FROM entries WHERE ref = ? AND type IN ('response', 'cancel') AND seq <= ?`,
+    // Nothing but a comment can follow the entry that finishes a task.
+    const [last] = this.sql
+      .exec<{ type: string }>(
+        `SELECT type FROM entries WHERE ref = ? AND seq <= ? AND type IN (${TURNS})
+         ORDER BY seq DESC LIMIT 1`,
         seq,
         upto,
       )
       .toArray()
-    return closed.length === 0
+    return last?.type !== 'response' && last?.type !== 'cancel'
   }
 
   private taskRows(path: string, since: number, upto: number, bodyChars: number): TaskSource[] {
