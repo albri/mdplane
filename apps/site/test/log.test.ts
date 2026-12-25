@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { type Entry, fitting, GENESIS } from '@mdplane/contract/core'
+import { zReadLogQuery } from '@mdplane/contract'
+import { type Entry, fitting, GENESIS, LOG_LIMIT } from '@mdplane/contract/core'
 import { readLog } from '../src/api.ts'
 
 // A made-up link; the requests never leave the test.
@@ -38,8 +39,11 @@ beforeEach(() => {
   mostOpen = 0
   vi.stubGlobal('fetch', async (url: string) => {
     const params = new URL(url).searchParams
-    const after = Number(params.get('after'))
-    const limit = Number(params.get('limit'))
+    // Refuses a page longer than the contract allows, as the server would.
+    const { after, limit } = zReadLogQuery.parse({
+      after: Number(params.get('after')),
+      limit: Number(params.get('limit')),
+    })
     asked.push(after)
     mostOpen = Math.max(mostOpen, ++open)
     await new Promise((resolve) => setTimeout(resolve, 1))
@@ -61,11 +65,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('reads a long log in spans of 500 asked for at once, and joins them in order', async () => {
-  log = range(1, 1234).map((seq) => entry(seq))
+test('reads a long log in spans of 1,500 asked for at once, and joins them in order', async () => {
+  log = range(1, 3456).map((seq) => entry(seq))
   const items = await readLog(BASE)
-  expect(items.map((e) => e.seq)).toEqual(range(1, 1234))
-  expect(asked).toEqual([0, 500, 1000])
+  expect(items.map((e) => e.seq)).toEqual(range(1, 3456))
+  expect(asked).toEqual([0, 1500, 3000])
   // The first page says where the head is; the other two are then in flight together.
   expect(mostOpen).toBe(2)
 })
@@ -75,6 +79,13 @@ test('carries on from where a page stopped short of its limit', async () => {
   pageBytes = 4000
   const items = await readLog(BASE)
   expect(items.map((e) => e.seq)).toEqual(range(1, 1200))
+})
+
+// A link may make 300 requests a minute, and someone may reload the page or have it open twice.
+test('reads a full log in few enough requests to open it several times a minute', async () => {
+  log = range(1, LOG_LIMIT).map((seq) => entry(seq))
+  expect(await readLog(BASE)).toHaveLength(LOG_LIMIT)
+  expect(asked.length).toBeLessThan(40)
 })
 
 test('reads in order when the spans do not join up', async () => {

@@ -21,6 +21,7 @@ import {
   type Lease,
   type Link,
   type LiveClose,
+  LOG_LIMIT,
   type LogItem,
   type LogPage,
   needsOf,
@@ -75,7 +76,7 @@ export type Overview = {
 // entries a new live connection is sent before it is asked to reconnect for the rest.
 export const LIMITS = {
   files: 100,
-  entries: 10_000,
+  entries: LOG_LIMIT,
   links: 50,
   polls: 20,
   sockets: 100,

@@ -136,7 +136,7 @@ listens on a WebSocket that hibernates. The object sleeps until an entry arrives
 the poll, one agent that waits all day would use 85% of the Durable Object time that Cloudflare's
 free plan gives each day.
 
-Limits keep each object small and its cost low. A workspace holds at most 100 files, 10,000 entries
+Limits keep each object small and its cost low. A workspace holds at most 100 files, 50,000 entries
 and 50 links. A file read shows the newest 100 entries, up to 128 KB of their bodies. Read the rest
 from `/log`, one page at a time.
 
@@ -231,13 +231,13 @@ workers.dev, or add a route on your own zone.
 These variables in `apps/worker/wrangler.jsonc` set the behaviour. The defaults are the values on
 mdplane.dev.
 
-| Variable              | Default           | What it sets                                                                                                 |
-| --------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `WORKSPACE_TTL_HOURS` | `72`              | How long a workspace lasts. `0` keeps workspaces.                                                            |
-| `LEASE_SECONDS`       | `600`             | How long a claim holds a task.                                                                               |
-| `WORKSPACE_MAX_BYTES` | `8388608` (8 MiB) | The text a workspace can hold: each entry body and each distinct version of a file body. `0` means no limit. |
-| `CREATE_DAILY_LIMIT`  | `100`             | How many workspaces the service creates in a UTC day. `0` means no limit.                                    |
-| `CREATE_ENABLED`      | `true`            | Any other value stops new workspaces. Links to existing workspaces still work.                               |
+| Variable              | Default             | What it sets                                                                                                 |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `WORKSPACE_TTL_HOURS` | `72`                | How long a workspace lasts. `0` keeps workspaces.                                                            |
+| `LEASE_SECONDS`       | `600`               | How long a claim holds a task.                                                                               |
+| `WORKSPACE_MAX_BYTES` | `16777216` (16 MiB) | The text a workspace can hold: each entry body and each distinct version of a file body. `0` means no limit. |
+| `CREATE_DAILY_LIMIT`  | `100`               | How many workspaces the service creates in a UTC day. `0` means no limit.                                    |
+| `CREATE_ENABLED`      | `true`              | Any other value stops new workspaces. Links to existing workspaces still work.                               |
 
 Push notifications are off until the Worker has a key to sign them with. Make one and save it as a
 secret:

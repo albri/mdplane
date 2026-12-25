@@ -120,6 +120,24 @@ describe('creating workspaces', () => {
 
 const BUDGET = 40_000
 
+describe('the size of a workspace', () => {
+  // Dozens of agents add up to 570 entries an hour, of about 320 bytes each.
+  test('leaves room for 72 hours of a busy job', async () => {
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO entries SELECT ?, at, path, 'comment', author, NULL, 'Last.', NULL, NULL, prev, hash
+         FROM entries WHERE seq = 1`,
+        72 * 570,
+      )
+      state.storage.sql.exec(`UPDATE meta SET bytes = ?`, 72 * 570 * 320)
+    })
+    const comment = { path: 'queue.md', type: 'comment', author: 'a', body: 'Still going.' }
+    expect((await append(ws.append, comment)).status).toBe(201)
+  })
+})
+
 describe('the text budget', () => {
   test('refuses an entry that would take a workspace over it', async () => {
     await withVars({ WORKSPACE_MAX_BYTES: String(BUDGET) }, async () => {

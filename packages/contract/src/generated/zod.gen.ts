@@ -434,7 +434,7 @@ export const zAt = z.int().gte(1);
  */
 export const zAfter = z.int().gte(0).default(0);
 
-export const zLimit = z.int().gte(1).lte(500).default(100);
+export const zLimit = z.int().gte(1).lte(1500).default(100);
 
 /**
  * `wait=N` (RFC 7240) waits up to N seconds, at most 25, for a new entry.
@@ -559,7 +559,7 @@ export const zReadLogPath = z.object({
 export const zReadLogQuery = z.object({
     path: zFilePath.optional(),
     after: z.int().gte(0).optional().default(0),
-    limit: z.int().gte(1).lte(500).optional().default(100)
+    limit: z.int().gte(1).lte(1500).optional().default(100)
 });
 
 /**

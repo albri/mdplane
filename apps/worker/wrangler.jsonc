@@ -57,7 +57,7 @@
     "LEASE_SECONDS": "600",
     // The text a workspace may hold: every entry's body and every distinct version of a file
     // body. 0 means no limit.
-    "WORKSPACE_MAX_BYTES": "8388608",
+    "WORKSPACE_MAX_BYTES": "16777216",
     // Anything but "true" stops new workspaces from being made. Existing links keep working.
     "CREATE_ENABLED": "true",
     // New workspaces a day across the service, counted in UTC. 0 means no limit.
@@ -103,7 +103,7 @@
       "vars": {
         "WORKSPACE_TTL_HOURS": "72",
         "LEASE_SECONDS": "600",
-        "WORKSPACE_MAX_BYTES": "8388608",
+        "WORKSPACE_MAX_BYTES": "16777216",
         "CREATE_ENABLED": "true",
         "CREATE_DAILY_LIMIT": "100",
         "ENVIRONMENT": "preview",
@@ -151,7 +151,7 @@
       "vars": {
         "WORKSPACE_TTL_HOURS": "72",
         "LEASE_SECONDS": "600",
-        "WORKSPACE_MAX_BYTES": "8388608",
+        "WORKSPACE_MAX_BYTES": "16777216",
         "CREATE_ENABLED": "true",
         "CREATE_DAILY_LIMIT": "100",
         "ENVIRONMENT": "production",

@@ -151,6 +151,10 @@ export function deriveTasks(
   return [...tasks.values()]
 }
 
+// The most entries a workspace's log holds. The server refuses the next one, and the reader says when
+// a log gets close.
+export const LOG_LIMIT = 50_000
+
 // A file view's tasks and its entries each stop at this many items or this many bytes of their
 // bodies, so a view stays small enough to send however busy the file gets.
 export const FILE_VIEW_LIMITS = { tasks: 100, entries: 100, bytes: 131_072 }
