@@ -5,6 +5,7 @@ import {
   renderFile,
   renderInstructions,
   renderStart,
+  renderTask,
   type Tier,
   zAppendRequest,
   zCreateLinkRequest,
@@ -18,6 +19,7 @@ import {
   zReadFileQuery,
   zReadLogQuery,
   zSearchQuery,
+  zSeq,
 } from '@mdplane/contract'
 import { type Context, Hono } from 'hono'
 import {
@@ -114,10 +116,12 @@ app.onError((error) => {
 
 // Query strings are text; the contract's schemas expect numbers for these.
 const INTEGER_PARAMS = new Set(['after', 'limit', 'at'])
+// Digits alone, since Number() reads 0x10 and 1e2 too.
+const integer = (text: string) => (/^\d{1,15}$/.test(text) ? Number(text) : text)
 function query(c: Context<App>): Record<string, string | number> {
   const out: Record<string, string | number> = {}
   for (const [name, value] of Object.entries(c.req.query())) {
-    out[name] = INTEGER_PARAMS.has(name) && /^\d{1,15}$/.test(value) ? Number(value) : value
+    out[name] = INTEGER_PARAMS.has(name) ? integer(value) : value
   }
   return out
 }
@@ -387,6 +391,24 @@ app.delete(
     if (!path.success) return invalidFrom(path.error)
     const result = await stub.deleteFile(auth, path.data, c.req.header('If-Match'))
     return respond(result, (value) => c.json(value))
+  }),
+)
+
+app.get(
+  '/:tier/:key/tasks/:seq',
+  keyed(ALL, async (c, { stub, auth }) => {
+    const seq = zSeq.safeParse(integer(c.req.param('seq') ?? ''))
+    if (!seq.success) return invalidFrom(seq.error)
+    const result = await stub.readTask(auth, seq.data)
+    return respond(result, (thread) => {
+      const headers = { ETag: `"${thread.head.hash}"`, Vary: 'Accept' }
+      const type = negotiate(c.req.header('Accept'), ['text/markdown', 'application/json'])
+      if (type === 'application/json') return c.json(thread, 200, headers)
+      return c.body(renderTask(thread), 200, {
+        ...headers,
+        'Content-Type': 'text/markdown; charset=utf-8',
+      })
+    })
   }),
 )
 

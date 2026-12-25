@@ -1,7 +1,7 @@
 // What is worth calling someone back for. The server uses this for push notifications and the
 // reader for the ones a page makes itself, so both say the same thing.
 import type { Entry, TaskView } from './generated/types.gen.ts'
-import { isUnfinished, questionOf } from './tasks.ts'
+import { isUnfinished, questionOf, titleOf } from './tasks.ts'
 
 // A task with the entry that put it where it is: the one that added it, the claim that took it, the
 // stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
@@ -18,9 +18,6 @@ export type PushMessage = { id: string; name: string; text: string; greeting?: t
 // What turning notifications on sends at once, to show that they arrive.
 export const GREETING =
   "Notifications are on. You'll hear when the work is done, an agent is stuck or a claim runs out."
-
-// A task's first line, which is what its card and its thread are headed with.
-export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)[0]?.trimEnd() ?? ''
 
 // Whether no agent can take a task further. With only these left, the waiting ones wait for a stuck
 // one.

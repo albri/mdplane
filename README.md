@@ -142,8 +142,9 @@ the poll, one agent that waits all day would use 85% of the Durable Object time 
 free plan gives each day.
 
 Limits keep each object small and its cost low. A workspace holds at most 100 files, 50,000 entries
-and 50 links. A file read shows the newest 100 entries, up to 128 KB of their bodies. Read the rest
-from `/log`, one page at a time.
+and 50 links. A file read follows what is left to do, not how much has been done: a finished task is
+one line that says what it came to, for the 20 finished last. `/tasks/{seq}` reads all of one, and `/log`
+reads everything, one page at a time.
 
 ### The contract generates the code and the instructions
 

@@ -80,10 +80,11 @@ describe('a link that fails to authorise', () => {
     for (const response of responses) expect(response).toEqual(expected)
   })
 
-  test('a missing file looks like a wrong key', async () => {
+  test.each(['files/nope.md', 'tasks/1'])('a missing %s looks like a wrong key', async (path) => {
     const ws = await createWorkspace()
-    const missing = await snapshot(await call(`${ws.read}/files/nope.md`))
-    expect(missing).toEqual(await snapshot(await call(`/r/${MADE_UP}/files/nope.md`)))
+    const missing = await snapshot(await call(`${ws.read}/${path}`))
+    expect(missing.status).toBe(404)
+    expect(missing).toEqual(await snapshot(await call(`/r/${MADE_UP}/${path}`)))
   })
 })
 

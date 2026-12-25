@@ -1,14 +1,14 @@
 import {
-  deriveTasks,
   type Entry,
   FILE_VIEW_LIMITS,
-  pickEntries,
-  pickTasks,
+  unsaid,
+  zAppendResult,
   zCreateLinkResult,
   zFileView,
   zLogPage,
   zProblem,
   zSearchResults,
+  zTaskThread,
   zWorkspace,
 } from '@mdplane/contract'
 import { runInDurableObject } from 'cloudflare:test'
@@ -267,8 +267,34 @@ describe('waiting on a workspace', () => {
   })
 })
 
+const viewOf = async (link: string) => {
+  const headers = { Accept: 'application/json' }
+  return zFileView.parse(await json(await call(`${link}/files/queue.md`, { headers })))
+}
+
+const entriesOf = async (link: string) =>
+  zLogPage
+    .parse(await json(await call(`${link}/log`)))
+    .entries.filter((item): item is Entry => !('redacted' in item))
+
+// Says how many rows SQLite reads for whatever a workspace is made to do.
+function countRows(workspace: Workspace, { storage: { sql } }: DurableObjectState) {
+  const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = []
+  const exec: typeof sql.exec = (query, ...values) => {
+    const cursor = sql.exec<never>(query, ...values)
+    cursors.push(cursor)
+    return cursor
+  }
+  Reflect.set(workspace, 'sql', { exec })
+  return (work: () => unknown) => {
+    cursors.length = 0
+    work()
+    return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0)
+  }
+}
+
 describe('reading a busy file', () => {
-  test('shows its open tasks and newest entries, and says where the rest are', async () => {
+  test('shows its oldest open tasks, and says where the rest is', async () => {
     const ws = await createWorkspace()
     await writeFile(ws.write, 'queue.md', 'Brief\n')
     await Promise.all(
@@ -283,54 +309,228 @@ describe('reading a busy file', () => {
     const read = (accept: string) =>
       call(`${ws.read}/files/queue.md`, { headers: { Accept: accept } })
     const view = zFileView.parse(await json(await read('application/json')))
-    // 102 tasks, two of them cancelled: the 100 open ones fit, the cancelled ones don't.
-    expect(view.tasks).toHaveLength(100)
-    expect(view.tasks.every((task) => task.status === 'open')).toBe(true)
-    expect(view.omitted).toEqual({ tasks: 2, entries: 5 })
-    // A write, 102 tasks and 2 cancels: the newest 100 of 105 entries.
-    expect(view.entries.map((e) => e.seq)).toEqual(Array.from({ length: 100 }, (_, i) => i + 6))
+    // 102 tasks, #2 to #103. The view says how two of them ended however many are open, because its
+    // log doesn't, and the oldest 98 of the others fit.
+    expect(view.tasks.map((task) => task.seq)).toEqual(Array.from({ length: 100 }, (_, i) => i + 2))
+    expect(view.tasks.map((task) => task.status).slice(0, 3)).toEqual([
+      'cancelled',
+      'cancelled',
+      'open',
+    ])
+    // The write is all there is to say besides the tasks.
+    expect(view.entries.map((e) => e.seq)).toEqual([1])
+    expect(view.omitted).toEqual({ tasks: 2, entries: false })
     expect(view.since).toBe(0)
 
     const text = await (await read('text/markdown')).text()
     expect(text).toContain('2 more tasks aren’t shown.')
-    expect(text).toContain('5 older entries are at `GET $URL/log?path=queue.md&after=0`.')
+    expect(text).toContain('`GET $URL/log?path=queue.md&after=0` reads the whole log')
   })
 
-  test('keeps its tasks and entries within a byte budget, cut where the reader cuts them', async () => {
+  test('gives a finished task one line, and only the ones finished last', async () => {
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    const add = async (entry: Record<string, unknown>) =>
+      zAppendResult.parse(
+        await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
+      )
+    // One more than there's room for, #2 to #22. The one that was added first is finished last.
+    const count = FILE_VIEW_LIMITS.finished + 1
+    const [first = 0, second = 0, ...others] = Array.from({ length: count }, (_, i) => i + 2)
+    // oxlint-disable no-await-in-loop -- the entries have to land in this order
+    for (const seq of [first, second, ...others]) {
+      await add({ type: 'task', body: `Task ${seq}\n\nWhat it takes` })
+    }
+    for (const ref of [second, ...others]) {
+      const { lease } = await add({ type: 'claim', ref })
+      await add({ type: 'comment', ref, body: 'On the way' })
+      await add({ type: 'response', ref, body: `\nResult ${ref} \n\nHow`, token: lease?.token })
+    }
+    // oxlint-enable no-await-in-loop
+    await add({ type: 'cancel', ref: first, body: 'DO NOT DEPLOY' })
+    const last = await add({ type: 'comment', ref: second, body: 'That no longer holds' })
+
+    const view = await viewOf(ws.read)
+    expect(view.tasks.map((task) => [task.seq, task.result])).toEqual([
+      [first, 'DO NOT DEPLOY'],
+      ...others.map((seq) => [seq, `Result ${seq}`]),
+    ])
+    expect(view.omitted).toEqual({ tasks: 1, entries: false })
+    // What was said on the way to a result is left out, and what was said since is not.
+    expect(view.entries.map((entry) => entry.seq)).toEqual([1, last.entry.seq])
+
+    const text = await (await call(`${ws.read}/files/queue.md`)).text()
+    expect(text).toContain('Every task is finished.')
+    expect(text).toContain(`- #${first} cancelled: Task ${first} → DO NOT DEPLOY\n`)
+    expect(text).toContain(`- #${others[0]} done: Task ${others[0]} → Result ${others[0]}\n`)
+    expect(text).not.toMatch(/What it takes|On the way|How/)
+
+    // It isn't in the list, so on a busy day it makes room.
+    await Promise.all(
+      Array.from({ length: FILE_VIEW_LIMITS.entries }, () => add({ type: 'comment', body: 'Ok' })),
+    )
+    const busy = (await viewOf(ws.read)).entries.map((entry) => entry.seq)
+    expect(busy).toHaveLength(FILE_VIEW_LIMITS.entries)
+    expect(busy).not.toContain(last.entry.seq)
+  })
+
+  test('leaves out a claim only when it says nothing, as the landing page does', async () => {
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    const about = { path: 'queue.md', author: 'codex@ci', ref: 2 }
+    await append(ws.append, { path: 'queue.md', type: 'task', author: 'a', body: 'Move it' })
+    await append(ws.append, { ...about, type: 'comment', body: 'Leave the links alone' })
+    const { lease } = zAppendResult.parse(
+      await json(await append(ws.append, { ...about, type: 'claim' })),
+    )
+    const { token } = lease ?? {}
+    await append(ws.append, { ...about, type: 'stuck', body: 'Where to?', token })
+    await append(ws.append, { ...about, type: 'answer', body: 'Left' })
+    await append(ws.append, { ...about, type: 'claim', body: 'On a branch of my own' })
+    const said = [3, 5, 6, 7]
+    expect((await viewOf(ws.read)).entries.map(({ seq }) => seq)).toEqual([1, ...said])
+    const headers = { Accept: 'application/json' }
+    const thread = zTaskThread.parse(await json(await call(`${ws.read}/tasks/2`, { headers })))
+    expect(thread.entries.map(({ seq }) => seq)).toEqual(said)
+    expect(unsaid(await entriesOf(ws.read)).map(({ seq }) => seq)).toEqual([1, ...said])
+
+    // With the task over, only what comes after its end is news.
+    await append(ws.append, { ...about, type: 'cancel', body: 'No need' })
+    await append(ws.append, { ...about, type: 'comment', body: 'It moved by itself' })
+    expect((await viewOf(ws.read)).entries.map(({ seq }) => seq)).toEqual([1, 9])
+    expect(unsaid(await entriesOf(ws.read)).map(({ seq }) => seq)).toEqual([1, 9])
+  })
+
+  test('keeps its tasks and entries within a byte budget', async () => {
     const ws = await createWorkspace()
     await writeFile(ws.write, 'queue.md', 'Brief\n')
     // Two bytes a character, so counting characters would fit twice as many.
     const body = 'é'.repeat(8000)
-    await Promise.all(
-      Array.from({ length: 10 }, () =>
-        append(ws.append, { path: 'queue.md', type: 'task', author: 'a', body }),
-      ),
-    )
-    const view = zFileView.parse(
-      await json(
-        await call(`${ws.read}/files/queue.md`, { headers: { Accept: 'application/json' } }),
-      ),
-    )
-    // 16,000 bytes a task: eight fit in 128 KiB, and the write entry has no body.
-    expect(view.tasks.map((task) => task.seq)).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
-    expect(view.entries.map((entry) => entry.seq)).toEqual([4, 5, 6, 7, 8, 9, 10, 11])
-    expect(view.omitted).toEqual({ tasks: 2, entries: 3 })
+    for (const type of ['task', 'comment']) {
+      // oxlint-disable-next-line no-await-in-loop -- the comments come after the tasks
+      await Promise.all(
+        Array.from({ length: 10 }, () =>
+          append(ws.append, { path: 'queue.md', type, author: 'a', body }),
+        ),
+      )
+    }
+    await append(ws.append, { path: 'queue.md', type: 'cancel', author: 'a', ref: 11 })
+    const view = await viewOf(ws.read)
+    // 16,000 bytes each: eight fit in 128 KiB. A finished task takes no room from the open ones.
+    expect(view.tasks.map((task) => task.seq)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 11])
+    expect(view.entries.map((entry) => entry.seq)).toEqual([14, 15, 16, 17, 18, 19, 20, 21])
+    expect(view.omitted).toEqual({ tasks: 1, entries: true })
     expect(FILE_VIEW_LIMITS.bytes).toBe(131_072)
+  })
 
-    // The landing page works out what an agent gets from the log alone.
-    const log = zLogPage
-      .parse(await json(await call(`${ws.read}/log`)))
-      .entries.filter((item): item is Entry => !('redacted' in item))
-    expect(pickTasks(deriveTasks(log)).map((task) => task.seq)).toEqual(
-      view.tasks.map((task) => task.seq),
+  test('says that it leaves out entries only when it does, and where they are', async () => {
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    const about = { path: 'queue.md', author: 'a' }
+    await append(ws.append, { ...about, type: 'task', body: 'Move it' })
+    const talk = (times: number) =>
+      Promise.all(
+        Array.from({ length: times }, () =>
+          append(ws.append, { ...about, type: 'comment', ref: 2, body: 'Ok' }),
+        ),
+      )
+    const read = (of: string, accept: string) =>
+      call(`${ws.read}/${of}`, { headers: { Accept: accept } })
+    const views = async () => {
+      const [file, task] = ['files/queue.md', 'tasks/2']
+      return {
+        file: zFileView.parse(await json(await read(file, 'application/json'))).omitted.entries,
+        fileText: (await (await read(file, 'text/markdown')).text()).split('## Log')[1],
+        task: zTaskThread.parse(await json(await read(task, 'application/json'))).omitted.entries,
+        taskText: (await (await read(task, 'text/markdown')).text()).split('## Log')[1],
+      }
+    }
+    // The file's own write is an entry of its view too, so that one is full first.
+    await talk(FILE_VIEW_LIMITS.entries - 1)
+    const full = await views()
+    expect([full.file, full.task]).toEqual([false, false])
+    for (const text of [full.fileText, full.taskText]) expect(text).not.toMatch(/left out|newest/)
+
+    await talk(1)
+    const over = await views()
+    expect([over.file, over.task]).toEqual([true, false])
+    expect(over.fileText).toContain('**Older entries are left out**')
+    expect(over.fileText).toContain('`GET $URL/tasks/{seq}`')
+    expect(over.fileText).toContain('`GET $URL/log?path=queue.md&after=0`')
+    expect(over.taskText).not.toContain('left out')
+
+    await talk(1)
+    const both = await views()
+    expect([both.file, both.task]).toEqual([true, true])
+    expect(both.taskText).toContain('**Older entries about it are left out.**')
+    // The first of what it left out is the first of what that reads.
+    const [, rest] = /`GET \$URL(\/log\?[^`]+)`/.exec(both.taskText ?? '') ?? []
+    const [oldest] = zLogPage.parse(await json(await call(`${ws.read}${rest}`))).entries
+    expect(oldest).toMatchObject({ seq: 3, ref: 2 })
+  })
+
+  test('keeps the last word on each task it lists, however long another thread is', async () => {
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    const add = async (entry: Record<string, unknown>) =>
+      zAppendResult.parse(
+        await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
+      ).entry.seq
+    const quiet = await add({ type: 'task', body: 'Quiet' })
+    const over = await add({ type: 'task', body: 'Over' })
+    const busy = await add({ type: 'task', body: 'Busy' })
+    await add({ type: 'cancel', ref: over })
+    const first = await add({ type: 'comment', ref: quiet, body: 'Use the old key' })
+    const correction = await add({ type: 'comment', ref: quiet, body: 'No, use the new key' })
+    const reopened = await add({ type: 'comment', ref: over, body: 'We need this after all' })
+    // Eight of these fill the 128 KiB.
+    const body = 'x'.repeat(16_000)
+    const thread: number[] = []
+    // oxlint-disable-next-line no-await-in-loop -- the order says which are the newest
+    for (let i = 0; i < 10; i++) thread.push(await add({ type: 'comment', ref: busy, body }))
+
+    const view = await viewOf(ws.read)
+    expect(view.entries.map(({ seq }) => seq)).toEqual([correction, reopened, ...thread.slice(2)])
+    expect(view.omitted).toEqual({ tasks: 0, entries: true })
+    // What the view left out about the quiet task is with the task.
+    const headers = { Accept: 'application/json' }
+    const alone = zTaskThread.parse(
+      await json(await call(`${ws.read}/tasks/${quiet}`, { headers })),
     )
-    expect(pickEntries(log).map((entry) => entry.seq)).toEqual(
-      view.entries.map((entry) => entry.seq),
-    )
-    const text = await (await call(`${ws.read}/files/queue.md`)).text()
-    expect(text).toContain(
-      '2 more tasks aren’t shown. Each is a `task` entry at `GET $URL/log?path=queue.md&after=0`.',
-    )
+    expect(alone.entries.map(({ seq }) => seq)).toEqual([first, correction])
+  })
+
+  // An agent reads a file before each task it takes, so a view that read its whole log would cost
+  // more with every entry.
+  test('reads no more rows once much more has been said in the file', async () => {
+    const ws = await createWorkspace()
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      const rowsRead = countRows(workspace, state)
+      const about = { path: 'queue.md', author: 'a' } as const
+      const talk = (times: number, ref?: number) => {
+        for (let i = 0; i < times; i++) {
+          workspace.append(auth, { ...about, type: 'comment', ref, body: 'Ok.' }, null)
+        }
+      }
+      const costs = () => ({
+        file: rowsRead(() => workspace.readFile(auth, 'queue.md')),
+        open: rowsRead(() => workspace.readTask(auth, 2)),
+        finished: rowsRead(() => workspace.readTask(auth, 3)),
+      })
+      workspace.writeFile(auth, 'queue.md', 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
+      for (const body of ['One.', 'Two.']) {
+        workspace.append(auth, { ...about, type: 'task', body }, null)
+      }
+      talk(1000, 3)
+      workspace.append(auth, { ...about, type: 'cancel', ref: 3 }, null)
+      // One more than a view shows, which is how it knows that it leaves some out.
+      for (const ref of [undefined, 2, 3]) talk(FILE_VIEW_LIMITS.entries + 1, ref)
+      const before = costs()
+      // The last is about the file alone, so what was said about the tasks is far back.
+      for (const ref of [3, 2, undefined]) talk(500, ref)
+      expect(costs()).toEqual(before)
+    })
   })
 
   test('the overview carries only what its summary of each open task needs', async () => {
@@ -392,19 +592,7 @@ describe('the overview', () => {
     const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
     const about = { path: 'queue.md', author: 'codex@ci' } as const
     await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
-      const { sql } = state.storage
-      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = []
-      const exec: typeof sql.exec = (query, ...values) => {
-        const cursor = sql.exec<never>(query, ...values)
-        cursors.push(cursor)
-        return cursor
-      }
-      Reflect.set(workspace, 'sql', { exec })
-      const rowsRead = (work: () => unknown) => {
-        cursors.length = 0
-        work()
-        return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0)
-      }
+      const rowsRead = countRows(workspace, state)
       const costs = () => ({
         comment: rowsRead(() =>
           workspace.append(auth, { ...about, type: 'comment', ref: 2, body: 'Ok.' }, null),

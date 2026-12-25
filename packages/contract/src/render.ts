@@ -1,7 +1,14 @@
 // Markdown views for agents. JSON clients get the contract's types; these are for reading.
 import { instructions, start } from './generated/instructions.gen.ts'
-import type { Entry, FileView, Link, TaskView, Workspace } from './generated/types.gen.ts'
-import { isUnfinished, ticked } from './tasks.ts'
+import type {
+  Entry,
+  FileView,
+  Link,
+  TaskThread,
+  TaskView,
+  Workspace,
+} from './generated/types.gen.ts'
+import { firstLine, isUnfinished, ticked } from './tasks.ts'
 
 const time = (iso: string) => `${iso.slice(11, 16)} UTC`
 const dateTime = (iso: string) => `${iso.slice(0, 10)} ${time(iso)}`
@@ -9,10 +16,7 @@ const dateTime = (iso: string) => `${iso.slice(0, 10)} ${time(iso)}`
 // Continuation lines are indented so a multi-line body stays inside its list item.
 const indent = (text: string) => text.replaceAll('\n', '\n  ')
 
-const firstLine = (text: string, max = 120) => {
-  const line = text.split('\n', 1)[0] ?? ''
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
-}
+const TITLE_CHARS = 120
 
 const numbered = (tasks: number[]) => tasks.map((seq) => `#${seq}`).join(', ')
 
@@ -72,12 +76,20 @@ function tally(counts: TaskCounts): string {
   return parts.length > 0 ? `: ${parts.join(', ')}` : ''
 }
 
+// A task in full, to work on.
+const taskLines = (task: TaskView) =>
+  `- #${task.seq} ${status(task)}: ${indent(ticked(task.body, task.steps.done))} (from ${task.author})`
+
+// A finished one, in a line.
+const doneLine = ({ seq, status: ended, body, result }: TaskView) =>
+  `- #${seq} ${ended}: ${firstLine(body, TITLE_CHARS)}${result ? ` → ${result}` : ''}`
+
 export function renderFile(view: FileView, tier: Link['tier']): string {
-  const tasks = view.tasks.map(
-    (task) =>
-      `- #${task.seq} ${status(task)}: ${indent(ticked(task.body, task.steps.done))} (from ${task.author})`,
-  )
-  const { omitted } = view
+  const { omitted, path } = view
+  const log = `\`GET $URL/log?path=${path}&after=${view.since}\``
+  const left = view.tasks.filter(isUnfinished)
+  const finished = view.tasks.filter((task) => !isUnfinished(task))
+  const none = finished.length > 0 ? 'Every task is finished.' : 'No tasks yet.'
   // Only a link that can claim, and only when the file is read as it is now.
   const canTakeOver = tier !== 'r' && view.at === view.head.seq
   return [
@@ -85,31 +97,57 @@ export function renderFile(view: FileView, tier: Link['tier']): string {
     '',
     '---',
     '',
-    `## Tasks in ${view.path}`,
+    `## Tasks in ${path}`,
     '',
-    tasks.length > 0 ? tasks.join('\n') : 'No tasks yet.',
+    left.length > 0 ? left.map(taskLines).join('\n') : none,
     ...(canTakeOver ? held(view.tasks) : []),
+    ...(finished.length > 0
+      ? [
+          '',
+          'Finished, with what each came to. `GET $URL/tasks/{seq}` reads all of one:',
+          '',
+          ...finished.map(doneLine),
+        ]
+      : []),
     ...(omitted.tasks > 0
       ? [
           '',
-          `${plural(omitted.tasks, 'more task isn’t', 'more tasks aren’t')} shown. Each is a \`task\` entry at \`GET $URL/log?path=${view.path}&after=${view.since}\`.`,
+          `${plural(omitted.tasks, 'more task isn’t', 'more tasks aren’t')} shown. \`GET $URL/search?q={words}\` finds one.`,
         ]
       : []),
     '',
     '## Log',
     '',
-    ...(omitted.entries > 0
-      ? [
-          `The newest ${view.entries.length} entries. ${plural(omitted.entries, 'older entry is', 'older entries are')} at \`GET $URL/log?path=${view.path}&after=${view.since}\`.`,
-          '',
-        ]
-      : []),
+    omitted.entries
+      ? `Some of what the tasks above don’t say. **Older entries are left out**: \`GET $URL/tasks/{seq}\` has more about one task, and ${log} reads the whole log of this file.`
+      : `What the tasks above don’t say. ${log} reads the whole log of this file.`,
+    '',
     view.entries.map(entryLine).join('\n'),
     '',
-    `Version ${view.version} of ${view.path}, as of entry ${view.at}. The workspace log is at entry ${view.head.seq}.`,
+    `Version ${view.version} of ${path}, as of entry ${view.at}. The workspace log is at entry ${view.head.seq}.`,
     '',
   ].join('\n')
 }
+
+export const renderTask = ({ path, head, task, entries, omitted }: TaskThread): string =>
+  [
+    `## Task in ${path}`,
+    '',
+    taskLines(task),
+    '',
+    '## Log',
+    '',
+    ...(omitted.entries
+      ? [
+          `**Older entries about it are left out.** \`GET $URL/log?path=${path}&after=${task.seq}\` has them, among the others of this file.`,
+          '',
+        ]
+      : []),
+    entries.length > 0 ? entries.map(entryLine).join('\n') : 'Nothing has been said about it yet.',
+    '',
+    `The workspace log is at entry ${head.seq}.`,
+    '',
+  ].join('\n')
 
 function scopeLine(link: Link): string {
   return link.folder === null ? '' : ` This link is limited to the \`${link.folder}\` folder.`
@@ -155,7 +193,7 @@ export function renderNow(
     const counted = counts[file.path] ?? tallyTasks(all)
     lines.push(`- \`${file.path}\`, version ${file.version}${tally(counted)}`)
     for (const task of all.filter(isUnfinished))
-      lines.push(`  - #${task.seq} ${status(task)}: ${firstLine(task.body)}`)
+      lines.push(`  - #${task.seq} ${status(task)}: ${firstLine(task.body, TITLE_CHARS)}`)
   }
   return `${lines.join('\n').trimEnd()}\n`
 }

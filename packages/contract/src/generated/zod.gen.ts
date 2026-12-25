@@ -120,7 +120,8 @@ export const zTaskView = z.strictObject({
     steps: z.strictObject({
         done: z.int().gte(0),
         total: z.int().gte(0)
-    })
+    }),
+    result: z.string().nullable()
 });
 
 export const zTaskAppend = z.strictObject({
@@ -262,7 +263,17 @@ export const zFileView = z.strictObject({
     entries: z.array(zEntry).max(100),
     omitted: z.strictObject({
         tasks: z.int().gte(0),
-        entries: z.int().gte(0)
+        entries: z.boolean()
+    })
+});
+
+export const zTaskThread = z.strictObject({
+    path: zFilePath,
+    head: zHead,
+    task: zTaskView,
+    entries: z.array(zEntry).max(100),
+    omitted: z.strictObject({
+        entries: z.boolean()
     })
 });
 
@@ -428,6 +439,11 @@ export const zKey = z.string().regex(/^wk_[A-Za-z0-9]{12}\.[A-Za-z0-9]{32}$/);
 export const zFilePath2 = zFilePath;
 
 /**
+ * The `seq` of the `task` entry.
+ */
+export const zTaskSeq = zSeq;
+
+/**
  * Only entries for this file.
  */
 export const zLogPath = zFilePath;
@@ -538,6 +554,17 @@ export const zWriteFilePath = z.object({
  * The body was replaced.
  */
 export const zWriteFileResponse = zWriteResult;
+
+export const zReadTaskPath = z.object({
+    tier: zTier,
+    key: z.string().regex(/^wk_[A-Za-z0-9]{12}\.[A-Za-z0-9]{32}$/),
+    seq: zSeq
+});
+
+/**
+ * The task and what was said about it.
+ */
+export const zReadTaskResponse = zTaskThread;
 
 export const zAppendBody = zAppendRequest;
 

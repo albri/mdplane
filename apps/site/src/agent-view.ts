@@ -1,7 +1,7 @@
 // What the landing page shows of the sample session, written into it when the site is built: lines of
 // its log, the file as an agent reads it, and the instructions an append link returns. The last two
 // come from the contract's own code.
-import { type FileView, LEASE_MS } from '@mdplane/contract/core'
+import { type FileView, LEASE_MS, unsaid } from '@mdplane/contract/core'
 import { renderFile, renderInstructions } from '@mdplane/contract/render'
 import { Model } from './model.ts'
 import { type Sample, SAMPLE_FILE } from './sample.ts'
@@ -30,8 +30,9 @@ export function fileView({ log, bodies }: Sample): string {
     body: bodies.get(write.contentHash ?? '') ?? '',
     since: 0,
     tasks: tasksOf(model),
-    entries: log,
-    omitted: { tasks: 0, entries: 0 },
+    // The sample is far too short for a view to have to cut it.
+    entries: unsaid(log),
+    omitted: { tasks: 0, entries: false },
   }
   return renderFile(view, 'a')
 }
