@@ -29,6 +29,9 @@ import {
   writeFile,
 } from './helpers.ts'
 
+const note = { path: 'queue.md', author: 'a' }
+const work = { type: 'task', body: 'Do it.' }
+
 const BRIEF = '# Release 2.4\n\nShip on Thursday. Claim a task before you start.\n'
 
 async function withQueue() {
@@ -85,6 +88,9 @@ async function logOf(link: string): Promise<Entry[]> {
   return entries.flatMap((item) => ('redacted' in item ? [] : [item]))
 }
 const typesOf = async (link: string) => (await logOf(link)).map(({ type }) => type)
+
+const seqs = async (response: Response | Promise<Response>) =>
+  zLogPage.parse(await json(await response)).entries.map((entry) => entry.seq)
 
 const seqOf = async (response: Response) => zAppendResult.parse(await json(response)).entry.seq
 
@@ -388,6 +394,162 @@ describe('the log', () => {
     expect(zLogPage.parse(JSON.parse(text))).toMatchObject({ entries: [], cursor: 2 })
     // The command that the instructions give for waiting looks for this.
     expect(text).toContain('"entries":[]')
+  })
+
+  test('a long poll for some types of entry sleeps through the others', async () => {
+    const ws = await withQueue()
+    const { token } = await claimed(ws.append, 2, 'a')
+    const waiting = call(`${ws.read}/log?after=3&type=answer,response`, {
+      headers: { Prefer: 'wait=10' },
+    })
+    await sleep(50)
+    await append(ws.append, { ...note, type: 'comment', ref: 2, body: 'Halfway' })
+    await claim(ws.append, 2, 'a', token)
+    const done = { ...note, type: 'response', ref: 2, token, body: 'Done' }
+    const seq = await seqOf(await append(ws.append, done))
+    const page = zLogPage.parse(await json(await waiting))
+    expect(page).toMatchObject({ entries: [{ seq, body: 'Done' }], cursor: seq })
+    // Whoever asks again from where it began gets the same, without the wait.
+    const again = await call(`${ws.read}/log?after=3&type=answer,response`)
+    expect(zLogPage.parse(await json(again))).toEqual(page)
+  })
+
+  // A task can need one outside the folder, and an agent that isn't told when that one ends waits
+  // for good. It's told nothing else about what goes on there.
+  test('a link to a folder hears of what ends the tasks that its own need, and no more', async () => {
+    const ws = await withQueue()
+    await writeFile(ws.write, 'gone.md', 'Brief')
+    const gone = await seqOf(await append(ws.append, { ...note, path: 'gone.md', ...work }))
+    await writeFile(ws.write, 'api/queue.md', 'Brief')
+    const body = `Announce it.\nNeeds #${ws.task}, #${gone}`
+    const mine = await seqOf(
+      await append(ws.append, { ...note, path: 'api/queue.md', ...work, body }),
+    )
+    const created = await call(`${ws.write}/links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'r', folder: 'api' }),
+    })
+    const { pathname } = new URL(zCreateLinkResult.parse(await json(created)).url)
+    const heard = (type: string, after = 0) =>
+      seqs(call(`${pathname}/log?after=${after}&type=${type}`))
+    const wait = async (after: number, act: () => Promise<unknown>) => {
+      const query = `after=${after}&type=task,response,cancel,delete`
+      const reply = call(`${pathname}/log?${query}`, { headers: { Prefer: 'wait=10' } })
+      await sleep(50)
+      await act()
+      return zLogPage.parse(await json(await reply)).entries
+    }
+    const remove = (path: string) =>
+      call(`${ws.write}/files/${path}`, { method: 'DELETE', headers: { 'If-Match': '*' } })
+    expect(await heard('task,write')).toEqual([mine - 1, mine])
+
+    const redacted = { redacted: true, prev: expect.any(String), hash: expect.any(String) }
+    const ended = await wait(mine, async () => {
+      const other = await seqOf(await append(ws.append, { ...note, ...work }))
+      await append(ws.append, { ...note, type: 'cancel', ref: other })
+      await append(ws.append, { ...note, type: 'cancel', ref: ws.task })
+    })
+    expect(ended).toEqual([{ seq: mine + 3, ...redacted }])
+    const deleted = await wait(mine + 3, () => remove('gone.md'))
+    expect(deleted).toEqual([{ seq: mine + 4, ...redacted }])
+    // The task in this one was over before.
+    await remove('queue.md')
+    // The types it asks for don't narrow these down, or they would say how each task ended.
+    for (const type of ['cancel', 'response', 'comment']) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time says which was different
+      expect([type, ...(await heard(type))]).toEqual([type, mine + 3, mine + 4])
+    }
+    expect(await seqs(call(`${ws.read}/log?type=cancel`))).toEqual([mine + 2, mine + 3])
+  })
+
+  // An agent that has read up to #2 and then posts can't wait from the number of its own entry: someone
+  // else's may have come just before it.
+  test('an agent that waits is not woken by what it posts itself', async () => {
+    const ws = await withQueue()
+    const waiting = call(`${ws.read}/log?after=2&except=lead&type=task,stuck`, {
+      headers: { Prefer: 'wait=10' },
+    })
+    await sleep(50)
+    await append(ws.append, { ...note, ...work, author: 'lead' })
+    await append(ws.append, { ...note, ...work, author: 'b' })
+    await append(ws.append, { ...note, ...work, author: 'lead' })
+    expect(await seqs(waiting)).toEqual([4])
+    expect(await seqs(call(`${ws.read}/log?after=2&except=lead`))).toEqual([4])
+    const quiet = zLogPage.parse(await json(await call(`${ws.read}/log?after=4&except=lead`)))
+    expect(quiet).toMatchObject({ entries: [], cursor: 5 })
+    expect((await call(`${ws.read}/log?except=`)).status).toBe(400)
+  })
+
+  test('a link to a folder is not told who wrote an entry outside it', async () => {
+    const ws = await withQueue()
+    const created = await call(`${ws.write}/links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'r', folder: 'api' }),
+    })
+    const { pathname } = new URL(zCreateLinkResult.parse(await json(created)).url)
+    const waiting = call(`${pathname}/log?after=2&except=b`, { headers: { Prefer: 'wait=10' } })
+    await sleep(50)
+    await append(ws.append, { ...note, type: 'comment', author: 'b', body: 'Elsewhere' })
+    expect(await seqs(waiting)).toEqual([3])
+    expect(await seqs(call(`${pathname}/log?after=2&except=b`))).toEqual([3])
+  })
+
+  test('a type of entry that does not exist is refused', async () => {
+    const ws = await withQueue()
+    for (const type of ['', 'tasks', 'task,', 'task response']) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time says which was let through
+      const response = await call(`${ws.read}/log?type=${encodeURIComponent(type)}`)
+      expect([type, response.status]).toEqual([type, 400])
+    }
+  })
+
+  // An agent that waits asks for these types. One too few leaves it asleep next to a task it could
+  // take, or when it could stop, and one too many wakes it for nothing.
+  test('the command for waiting names the types of entry that give an agent something to do', async () => {
+    const ws = await withQueue()
+    const post = (entry: Record<string, unknown>) =>
+      append(ws.append, { ...note, ...entry }).then(seqOf)
+    await post({ type: 'task', body: 'Announce it.\nNeeds #2' })
+    const { token } = await claimed(ws.append, 2, 'a')
+    await post({ type: 'comment', ref: 2, body: 'On it' })
+    await post({ type: 'stuck', ref: 2, token, body: 'Which version?' })
+    await post({ type: 'answer', ref: 2, body: '22' })
+    const again = await claimed(ws.append, 2, 'a')
+    await post({ type: 'response', ref: 2, token: again.token, body: 'Done' })
+    const dropped = await post({ type: 'task', body: 'Test Node 23.' })
+    await post({ type: 'task', body: `Report on it.\nNeeds #${dropped}` })
+    await post({ type: 'cancel', ref: dropped, body: 'Not now' })
+    const steps = await post({ type: 'task', body: 'Roll it out.\n\n- [ ] Staging' })
+    const last = await claimed(ws.append, steps, 'a')
+    await post({ type: 'step', ref: steps, token: last.token, body: 'Staging' })
+    await vi.waitFor(async () => expect(await typesOf(ws.read)).toContain('lapse'), 2000)
+    await writeFile(ws.write, 'other.md', 'Brief')
+    const elsewhere = await post({ path: 'other.md', type: 'task', body: 'Ask around.' })
+    await post({ type: 'task', body: `Sum it up.\nNeeds #${elsewhere}` })
+    await call(`${ws.write}/files/other.md`, { method: 'DELETE', headers: { 'If-Match': '*' } })
+
+    const telling = new Set<string>()
+    let before = { open: new Set<number>(), over: true }
+    for (const { seq, type } of await logOf(ws.read)) {
+      // oxlint-disable-next-line no-await-in-loop -- the file as it was at each entry in turn
+      const response = await call(`${ws.read}/files/queue.md?at=${seq}`, {
+        headers: { Accept: 'application/json' },
+      })
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const { tasks } = zFileView.parse(await json(response))
+      const open = new Set(tasks.filter(({ status }) => status === 'open').map((task) => task.seq))
+      // With nothing open and nothing claimed, nothing more will open by itself.
+      const over = open.size === 0 && !tasks.some(({ status }) => status === 'claimed')
+      if ([...open].some((task) => !before.open.has(task)) || (over && !before.over)) {
+        telling.add(type)
+      }
+      before = { open, over }
+    }
+    const instructions = await (await call(ws.append)).text()
+    const [, types = ''] = /\/log\?[^"]*&type=([a-z,]+)"/.exec(instructions) ?? []
+    expect(types.split(',').toSorted()).toEqual([...telling].toSorted())
   })
 
   // Eviction tears the object down as hibernation does, once nothing in it is still running. An

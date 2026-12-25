@@ -571,6 +571,16 @@ export type TaskSeq = Seq;
 export type LogPath = FilePath;
 
 /**
+ * Only entries of these types, with commas between them.
+ */
+export type LogType = Array<EntryType>;
+
+/**
+ * Leave out the entries of this author.
+ */
+export type LogExcept = Author;
+
+/**
  * Show the file as it was at this sequence number.
  */
 export type At = number;
@@ -1095,6 +1105,14 @@ export type ReadLogData = {
          * Only entries for this file.
          */
         path?: FilePath;
+        /**
+         * Only entries of these types, with commas between them.
+         */
+        type?: Array<EntryType>;
+        /**
+         * Leave out the entries of this author.
+         */
+        except?: Author;
         /**
          * Only entries with a sequence number above this one.
          */

@@ -449,6 +449,16 @@ export const zTaskSeq = zSeq;
 export const zLogPath = zFilePath;
 
 /**
+ * Only entries of these types, with commas between them.
+ */
+export const zLogType = z.array(zEntryType).min(1);
+
+/**
+ * Leave out the entries of this author.
+ */
+export const zLogExcept = zAuthor;
+
+/**
  * Show the file as it was at this sequence number.
  */
 export const zAt = z.int().gte(1);
@@ -593,6 +603,8 @@ export const zReadLogPath = z.object({
 
 export const zReadLogQuery = z.object({
     path: zFilePath.optional(),
+    type: z.array(zEntryType).min(1).optional(),
+    except: zAuthor.optional(),
     after: z.int().gte(0).optional().default(0),
     limit: z.int().gte(1).lte(1500).optional().default(100)
 });

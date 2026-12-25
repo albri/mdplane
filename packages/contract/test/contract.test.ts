@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { parse } from 'yaml'
 import type { ZodType } from 'zod'
@@ -13,6 +16,7 @@ import {
   needsOf,
   proseOf,
   resultOf,
+  start,
   verifyChain,
 } from '../src/index.ts'
 
@@ -91,6 +95,90 @@ describe('what a finished task came to', () => {
       expect(result).toMatch(/^x+(🚀)?…$/u)
       expect(result.length).toBeLessThanOrEqual(240)
     }
+  })
+})
+
+// Runs the command for waiting with these replies from a made-up server, the last of them again and
+// again. The clock moves only while the command waits, by itself or for an answer: 25 seconds for
+// one without entries, and 30 when it gives up on one.
+function runWait(...replies: string[]) {
+  const [, command = ''] = /```sh\n([\s\S]*?)```/.exec(start) ?? []
+  const dir = mkdtempSync(join(tmpdir(), 'mdplane-wait-'))
+  try {
+    for (const [i, reply] of replies.entries()) writeFileSync(join(dir, `reply-${i}`), reply)
+    writeFileSync(join(dir, 'clock'), '1000000\n')
+    writeFileSync(join(dir, 'asked'), '')
+    const server = `
+      date() { cat clock; }
+      sleep() { echo $(($(cat clock) + $1)) > clock; }
+      curl() {
+        n=$(($(wc -l < asked)))
+        while [ ! -e "reply-$n" ]; do n=$((n - 1)); done
+        for url; do :; done
+        echo "$url" >> asked
+        case $(cat "reply-$n") in
+          '') sleep 30 ;;
+          *'"entries":[]'*) sleep 25 ;;
+        esac
+        cat "reply-$n"
+      }
+    `
+    const printed = execFileSync('sh', ['-c', `${server}\n${command}`], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 10_000,
+    })
+    const asked = readFileSync(join(dir, 'asked'), 'utf8').trim().split('\n')
+    return {
+      printed,
+      after: asked.map((url) =>
+        Number(new URL(url, 'https://mdplane.test').searchParams.get('after')),
+      ),
+      seconds: Number(readFileSync(join(dir, 'clock'), 'utf8')) - 1_000_000,
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}
+
+describe('the command for waiting', () => {
+  const head = { seq: 31, hash: 'f'.repeat(64) }
+  const quiet = (cursor: number) => JSON.stringify({ entries: [], cursor, head })
+  // What someone writes can look like an answer without entries, or like a refusal.
+  const body = 'It said "entries":[] and then "rate_limited".\nTwice.'
+  const news = JSON.stringify({ entries: [{ seq: 31, type: 'response', body }], cursor: 31, head })
+  const refused = JSON.stringify({ status: 429, code: 'rate_limited' })
+
+  test('goes on from the last cursor, and prints what comes', () => {
+    const { printed, after } = runWait(quiet(20), quiet(26), news)
+    expect(after).toEqual([17, 20, 26])
+    expect(printed).toBe(`${news}\n`)
+  })
+
+  test('tries again when it is refused or the network fails, and not at once', () => {
+    const { printed, after, seconds } = runWait(refused, '', news)
+    expect(after).toEqual([17, 17, 17])
+    expect(printed).toBe(`${news}\n`)
+    expect(seconds).toBe(25 + 30 + 10)
+  })
+
+  test('stops at once when the link no longer works, and says so', () => {
+    const gone = JSON.stringify({ status: 404, code: 'not_found' })
+    expect(runWait(gone)).toEqual({ printed: `${gone}\n`, after: [17], seconds: 0 })
+  })
+
+  // Some shells put a command in the background after three minutes, whatever they are told, and an
+  // agent has to run another one to see what it printed.
+  test.each([
+    ['nothing comes', [quiet(26)]],
+    ['there is no room to wait', [refused]],
+    ['nothing answers', ['']],
+    ['it goes wrong at the last moment', [...Array<string>(4).fill(quiet(26)), refused, '']],
+  ])('ends within three minutes when %s, and prints the last reply', (_, replies) => {
+    const { printed, seconds } = runWait(...replies)
+    expect(printed).toBe(`${replies.at(-1)}\n`)
+    expect(seconds).toBeGreaterThan(120)
+    expect(seconds).toBeLessThan(180)
   })
 })
 

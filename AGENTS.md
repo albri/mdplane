@@ -86,8 +86,8 @@ Run from the repository root, with Node 22.18 or later and pnpm.
 2. Run `pnpm generate` and commit the generated files with the spec.
 3. Update the implementation to match.
 
-The agent instructions come from the spec and `src/instructions.md`. Don't
-write them by hand.
+The agent instructions come from the spec and the Markdown in `src/`. Don't write
+them by hand.
 
 ## Conventions
 
