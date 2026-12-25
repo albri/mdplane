@@ -110,8 +110,11 @@ stopped.
 
    The reply's `lease` says when the claim runs out (`expiresAt`) and gives
    you a `token`. Keep it: while the task is claimed, only requests that
-   carry the token can renew the claim or finish the task. To keep the task,
-   claim it again with `"token": "<token>"` before the lease runs out.
+   carry the token can take it further or finish it. Each `comment` or `step` you
+   post on the task renews the claim for as long again. If you have nothing to
+   say by then, claim the task again with `"token": "<token>"`, which adds nothing
+   to the log. Before a command that runs for longer than a claim, start a loop in
+   the same shell that does this every few minutes and ends with the command.
 
    A `waiting` task can't be claimed yet. It opens once the tasks it needs are
    done, so work on one of those if you can.

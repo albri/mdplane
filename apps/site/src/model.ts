@@ -6,7 +6,6 @@ import {
   deriveTasks,
   type Entry,
   isTurn,
-  LEASE_MS,
   type LogItem,
   needsOf,
   questionOf,
@@ -59,7 +58,7 @@ export type Task = TaskView & {
   // Everything said about the task, starting with the entry that added it.
   thread: Entry[]
   // The entry that put the task where it is: the one that added it, the claim that took it, the
-  // stuck, response or cancel that ended that claim, or the answer to the stuck.
+  // stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
   turn: Entry
   // The newest entry that says something. A renewal only keeps the lease.
   latest: Entry
@@ -89,12 +88,10 @@ export const inScope = (scope: string, path: string) =>
 // A path's folder with its trailing slash, or nothing for a file at the top.
 export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 
-// Whether an agent held the task and let its lease run out, so it's free to take again.
-export const lapsed = (task: Task) => task.status === 'open' && task.turn.type === 'claim'
+// Whether an agent held the task and let its claim run out, so it's free to take again.
+export const lapsed = (task: Task) => task.status === 'open' && task.turn.type === 'lapse'
 
 export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
-
-const leaseEnd = (claim: Entry) => Date.parse(claim.at) + LEASE_MS
 
 // Four characters with a digit among them, as the instructions suggest ending a name.
 const bare = (name: string) => name.replace(/-(?=[a-z]*\d)[a-z\d]{4}$/, '')
@@ -107,9 +104,8 @@ type File = {
   // Since the file was last deleted, which starts it over.
   entries: Entry[]
   threads: Map<number, Entry[]>
-  // The file's tasks, until its next entry or until a lease runs out.
+  // The file's tasks, until its next entry.
   tasks: Task[] | null
-  staleAt: number
 }
 
 export class Model {
@@ -163,7 +159,7 @@ export class Model {
     }
     let file = this.files.get(item.path)
     if (!file) {
-      file = { entries: [], threads: new Map(), tasks: null, staleAt: 0 }
+      file = { entries: [], threads: new Map(), tasks: null }
       this.files.set(item.path, file)
     }
     if (item.type === 'task') {
@@ -275,20 +271,15 @@ export class Model {
   }
 
   private derive(path: string, file: File): Task[] {
-    const { now } = this
-    if (file.tasks && now < file.staleAt) return file.tasks
-    file.staleAt = Infinity
+    if (file.tasks) return file.tasks
     const entries = file.entries.map((entry) =>
       entry.type === 'task' ? { ...entry, needs: this.needs.get(entry.seq) ?? [] } : entry,
     )
     const unfinished = (seq: number) => this.has(seq) && !this.finished.has(seq)
-    file.tasks = deriveTasks(entries, now, LEASE_MS, unfinished).flatMap((view) => {
+    file.tasks = deriveTasks(entries, unfinished).flatMap((view) => {
       const thread = file.threads.get(view.seq)
       const added = thread?.[0]
       if (!thread || !added) return []
-      if (view.leaseExpiresAt) {
-        file.staleAt = Math.min(file.staleAt, Date.parse(view.leaseExpiresAt))
-      }
       const news = (e: Entry) => !this.renewals.has(e.seq)
       const turn = thread.findLast((e) => isTurn(e) && news(e)) ?? added
       return [{ ...view, path, thread, turn, latest: thread.findLast(news) ?? added }]
@@ -297,24 +288,17 @@ export class Model {
   }
 }
 
-// Whether a claim renews the lease: it comes from whoever holds it, before the lease runs out. Any
-// other claim takes the task afresh, even from an author who held it before.
+// Whether a claim renews the lease: it comes from whoever holds it. One that says nothing isn't in
+// the log, except from before renewals left it. Any other claim takes the task afresh, even from an
+// author who held it before.
 function renews(claim: Entry, thread: Entry[]): boolean {
   const last = thread.findLast(isTurn)
-  return (
-    last?.type === 'claim' && last.author === claim.author && Date.parse(claim.at) < leaseEnd(last)
-  )
+  return last?.type === 'claim' && last.author === claim.author
 }
 
 // The first step that a task's thread hasn't finished.
 const nextStep = (thread: Entry[]): string =>
   stepsOf(thread[0]?.body ?? null)[thread.filter((e) => e.type === 'step').length] ?? ''
-
-// When the last claim on a task runs out, or ran out.
-export function leaseEndOf(task: Task): number | null {
-  const claim = task.thread.findLast((e) => e.type === 'claim')
-  return claim ? leaseEnd(claim) : null
-}
 
 // One entry as a sentence, for screen readers.
 export function describe(entry: Entry): string {

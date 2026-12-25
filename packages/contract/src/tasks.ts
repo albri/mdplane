@@ -2,6 +2,7 @@
 // or refuse appends, and the reader uses it to draw the board, so both agree on every state.
 import type { Entry, TaskView } from './generated/types.gen.ts'
 
+// How long a claim holds a task on mdplane.dev, unless its holder renews it.
 export const LEASE_MS = 10 * 60 * 1000
 
 // The parts of an entry that statuses follow from.
@@ -66,29 +67,24 @@ export function questionOf(body: string | null): { who: string; what: string } |
   return who && what ? { who, what } : null
 }
 
-// Whether an entry moves its task on. The others say how it's going, or that a claim ran out, which
-// the clock had already seen to.
-export const isTurn = ({ type }: Pick<Entry, 'type'>) =>
-  type !== 'comment' && type !== 'step' && type !== 'lapse'
+// Whether an entry moves its task on. The others say how it's going.
+export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
 
-// Pass a file's entries oldest first. A delete starts the file over. A lease is the claim's time
-// plus the lease length, and lapses on its own once `asOf` passes it. `unfinished` says whether a
-// task in another file still has to be done.
+// Pass a file's entries oldest first. A delete starts the file over. The newest turn alone says where
+// a task stands, so the earlier ones can be left out. A claim holds its task until the log says that
+// it's over, however long that is: a renewal isn't in the log, but a claim that ran out is.
+// `unfinished` says whether a task that isn't among these still has to be done, and `leases` when the
+// running claims end, from a server that knows.
 export function deriveTasks(
   entries: Iterable<TaskSource>,
-  asOf: number,
-  leaseMs = LEASE_MS,
   unfinished: (seq: number) => boolean = () => false,
+  leases: ReadonlyMap<number, number> = new Map(),
 ): TaskView[] {
   const tasks = new Map<number, TaskView>()
-  // Lease ends as times, formatted only for the leases still running at the end. The reader runs
-  // this for every step through a long file, where most claims are long finished.
-  const leases = new Map<TaskView, number>()
   const needs = new Map<TaskView, number[]>()
   for (const entry of entries) {
     if (entry.type === 'delete') {
       tasks.clear()
-      leases.clear()
       needs.clear()
       continue
     }
@@ -118,28 +114,22 @@ export function deriveTasks(
     if (entry.type === 'claim') {
       task.status = 'claimed'
       task.holder = entry.author
-      leases.set(task, Date.parse(entry.at) + leaseMs)
     } else if (entry.type === 'step') {
       task.steps.done += 1
     } else if (entry.type === 'stuck') {
       task.status = 'stuck'
       task.holder = null
-      leases.delete(task)
-    } else if (entry.type === 'answer') {
+    } else if (entry.type === 'answer' || entry.type === 'lapse') {
       task.status = 'open'
+      task.holder = null
     } else if (entry.type === 'response' || entry.type === 'cancel') {
       task.status = entry.type === 'response' ? 'done' : 'cancelled'
       task.holder = null
-      leases.delete(task)
     }
   }
-  for (const [task, until] of leases) {
-    if (until <= asOf) {
-      task.status = 'open'
-      task.holder = null
-    } else {
-      task.leaseExpiresAt = new Date(until).toISOString()
-    }
+  for (const [seq, end] of leases) {
+    const task = tasks.get(seq)
+    if (task?.status === 'claimed') task.leaseExpiresAt = new Date(end).toISOString()
   }
   for (const [task, needed] of needs) {
     task.waitingFor = needed.filter((seq) => {

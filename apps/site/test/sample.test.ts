@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { type Entry, LEASE_MS, verifyChain } from '@mdplane/contract/core'
+import { fileView } from '../src/agent-view.ts'
 import { Model } from '../src/model.ts'
 import { sampleSession } from '../src/sample.ts'
 
@@ -23,7 +24,8 @@ function need<T>(value: T | undefined, what: string): T {
   return value
 }
 
-const leaseEnd = (claim: Entry) => Date.parse(claim.at) + LEASE_MS
+// Whatever its holder posts on a task holds it for as long again.
+const leaseEnd = (entry: Entry) => Date.parse(entry.at) + LEASE_MS
 const hm = (time: number | string) => new Date(time).toISOString().slice(11, 16)
 
 // The landing page describes the sample in words and figures, so they have to stay true of it.
@@ -64,6 +66,7 @@ describe('the sample session', async () => {
     expect(stops[1]?.text).toContain(`until ${hm(held)}`)
     expect(stops[2]?.text).toContain(`wait ${(held - Date.parse(instead.at)) / 60_000} minutes`)
     expect(stops[2]?.text).toContain(`task #${instead.ref}`)
+    expect(stops[3]?.text).toContain(`until ${hm(leaseEnd(need(progress, 'comment')))}`)
     expect(stops[4]?.text).toContain(`until ${hm(leaseEnd(need(renewal, 'renewal')))}`)
     expect(task.status).toBe('done')
     expect(stops.at(-1)?.text).toContain('Done')
@@ -93,6 +96,9 @@ describe('the sample session', async () => {
     expect(stops[1]?.text).toContain(`until ${hm(lapse)}`)
     expect(task.status).toBe('claimed')
     expect(stops.at(-1)?.text).toContain('In progress')
+    // What an agent gets says the same.
+    const until = hm(leaseEnd(need(progress, 'comment')))
+    expect(fileView(sample)).toContain(`#5 claimed by claude@laptop until ${until} UTC`)
   })
 
   test('has the entry the chain demo edits', () => {

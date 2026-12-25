@@ -16,6 +16,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, test, vi } from 'vitest'
 import { LIMITS } from '../src/workspace.ts'
 import {
+  age,
   append,
   call,
   createWorkspace,
@@ -23,6 +24,7 @@ import {
   ORIGIN,
   rollBack,
   sleep,
+  withVars,
   writeFile,
 } from './helpers.ts'
 
@@ -54,11 +56,27 @@ async function claimed(link: string, ref: number, author: string) {
   return lease
 }
 
+const appended = async (response: Promise<Response>) =>
+  zAppendResult.parse(await json(await response))
+
+const textOf = async (link: string, query = '') =>
+  (await call(`${link}/files/queue.md${query}`)).text()
+
 // Whether the queue tells an agent to wait for a claim to run out.
-async function told(link: string, query = '') {
-  const text = await (await call(`${link}/files/queue.md${query}`)).text()
-  return text.includes("Don't stop yet: 1 task is claimed")
+const told = async (link: string, query = '') =>
+  (await textOf(link, query)).includes("Don't stop yet: 1 task is claimed")
+
+type Queue = Awaited<ReturnType<typeof withQueue>>
+
+async function viewOf(ws: Queue, task = ws.task, query = '') {
+  const headers = { Accept: 'application/json' }
+  const response = await call(`${ws.read}/files/queue.md${query}`, { headers })
+  return zFileView.parse(await json(response)).tasks.find(({ seq }) => seq === task)
 }
+
+// How long the claim on a task has left, in milliseconds.
+const leftOf = async (ws: Queue, task = ws.task) =>
+  Date.parse((await viewOf(ws, task))?.leaseExpiresAt ?? '') - Date.now()
 
 // Every entry of a workspace's log, as a link to all of it sees them.
 async function logOf(link: string): Promise<Entry[]> {
@@ -359,6 +377,118 @@ describe('claims and leases', () => {
     expect(responses.map((r) => r.status).toSorted((x, y) => x - y)).toEqual([201, 409])
   })
 
+  test('a renewal keeps the claim and adds nothing to the log', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      const first = await appended(claim(ws.append, ws.task, 'codex@ci'))
+      const token = first.lease?.token
+      const before = await logOf(ws.read)
+      await age(ws.id, 9)
+      const renewed = await appended(claim(ws.append, ws.task, 'codex@ci', token))
+      expect(renewed.entry.seq).toBe(first.entry.seq)
+      expect(renewed.lease).toMatchObject({ holder: 'codex@ci', token })
+      expect(await leftOf(ws)).toBeGreaterThan(9 * 60_000)
+      expect((await logOf(ws.read)).map(({ hash }) => hash)).toEqual(before.map(({ hash }) => hash))
+
+      // What someone writes is kept, and so is a change of hands.
+      const said = { path: 'queue.md', type: 'claim', ref: ws.task, token }
+      await append(ws.append, { ...said, author: 'codex@ci', body: 'The tests take a while.' })
+      await append(ws.append, { ...said, author: 'claude@laptop' })
+      expect((await logOf(ws.read)).slice(before.length)).toMatchObject([
+        { type: 'claim', author: 'codex@ci', body: 'The tests take a while.' },
+        { type: 'claim', author: 'claude@laptop', body: null },
+      ])
+    })
+  })
+
+  test('whatever its holder posts on a task renews the claim, and nothing else does', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      const about = { path: 'queue.md', author: 'codex@ci' }
+      const steps = { ...about, type: 'task', body: 'Deploy.\n- [ ] Ship\n- [ ] Check' }
+      const ref = await seqOf(await append(ws.append, steps))
+      const { token } = await claimed(ws.append, ref, 'codex@ci')
+      const left = async (entry: Record<string, unknown>) => {
+        await age(ws.id, 2)
+        const { lease } = await appended(append(ws.append, { ...about, ...entry }))
+        expect(lease).toBeNull()
+        return Math.round((await leftOf(ws, ref)) / 60_000)
+      }
+      expect(await left({ type: 'comment', ref, author: 'claude@laptop', body: 'Hurry.' })).toBe(8)
+      expect(await left({ type: 'comment', ref: ws.task, body: 'Another task.' })).toBe(6)
+      expect(await left({ type: 'comment', body: 'No task.' })).toBe(4)
+      expect(await left({ type: 'comment', ref, body: 'Shipping.' })).toBe(10)
+      expect(await left({ type: 'step', ref, body: 'Shipped.', token })).toBe(10)
+      // Once the claim has run out, a comment doesn't bring it back.
+      await age(ws.id, 11)
+      await append(ws.append, { ...about, type: 'comment', ref, body: 'Still on it.' })
+      expect((await viewOf(ws, ref))?.status).toBe('open')
+    })
+  })
+
+  test('a retried renewal renews again, and no answer is kept for one', async () => {
+    const ws = await withQueue()
+    const { token } = await claimed(ws.append, ws.task, 'codex@ci')
+    const renewal = { path: 'queue.md', type: 'claim', ref: ws.task, author: 'codex@ci', token }
+    const ends = []
+    for (let i = 0; i < 3; i++) {
+      // oxlint-disable no-await-in-loop -- each has to come before the claim runs out
+      const response = await append(ws.append, renewal, 'the-same-key')
+      expect(response.headers.has('Idempotent-Replayed')).toBe(false)
+      ends.push(zAppendResult.parse(await json(response)).lease?.expiresAt ?? '')
+      await sleep(200)
+      // oxlint-enable no-await-in-loop
+    }
+    expect(new Set(ends).size).toBe(3)
+    expect(ends).toEqual(ends.toSorted())
+    expect(await typesOf(ws.read)).toEqual(['write', 'task', 'claim'])
+    const { kept } = await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) =>
+      state.storage.sql.exec<{ kept: number }>(`SELECT COUNT(*) AS kept FROM idempotency`).one(),
+    )
+    expect(kept).toBe(0)
+  })
+
+  test('a file as it was says who held its tasks, and not until when', async () => {
+    const ws = await withQueue()
+    const { entry } = await appended(claim(ws.append, ws.task, 'codex@ci'))
+    expect(await textOf(ws.append)).toContain(`claimed by codex@ci until `)
+    await sleep(400)
+    expect(await textOf(ws.append)).toContain(`#${ws.task} open`)
+    expect(await textOf(ws.append, `?at=${entry.seq}`)).toContain(
+      `#${ws.task} claimed by codex@ci:`,
+    )
+    expect(await viewOf(ws, ws.task, `?at=${entry.seq}`)).toMatchObject({
+      status: 'claimed',
+      holder: 'codex@ci',
+      leaseExpiresAt: null,
+    })
+  })
+
+  // The older version is from before the log said when a claim ran out.
+  test.each([11, 9])('claims carry over from version %i of the schema', async (version) => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      const over = { path: 'queue.md', type: 'task', author: 'lead@devbox', body: 'Another.' }
+      const gone = await seqOf(await append(ws.append, over))
+      await claimed(ws.append, gone, 'gemini@desktop')
+      await age(ws.id, 9)
+      const { token } = await claimed(ws.append, ws.task, 'codex@ci')
+      // One more ran out with nothing in the log to say so, as in a full one.
+      await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) => {
+        state.storage.sql.exec(`DELETE FROM leases WHERE task = ?`, gone)
+      })
+      await age(ws.id, 2)
+      await rollBack(ws.id, version)
+
+      expect(await viewOf(ws)).toMatchObject({ status: 'claimed', holder: 'codex@ci' })
+      expect(Math.round((await leftOf(ws)) / 60_000)).toBe(8)
+      expect((await claim(ws.append, ws.task, 'codex@ci', token)).status).toBe(201)
+      expect((await viewOf(ws, gone))?.status).toBe('open')
+      expect((await logOf(ws.read)).at(-1)).toMatchObject({ type: 'lapse', ref: gone })
+      await claimed(ws.append, gone, 'claude@laptop')
+    })
+  })
+
   test('the holder renews with its token; anyone can claim once the lease lapses', async () => {
     const ws = await withQueue()
     const first = await claimed(ws.append, ws.task, 'codex@ci')
@@ -434,12 +564,14 @@ describe('claims and leases', () => {
       state.storage.deleteAlarm(),
     )
     await sleep(400)
-    expect(await typesOf(ws.read)).toEqual(['write', 'task', 'claim'])
+    const seen = (await logOf(ws.read)).length
     await claimed(ws.append, ws.task, 'claude@laptop')
     expect(await typesOf(ws.read)).toEqual(['write', 'task', 'claim', 'lapse', 'claim'])
+    // Even a request that only reads finds it there.
+    expect(seen).toBe(4)
   })
 
-  test('a claim that runs out in a deleted file or a full log is passed over', async () => {
+  test('a claim that runs out in a deleted file is passed over, and one in a full log is not', async () => {
     const deleted = await withQueue()
     await claimed(deleted.append, deleted.task, 'codex@ci')
     const file = `${deleted.write}/files/queue.md`
@@ -447,7 +579,7 @@ describe('claims and leases', () => {
     await call(file, { method: 'DELETE', headers: { 'If-Match': etag } })
 
     const full = await withQueue()
-    await claimed(full.append, full.task, 'codex@ci')
+    const { token } = await claimed(full.append, full.task, 'codex@ci')
     await runInDurableObject(env.WORKSPACES.getByName(full.id), (_, state) => {
       state.storage.sql.exec(
         `INSERT INTO entries SELECT ?, at, path, 'comment', author, NULL, 'Last.', NULL, NULL, prev, hash
@@ -455,9 +587,15 @@ describe('claims and leases', () => {
         LIMITS.entries,
       )
     })
-    await sleep(400)
+    // A renewal has nothing to add, so an agent can still finish what it holds.
+    await sleep(200)
+    expect((await claim(full.append, full.task, 'codex@ci', token)).status).toBe(201)
+    await sleep(200)
+    expect(await typesOf(full.read)).not.toContain('lapse')
+    await sleep(200)
     expect(await typesOf(deleted.read)).toEqual(['write', 'task', 'claim', 'delete'])
-    expect(await typesOf(full.read)).toEqual(['write', 'task', 'claim', 'comment'])
+    // Nothing else says that it ran out.
+    expect(await typesOf(full.read)).toEqual(['write', 'task', 'claim', 'comment', 'lapse'])
     // Or the alarm would go off for it again and again.
     for (const { id } of [deleted, full]) {
       // oxlint-disable-next-line no-await-in-loop -- each has an object of its own

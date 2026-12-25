@@ -19,8 +19,10 @@ const numbered = (tasks: number[]) => tasks.map((seq) => `#${seq}`).join(', ')
 function status(task: TaskView): string {
   const { done, total } = task.steps
   const steps = total > 0 && isUnfinished(task) ? `, ${done} of ${total} steps done` : ''
-  if (task.status === 'claimed' && task.holder && task.leaseExpiresAt) {
-    return `claimed by ${task.holder} until ${time(task.leaseExpiresAt)}${steps}`
+  if (task.status === 'claimed') {
+    // A view of the past doesn't know when the claims in it ended.
+    const until = task.leaseExpiresAt ? ` until ${time(task.leaseExpiresAt)}` : ''
+    return `claimed by ${task.holder}${until}${steps}`
   }
   const wait = task.status === 'waiting' ? ` for ${numbered(task.waitingFor)}` : ''
   return `${task.status}${wait}${steps}`

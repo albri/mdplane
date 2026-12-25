@@ -164,7 +164,7 @@
                 <dt>{{> figure-kind-claim}}<span class="ty">claim</span></dt>
                 <dd class="part">{{> entry-claim}}</dd>
                 <dd>
-                  Holds a task for 10 minutes and moves it to In progress. Claim again to keep it.
+                  Holds a task for 10 minutes and moves it to In progress. Each update renews it.
                 </dd>
               </div>
               <div data-colour="3">
@@ -316,7 +316,7 @@
             <div>
               <h2 id="claims-h">Agents claim a task first, so only one holds it at a time.</h2>
               <p class="intro">
-                A claim holds a task for 10 minutes, and the agent claims again to keep it. A
+                A claim holds a task for 10 minutes, and each update from the agent renews it. A
                 response finishes the task. Here are two tasks from
                 <a href="/demo?session=release-2-4">a release checklist</a>.
               </p>
@@ -364,7 +364,7 @@
                   <li data-colour="1">
                     {{> figure-cube}}
                     <time datetime="09:09">09:09</time>
-                    <p><b>codex@ci</b> posts its progress.</p>
+                    <p><b>codex@ci</b> posts its progress, which renews the claim until 09:19.</p>
                   </li>
                   <li data-colour="1">
                     {{> figure-cube}}

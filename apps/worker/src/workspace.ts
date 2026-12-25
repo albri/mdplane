@@ -34,7 +34,6 @@ import {
   type TaskSource,
   type TaskView,
   type Tier,
-  type Turned,
   pickTasks,
   stepsOf,
   tallyTasks,
@@ -186,6 +185,18 @@ const MIGRATIONS = [
   // That one also says whether the task is finished, which had an index of its own.
   `CREATE INDEX entries_that_turn ON entries (ref, seq) WHERE type IN (${TURNS});
    DROP INDEX entries_that_close;`,
+  // 12: indexes that lead to a file's tasks, their finished steps and its versions, so that no view
+  // or append reads the history around them. From here on the log alone says who holds a task, so any
+  // claim it doesn't know the end of gets one, 10 minutes after it was made. If that has passed, the
+  // log says next that it ran out. An empty token is nobody's.
+  `CREATE INDEX entries_that_add ON entries (path, seq) WHERE type = 'task';
+   CREATE INDEX entries_that_step ON entries (ref, seq) WHERE type = 'step';
+   CREATE INDEX entries_that_write ON entries (path, seq) WHERE type IN ('write', 'delete');
+   INSERT INTO leases (task, token, ends)
+     SELECT ref, '', CAST(strftime('%s', at) AS INTEGER) * 1000 + 600000 FROM entries AS claim
+     WHERE type = 'claim' AND seq = (
+       SELECT MAX(seq) FROM entries WHERE ref = claim.ref AND type IN (${TURNS}))
+     ON CONFLICT (task) DO UPDATE SET ends = COALESCE(ends, excluded.ends);`,
 ]
 
 // How long a workspace lasts after the last entry someone writes, or null if it's kept.
@@ -220,6 +231,15 @@ function etagMatches(header: string, hash: string): boolean {
 // socket keeps what the poll asked for, because hibernation drops everything held in memory.
 // `until` is when the Worker will have closed it.
 type Poll = { after: number; path: string | null; until: number }
+// `upto` is the last entry to take into account, and `leases` when each running claim ends.
+type TaskQuery = {
+  since: number
+  upto: number
+  bodyChars: number
+  leases?: Map<number, number> | undefined
+  only?: number | undefined
+}
+
 type SocketState = { linkId: string; folder: string | null; poll?: Poll }
 type SocketKind = 'live' | 'poll'
 type Waiting = { socket: WebSocket; folder: string | null; poll: Poll }
@@ -350,7 +370,8 @@ export class Workspace extends DurableObject<Env> {
     return last?.at ?? null
   }
 
-  // Every way a link can fail to authorise ends in the same NOT_FOUND.
+  // Every way a link can fail to authorise ends in the same NOT_FOUND. A request that comes before
+  // the alarm of a claim that has run out finds the log saying so all the same.
   private authorize(auth: Auth, tiers: readonly Tier[] = ALL): Link | null {
     if (!this.created()) return null
     const { expiresAt } = this.meta()
@@ -359,6 +380,7 @@ export class Workspace extends DurableObject<Env> {
       .exec<Link>(`SELECT ${LINK} FROM links WHERE secret_hash = ?`, auth.secretHash)
       .toArray()
     if (!link || link.tier !== auth.tier || !tiers.includes(link.tier)) return null
+    this.lapse(Date.now())
     return link
   }
 
@@ -496,8 +518,8 @@ export class Workspace extends DurableObject<Env> {
     return { write: last, since }
   }
 
-  // Each path's newest write or delete is found in one grouped pass, so listing stays fast for a
-  // file with a long history.
+  // Each path's newest write or delete is found in one grouped pass over an index of only those, so
+  // listing stays fast for a file with a long history.
   private liveFiles(): FileSummary[] {
     return this.sql
       .exec<FileSummary>(
@@ -513,17 +535,30 @@ export class Workspace extends DurableObject<Env> {
       .toArray()
   }
 
-  // Every task's status, with at most `bodyChars` of each body, so a file with thousands of long
-  // tasks can't fill the object's memory or a response.
-  private tasks(
-    path: string,
-    since: number,
-    upto: number,
-    asOf: number,
-    bodyChars: number,
-  ): TaskView[] {
-    const rows = this.taskRows(path, since, upto, bodyChars)
-    return deriveTasks(rows, asOf, this.leaseMs, (seq) => this.unfinished(seq, upto))
+  // The status of a file's tasks, or of `only` one, with at most `bodyChars` of each body, so a file
+  // with thousands of long tasks can't fill the object's memory or a response.
+  private tasks(path: string, query: TaskQuery): TaskView[] {
+    return this.derive(this.taskRows(path, query), query)
+  }
+
+  // The same tasks, each with the entry that put it where it is.
+  private turned(path: string, query: TaskQuery): (TaskView & { turn: TaskSource })[] {
+    const rows = this.taskRows(path, query)
+    const turns = new Map(rows.filter(isTurn).map((row) => [row.ref ?? row.seq, row]))
+    return this.derive(rows, query).flatMap((task) => {
+      const turn = turns.get(task.seq)
+      return turn ? [{ ...task, turn }] : []
+    })
+  }
+
+  private derive(rows: TaskSource[], { upto, leases }: TaskQuery): TaskView[] {
+    return deriveTasks(rows, (seq) => this.unfinished(seq, upto), leases)
+  }
+
+  // When each running claim ends.
+  private leases(): Map<number, number> {
+    const rows = this.sql.exec<{ task: number; ends: number }>(`SELECT task, ends FROM leases`)
+    return new Map(rows.toArray().map(({ task, ends }) => [task, ends]))
   }
 
   // The path of a task that was there at `upto`, unless its file has been deleted since.
@@ -555,30 +590,45 @@ export class Workspace extends DurableObject<Env> {
     return last?.type !== 'response' && last?.type !== 'cancel'
   }
 
-  private taskRows(path: string, since: number, upto: number, bodyChars: number): TaskSource[] {
+  // The entries that say where tasks stand: each one's own, its finished steps and its newest turn.
+  // Indexes lead to them, so this takes as long as there are tasks, however much was said about them.
+  private taskRows(path: string, { since, upto, bodyChars, only }: TaskQuery): TaskSource[] {
     // Only what statuses need. The columns after the body would make SQLite step through every
     // long body to reach them.
     return this.sql
       .exec<Omit<TaskSource, 'needs'> & { needs: string | null }>(
-        `SELECT seq, at, type, author, ref,
+        `WITH task AS (
+           SELECT seq FROM entries
+           WHERE path = ? AND seq > ? AND seq <= ? AND type = 'task' ${only === undefined ? '' : 'AND seq = ?'}
+         )
+         SELECT seq, at, type, author, ref,
                 COALESCE((SELECT total FROM steps WHERE task = seq), 0) AS steps,
                 (SELECT tasks FROM needs WHERE task = seq) AS needs,
                 ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
          FROM entries
-         WHERE path = ? AND seq > ? AND seq <= ?
-           AND type IN ('task', 'claim', 'step', 'stuck', 'answer', 'response', 'cancel')
+         WHERE seq IN (
+           SELECT seq FROM task
+           UNION ALL
+           SELECT (SELECT MAX(seq) FROM entries
+                   WHERE ref = task.seq AND seq <= ? AND type IN (${TURNS})) FROM task
+           UNION ALL
+           SELECT step.seq FROM task JOIN entries AS step ON step.ref = task.seq
+           WHERE step.type = 'step' AND step.seq <= ?
+         )
          ORDER BY seq`,
-        ...(bodyChars > 0 ? [bodyChars] : []),
         path,
         since,
+        upto,
+        ...(only === undefined ? [] : [only]),
+        ...(bodyChars > 0 ? [bodyChars] : []),
+        upto,
         upto,
       )
       .toArray()
       .map((row) => ({ ...row, needs: row.needs === null ? [] : JSON.parse(row.needs) }))
   }
 
-  // Deriving every task's status reads each file's whole task history, so a format that shows no
-  // tasks asks for none.
+  // Deriving every task's status reads them all, so a format that shows no tasks asks for none.
   overview(auth: Auth, options = { tasks: true }): Result<Overview> {
     const link = this.authorize(auth)
     if (!link) return { ok: false, problem: NOT_FOUND }
@@ -589,10 +639,16 @@ export class Workspace extends DurableObject<Env> {
     if (!options.tasks) return ok({ workspace, tasks: {}, counts: {} })
     const tasks: Record<string, TaskView[]> = {}
     const counts: Record<string, TaskCounts> = {}
+    const leases = this.leases()
     for (const file of files) {
       const state = this.fileState(file.path, head.seq)
       if (!state) continue
-      const all = this.tasks(file.path, state.since, head.seq, Date.now(), SUMMARY_CHARS)
+      const all = this.tasks(file.path, {
+        since: state.since,
+        upto: head.seq,
+        bodyChars: SUMMARY_CHARS,
+        leases,
+      })
       counts[file.path] = tallyTasks(all)
       tasks[file.path] = all.filter(isUnfinished)
     }
@@ -611,15 +667,11 @@ export class Workspace extends DurableObject<Env> {
     const { body } = this.sql
       .exec<{ body: string }>(`SELECT body FROM bodies WHERE content_hash = ?`, contentHash)
       .one()
-    const asOf =
-      at === undefined
-        ? Date.now()
-        : Date.parse(
-            this.sql.exec<{ at: string }>(`SELECT at FROM entries WHERE seq = ?`, upto).one().at,
-          )
     // Statuses and sizes first, then the bodies of only the tasks and entries the view shows.
-    // octet_length() reads a body's size without reading the body.
-    const all = this.tasks(path, since, upto, asOf, 0)
+    // octet_length() reads a body's size without reading the body. The log doesn't say when a claim
+    // was due to end, so only a view of now does.
+    const leases = at === undefined ? this.leases() : undefined
+    const all = this.tasks(path, { since, upto, bodyChars: 0, leases })
     const sizes = new Map(
       this.sql
         .exec<{ seq: number; bytes: number }>(
@@ -727,7 +779,8 @@ export class Workspace extends DurableObject<Env> {
     if (refused) return refused
     const { version } = this.sql
       .exec<{ version: number }>(
-        `SELECT COALESCE(MAX(version), 0) + 1 AS version FROM entries WHERE path = ? AND type = 'write'`,
+        `SELECT COALESCE(MAX(version), 0) + 1 AS version FROM entries
+         WHERE path = ? AND type IN ('write', 'delete')`,
         path,
       )
       .one()
@@ -772,7 +825,6 @@ export class Workspace extends DurableObject<Env> {
     if (!link || !inScope(link.folder, request.path)) return { ok: false, problem: NOT_FOUND }
 
     const now = Date.now()
-    this.lapse(now)
     const key = idempotencyKey === null ? null : `${link.id}:${idempotencyKey}`
     const requestHash = sha256(JSON.stringify(request))
     if (key) {
@@ -804,12 +856,15 @@ export class Workspace extends DurableObject<Env> {
     const file = this.fileState(request.path, this.head().seq)
     if (!file) return { ok: false, problem: NOT_FOUND }
     const ref = request.type === 'task' ? null : (request.ref ?? null)
-    // The token of the lease that a claim with it renews.
-    let renewing: string | null = null
+    // The task's newest claim and its token, when the request comes from whoever holds the task.
+    let held: { claim: number; holder: string; token: string } | null = null
     if (ref !== null) {
-      const task = this.tasks(request.path, file.since, Number.MAX_SAFE_INTEGER, now, 0).find(
-        (t) => t.seq === ref,
-      )
+      const [task] = this.turned(request.path, {
+        since: file.since,
+        upto: Number.MAX_SAFE_INTEGER,
+        bodyChars: 0,
+        only: ref,
+      })
       if (!task) {
         return fail(422, 'invalid_ref', `Entry ${ref} is not a task in ${request.path}.`)
       }
@@ -821,24 +876,33 @@ export class Workspace extends DurableObject<Env> {
         return fail(409, 'not_stuck', detail)
       }
       // Only the token proves who holds a lease. Most authors are labels, and two agents can share one.
+      // Being signed by the holder is enough for a comment, which can do no more than renew it.
       const guarded = !['comment', 'cancel', 'answer'].includes(request.type)
-      if (task.status === 'claimed' && guarded) {
-        const held = this.leaseToken(ref)
-        const offered = 'token' in request ? request.token : undefined
-        if (held === null || offered !== held) {
-          const until = Date.parse(task.leaseExpiresAt ?? '')
+      const [lease] = this.sql
+        .exec<{ token: string; ends: number }>(`SELECT token, ends FROM leases WHERE task = ?`, ref)
+        .toArray()
+      if (lease) {
+        const holder = task.holder ?? ''
+        const { token, ends } = lease
+        const theirs =
+          'token' in request
+            ? request.token === token
+            : request.type === 'comment' && request.author === holder
+        if (theirs) {
+          held = { claim: task.turn.seq, holder, token }
+        } else if (guarded) {
+          const until = new Date(ends).toISOString().slice(11, 16)
           return {
             ok: false,
             problem: {
               status: 409,
               code: 'task_claimed',
-              detail: `${task.holder} holds task ${ref} until ${task.leaseExpiresAt?.slice(11, 16)} UTC. Its holder renews or finishes it with the token from its claim.`,
-              holder: task.holder ?? '',
-              retryAfterMs: Math.max(0, until - now),
+              detail: `${holder} holds task ${ref} until ${until} UTC. Its holder renews or finishes it with the token from its claim.`,
+              holder,
+              retryAfterMs: Math.max(0, ends - now),
             },
           }
         }
-        renewing = held
       }
       // A stuck task can be blocked too, by work found since. Whoever holds one keeps it.
       if (task.waitingFor.length > 0 && task.status !== 'claimed' && guarded) {
@@ -904,6 +968,15 @@ export class Workspace extends DurableObject<Env> {
         return fail(422, 'invalid_request', detail)
       }
     }
+    // A claim by the holder that says nothing only renews the lease, so the log has nothing to add. A
+    // retry renews it again, which does no harm, so no answer is kept for one.
+    if (request.type === 'claim' && held?.holder === request.author && !request.body) {
+      const entry = this.sql
+        .exec<Entry>(`SELECT ${ENTRY} FROM entries WHERE seq = ?`, held.claim)
+        .one()
+      const lease = this.hold(entry, held.token, now)
+      return ok({ entry, lease }, { created: true })
+    }
     if (this.logFull()) return this.full()
     const bytes = utf8Bytes(request.body ?? '')
     const refused = this.overBudget<AppendResult>(bytes)
@@ -938,13 +1011,11 @@ export class Workspace extends DurableObject<Env> {
       )
     }
     let lease: Lease | null = null
-    if (request.type === 'claim' && ref !== null) {
-      // A renewal keeps its token, so the holder never has to swap one for another.
-      const token = renewing ?? newClaimToken()
-      const ends = Date.parse(entry.at) + this.leaseMs
-      this.sql.exec(`INSERT OR REPLACE INTO leases VALUES (?, ?, ?)`, ref, token, ends)
-      lease = { holder: request.author, expiresAt: new Date(ends).toISOString(), token }
-      this.setAlarm()
+    if (request.type === 'claim') {
+      lease = this.hold(entry, held?.token ?? newClaimToken(), now)
+    } else if (held && (request.type === 'comment' || request.type === 'step')) {
+      // A holder that says how the task is going is still at work on it.
+      this.hold(entry, held.token, now)
     }
     if (request.type === 'stuck' || request.type === 'response' || request.type === 'cancel') {
       this.sql.exec(`DELETE FROM leases WHERE task = ?`, ref)
@@ -963,9 +1034,19 @@ export class Workspace extends DurableObject<Env> {
     return ok({ entry, lease }, { created: true })
   }
 
-  // Says in the log which claims have run out since it last did, for the agents that wait on it. The
-  // clock has already opened their tasks, so a late alarm holds nobody up. An append can come before
-  // the alarm does, and then this goes first.
+  // Holds the task that an entry is about for as long as a lease lasts from now. A renewal keeps its
+  // token, so the holder never has to swap one for another.
+  private hold({ ref, author }: Pick<Entry, 'ref' | 'author'>, token: string, now: number): Lease {
+    const ends = now + this.leaseMs
+    this.sql.exec(`INSERT OR REPLACE INTO leases VALUES (?, ?, ?)`, ref, token, ends)
+    this.setAlarm()
+    return { holder: author, expiresAt: new Date(ends).toISOString(), token }
+  }
+
+  // Says in the log which claims have run out since it last did, which opens their tasks again and
+  // tells the agents that wait on it. The alarm comes for this, and any request that comes first does
+  // it too, so a late alarm holds nobody up. Even a full log takes these: nobody can claim a task in
+  // one, so there are no more of them than there are running claims.
   private lapse(now: number): void {
     const over = this.sql
       .exec<{ task: number }>(`SELECT task FROM leases WHERE ends <= ? ORDER BY ends, task`, now)
@@ -976,12 +1057,10 @@ export class Workspace extends DurableObject<Env> {
     this.lookBy(now)
     for (const { task } of over) {
       const path = this.taskPath(task)
-      if (path === null || this.logFull()) continue
+      if (path === null) continue
       const { author } = this.sql
         .exec<{ author: string }>(
-          `SELECT author FROM entries WHERE path = ? AND ref = ? AND type = 'claim'
-           ORDER BY seq DESC LIMIT 1`,
-          path,
+          `SELECT author FROM entries WHERE ref = ? AND type IN (${TURNS}) ORDER BY seq DESC LIMIT 1`,
           task,
         )
         .one()
@@ -1018,13 +1097,6 @@ export class Workspace extends DurableObject<Env> {
       .exec<{ body: string }>(`SELECT body FROM entries WHERE seq = ?`, task)
       .one()
     return stepsOf(body)[index] ?? ''
-  }
-
-  private leaseToken(task: number): string | null {
-    const [row] = this.sql
-      .exec<{ token: string }>(`SELECT token FROM leases WHERE task = ?`, task)
-      .toArray()
-    return row?.token ?? null
   }
 
   // A page stops at `limit` entries or LIMITS.pageBytes of their bodies, whichever comes first.
@@ -1238,47 +1310,34 @@ export class Workspace extends DurableObject<Env> {
         `SELECT endpoint, p256dh, auth, folder FROM push JOIN links ON links.id = push.link`,
       )
       .toArray()
-    const [look] = this.sql
-      .exec<{ at: number; seen: number }>(`SELECT at, seen FROM look`)
-      .toArray()
+    const [look] = this.sql.exec<{ seen: number }>(`SELECT seen FROM look`).toArray()
     if (!look || subscriptions.length === 0 || !pushKey(this.env)) {
       this.sql.exec(`DELETE FROM look`)
       this.setAlarm()
       return
     }
-    const now = Date.now()
-    const { was, is } = this.turns(look.at, now)
-    this.sql.exec(`UPDATE look SET at = ?, seen = ?, next = NULL`, now, this.head().seq)
+    const head = this.head().seq
+    const tasks = this.liveFiles().flatMap(({ path }) => {
+      const { since } = this.fileState(path, head) ?? { since: 0 }
+      const all = this.turned(path, { since, upto: head, bodyChars: SUMMARY_CHARS })
+      return all.map((task) => ({ ...task, path }))
+    })
+    // Nothing here reads `at` since the log alone says where a task stands. The code from before that
+    // does, should a deploy be taken back.
+    this.sql.exec(`UPDATE look SET at = ?, seen = ?, next = NULL`, Date.now(), head)
     this.setAlarm()
 
     await Promise.all(
       subscriptions.map(async ({ endpoint, p256dh, auth, folder }) => {
-        const visibleTo = (task: { path: string }) => inScope(folder, task.path)
-        const found = news(was.filter(visibleTo), is.filter(visibleTo), look.seen)
+        const found = news(
+          tasks.filter(({ path }) => inScope(folder, path)),
+          look.seen,
+        )
         if (!found) return
         const outcome = await this.push({ endpoint, keys: { p256dh, auth } }, { text: found.text })
         if (outcome === 'gone') this.sql.exec(`DELETE FROM push WHERE endpoint = ?`, endpoint)
       }),
     )
-  }
-
-  // Every file's tasks at two times, both from the log as it is now. A claim made and run out in
-  // between is then held at the first and open at the second.
-  private turns(before: number, now: number) {
-    const was: (Turned & { path: string })[] = []
-    const is: (Turned & { path: string })[] = []
-    const head = this.head().seq
-    for (const { path } of this.liveFiles()) {
-      const { since } = this.fileState(path, head) ?? { since: 0 }
-      const rows = this.taskRows(path, since, head, SUMMARY_CHARS)
-      const turn = new Map(rows.filter(isTurn).map((row) => [row.ref ?? row.seq, row]))
-      const turned = (task: TaskView) => ({ ...task, path, turn: turn.get(task.seq) ?? task })
-      const at = (time: number) =>
-        deriveTasks(rows, time, this.leaseMs, (seq) => this.unfinished(seq))
-      was.push(...at(before).map(turned))
-      is.push(...at(now).map(turned))
-    }
-    return { was, is }
   }
 
   // The Worker forwards WebSocket upgrades here with the link already parsed into headers, and

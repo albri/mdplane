@@ -680,7 +680,7 @@ it('a task that needs another waits for it, and says so', async ({
   await expect(thread.locator('.aside li')).toHaveText('Announce it Waiting')
 })
 
-it('a claim renewed while the page heard nothing is not taken for one that ran out', async ({
+it('a claim is its holder’s for as long as the log has nothing else to say', async ({
   page,
   request,
   shared,
@@ -688,58 +688,27 @@ it('a claim renewed while the page heard nothing is not taken for one that ran o
   isMobile,
 }) => {
   it.skip(isMobile, 'phones have no notifications')
-  const folder = `deaf-${it.info().repeatEachIndex}`
-  const path = `${folder}/queue.md`
+  const path = named('held')
   await files({ [path]: '# Queue' })
   const { entry } = zAppendResult.parse(
     await (await task(request, shared.append, path, 'Draft the changelog.')).json(),
   )
-  const claim = async (token?: string) => {
-    const response = await request.post(`${shared.append}/appends`, {
-      data: { path, type: 'claim', ref: entry.seq, author: 'codex@ci', token },
-    })
-    expect(response.status()).toBe(201)
-    return zAppendResult.parse(await response.json()).lease?.token
-  }
-  const token = await claim()
-  const own = await newLink(request, shared, 'r', folder)
-  let deaf = false
-  const missed: Array<() => void> = []
-  await page.routeWebSocket(/\/live\?after=\d+$/, (socket) => {
-    const server = socket.connectToServer()
-    server.onMessage((message) => {
-      if (deaf) missed.push(() => socket.send(message))
-      else socket.send(message)
-    })
-  })
+  const claim = { path, type: 'claim', ref: entry.seq, author: 'codex@ci' }
+  expect((await request.post(`${shared.append}/appends`, { data: claim })).status()).toBe(201)
   await page.clock.install()
   await standInForNotifications(page)
-  await page.goto(own.url)
+  await page.goto(`${shared.read}#${path}`)
   await expect(badge(page)).toHaveText('Live')
   await reader(page).standing.click()
   await page.locator('.details').getByRole('button', { name: 'Turn on' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-notified', /: Notifications are on\./)
   await page.evaluate(() => delete document.documentElement.dataset.notified)
 
-  deaf = true
-  await claim(token)
-  await expect.poll(() => missed.length).toBe(1)
-  const asked = page.waitForResponse(own.url)
-  await page.clock.runFor(11 * 60_000)
-  await (await asked).finished()
-  await page.clock.runFor(15_000)
+  // Renewals aren't in the log, so a page can't know how long the claim has left. It ran out only
+  // when the log says so.
+  await page.clock.runFor(60 * 60_000)
+  await expect(reader(page).card(entry.seq)).toHaveAttribute('data-status', 'claimed')
   await expect(page.locator('html')).not.toHaveAttribute('data-notified')
-
-  // With nothing missing, a claim that has run out is news.
-  for (const send of missed) send()
-  await expect(async () => {
-    await page.clock.runFor(15_000)
-    await expect(page.locator('html')).toHaveAttribute(
-      'data-notified',
-      /codex@ci's claim ran out/,
-      { timeout: 500 },
-    )
-  }).toPass()
 })
 
 it('the menu names the file in view when another arrives before it', async ({

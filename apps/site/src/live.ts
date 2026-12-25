@@ -69,9 +69,8 @@ export async function watch(
   const name = workspace.name ?? workspace.id
   const notify = notifier(
     { id: workspace.id, name },
-    () => ({ tasks: reader.tasks, head: log.at(-1)?.seq ?? 0 }),
     // The reader adds each entry that arrives to `log`.
-    async () => (await getWorkspace(base)).head.seq === (log.at(-1)?.seq ?? 0),
+    () => ({ tasks: reader.tasks, head: log.at(-1)?.seq ?? 0 }),
     push,
   )
   // Notifications are on or off for every workspace, and each one has to be told where to send them.
@@ -79,7 +78,7 @@ export async function watch(
   const unlisten = onSwitched(() => void startPush(push))
   const timer = window.setInterval(() => {
     reader.refresh()
-    if (live) void notify()
+    if (live) notify()
   }, REFRESH)
   return {
     name,

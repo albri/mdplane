@@ -91,7 +91,8 @@ function about(task: Task, show: Show): TemplateResult {
     default: {
       const quiet = lapsed(task)
         ? html`<span class="card-quiet"
-            >${show.model.shortName(turn.author)} went quiet, so it's free to take again</span
+            >${show.model.shortName(show.model.lapses.get(turn.seq) ?? '')} went quiet, so it's free
+            to take again</span
           >`
         : answered(task)
           ? html`<span class="card-say"

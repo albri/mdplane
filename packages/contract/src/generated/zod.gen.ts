@@ -227,7 +227,7 @@ export const zEntryType = z.enum([
  * entries are authored by the ID of the link that made them.
  *
  * The workspace adds a `lapse` entry itself when a claim runs out, signed
- * `mdplane`. Its task is already open again by then.
+ * `mdplane`. It opens the task again.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -551,7 +551,7 @@ export const zAppendPath = z.object({
 });
 
 /**
- * The new entry, and the lease for a claim.
+ * The new entry, or the claim that this one renews, and the lease for a claim.
  */
 export const zAppendResponse = zAppendResult;
 

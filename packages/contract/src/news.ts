@@ -4,7 +4,7 @@ import type { Entry, TaskView } from './generated/types.gen.ts'
 import { isUnfinished, questionOf } from './tasks.ts'
 
 // A task with the entry that put it where it is: the one that added it, the claim that took it, the
-// stuck, response or cancel that ended that claim, or the answer to the stuck.
+// stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
 export type Turned = Pick<TaskView, 'seq' | 'status' | 'body'> & {
   turn: Pick<Entry, 'seq' | 'author' | 'body'> & Partial<Pick<Entry, 'type'>>
 }
@@ -26,11 +26,11 @@ export const titleOf = (body: string | null) => body?.trimStart().split('\n', 1)
 // one.
 const isHeldUp = ({ status }: Turned) => status === 'stuck' || status === 'waiting'
 
-// Compares the tasks with how they stood at an earlier look, when the log ended at `seen`. The
-// answer carries the entry that brought it about.
-export function news(was: Turned[], now: Turned[], seen: number): News | null {
+// What has happened to the tasks since an earlier look, when the log ended at `seen`. The answer
+// carries the entry that brought it about.
+export function news(tasks: Turned[], seen: number): News | null {
   // First, because only the person watching may be able to help.
-  const [stuck, ...others] = now.filter((t) => t.status === 'stuck' && t.turn.seq > seen)
+  const [stuck, ...others] = tasks.filter((t) => t.status === 'stuck' && t.turn.seq > seen)
   if (stuck) {
     const { seq, author, body } = stuck.turn
     if (others.length > 0) return { seq, text: `${others.length + 1} tasks are stuck.` }
@@ -44,35 +44,34 @@ export function news(was: Turned[], now: Turned[], seen: number): News | null {
     }
   }
   // Deleting a file takes its tasks away without finishing them, so something has to have closed.
-  const left = now.filter(isUnfinished)
-  const last = now.reduce<Turned | null>((a, b) => (a && a.turn.seq > b.turn.seq ? a : b), null)
+  const left = tasks.filter(isUnfinished)
+  const last = tasks.reduce<Turned | null>((a, b) => (a && a.turn.seq > b.turn.seq ? a : b), null)
   if (last && last.turn.seq > seen && left.every(isHeldUp)) {
     const { seq } = last.turn
     if (left.length > 0) {
       const waiting = left.filter((t) => t.status === 'waiting').length
       const held = left.length - waiting
-      const tasks = held === 1 ? '1 task is' : `${held} tasks are`
+      const those = held === 1 ? '1 task is' : `${held} tasks are`
       const behind = waiting > 0 ? `, and ${waiting} can't start until then` : ''
-      return { seq, text: `The rest is done, but ${tasks} still stuck${behind}.` }
+      return { seq, text: `The rest is done, but ${those} still stuck${behind}.` }
     }
-    const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
+    const what = tasks.length === 1 ? 'The task' : `The last of ${tasks.length} tasks`
     return {
       seq,
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,
     }
   }
-  // A claimed task goes back to open when its lease runs out, or once it's stuck and then answered.
-  const held = new Set(was.filter(({ status }) => status === 'claimed').map(({ seq }) => seq))
-  const [task, ...more] = now.filter(
-    (t) => t.status === 'open' && held.has(t.seq) && t.turn.type === 'claim',
+  const [task, ...more] = tasks.filter(
+    (t) => t.status === 'open' && t.turn.type === 'lapse' && t.turn.seq > seen,
   )
   if (!task) return null
-  const { seq, author } = task.turn
+  const { seq, body } = task.turn
   return {
     seq,
     text:
       more.length > 0
         ? `${more.length + 1} claims ran out, so their tasks are open again.`
-        : `${author}'s claim ran out, so this task is open again: ${titleOf(task.body)}`,
+        : // The entry says whose claim it was.
+          `${titleOf(body).replace(/\.$/, '')}, so this task is open again: ${titleOf(task.body)}`,
   }
 }

@@ -1,59 +1,30 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { GENESIS, LEASE_MS } from '@mdplane/contract/core'
+import { GENESIS } from '@mdplane/contract/core'
 import { askedIn, inScope, lapsed, Model, questionOf } from '../src/model.ts'
 import { columnsOf } from '../src/reader/board.ts'
 import { foldersOf } from '../src/reader/sidebar.ts'
 import { CLAUDE, CODEX, entries, LEAD, LINK, START } from './entries.ts'
 
-const LEASE = LEASE_MS / 60_000
-
 afterEach(() => vi.useRealTimers())
 
 describe('a task', () => {
-  test('is free again once its lease runs out, at the time of the last entry', () => {
+  test("is its holder's until the log says otherwise, however long that takes", () => {
     const log = entries([
-      [0, 'write', LINK],
-      [1, 'task', LEAD],
-      [2, 'claim', CODEX, { ref: 2 }],
-      [2 + LEASE - 1, 'comment', LEAD],
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [500, 'lapse', 'mdplane', { ref: 1 }],
     ])
-    const model = new Model(log)
-    const held = model.task(2)
+    vi.useFakeTimers({ now: START + 499 * 60_000 })
+    const model = new Model(log.slice(0, 2), { live: true })
+    const held = model.task(1)
     expect(held).toMatchObject({ status: 'claimed', holder: CODEX })
     expect(held && lapsed(held)).toBe(false)
 
-    const [last] = entries([[2 + LEASE, 'comment', LEAD]])
-    if (last) model.add({ ...last, seq: 5 })
-    const free = model.task(2)
-    expect(free).toMatchObject({ status: 'open', holder: null })
+    for (const entry of log.slice(2)) model.add(entry)
+    const free = model.task(1)
+    expect(free).toMatchObject({ status: 'open', holder: null, turn: { type: 'lapse' } })
     expect(free && lapsed(free)).toBe(true)
-  })
-
-  test('is free again in a live workspace with no entry to say so', () => {
-    vi.useFakeTimers({ now: START + 2 * 60_000 })
-    const model = new Model(
-      entries([
-        [0, 'task', LEAD],
-        [1, 'claim', CODEX, { ref: 1 }],
-      ]),
-      { live: true },
-    )
-    expect(model.task(1)?.status).toBe('claimed')
-    vi.setSystemTime(START + (1 + LEASE) * 60_000)
-    expect(model.task(1)?.status).toBe('open')
-  })
-
-  test("still says whose claim ran out once the log does, and mdplane isn't an agent", () => {
-    const model = new Model(
-      entries([
-        [0, 'task', LEAD],
-        [1, 'claim', CODEX, { ref: 1 }],
-        [1 + LEASE, 'lapse', 'mdplane', { ref: 1 }],
-      ]),
-    )
-    const task = model.task(1)
-    expect(task).toMatchObject({ status: 'open', turn: { type: 'claim', author: CODEX } })
-    expect(task && lapsed(task)).toBe(true)
+    // It's the workspace that says so, which isn't an agent.
     expect(model.agents().map(({ name }) => name)).toEqual([LEAD, CODEX])
   })
 
@@ -71,18 +42,21 @@ describe('a task', () => {
     expect([task?.turn.seq, task?.latest.seq]).toEqual([2, 3])
   })
 
-  test('is renewed only when its holder claims again in time', () => {
+  test('is renewed only when its holder claims again', () => {
     const model = new Model(
       entries([
         [0, 'task', LEAD],
         [1, 'claim', CODEX, { ref: 1 }],
         // The holder again, before the lease runs out.
         [2, 'claim', CODEX, { ref: 1 }],
-        // The same author once that lease has run out takes the task afresh.
-        [3 + LEASE, 'claim', CODEX, { ref: 1 }],
-        [4 + 2 * LEASE, 'claim', CLAUDE, { ref: 1 }],
+        [12, 'lapse', 'mdplane', { ref: 1 }],
+        // The same author once that claim has run out takes the task afresh.
+        [13, 'claim', CODEX, { ref: 1 }],
+        [23, 'lapse', 'mdplane', { ref: 1 }],
+        [24, 'claim', CLAUDE, { ref: 1 }],
+        [34, 'lapse', 'mdplane', { ref: 1 }],
         // Back to the first author, after someone else held it.
-        [5 + 3 * LEASE, 'claim', CODEX, { ref: 1 }],
+        [35, 'claim', CODEX, { ref: 1 }],
       ]),
     )
     expect([...model.renewals]).toEqual([3])
@@ -268,19 +242,20 @@ test('the board sets stuck work apart, and puts abandoned work first, then the o
       [0, 'task', LEAD],
       // #2 is claimed and given up on.
       [1, 'claim', CLAUDE, ref(2)],
-      [2 + LEASE, 'claim', CODEX, ref(4)],
-      [3 + LEASE, 'claim', LEAD, ref(3)],
-      [4 + LEASE, 'response', CODEX, ref(5)],
-      [5 + LEASE, 'cancel', LEAD, ref(6)],
-      [5 + LEASE, 'task', LEAD],
-      [6 + LEASE, 'stuck', CLAUDE, ref(12)],
-      [6 + LEASE, 'task', LEAD, { body: 'Last\nNeeds #1' }],
-      [6 + LEASE, 'task', LEAD],
+      [11, 'lapse', 'mdplane', ref(2)],
+      [12, 'claim', CODEX, ref(4)],
+      [13, 'claim', LEAD, ref(3)],
+      [14, 'response', CODEX, ref(5)],
+      [15, 'cancel', LEAD, ref(6)],
+      [15, 'task', LEAD],
+      [16, 'stuck', CLAUDE, ref(13)],
+      [16, 'task', LEAD, { body: 'Last\nNeeds #1' }],
+      [16, 'task', LEAD],
     ]),
   )
   const { asks, open, claimed, done } = columnsOf(model.tasks())
-  expect(asks.map((t) => t.seq)).toEqual([12])
-  expect(open.map((t) => t.seq)).toEqual([2, 1, 15, 14])
+  expect(asks.map((t) => t.seq)).toEqual([13])
+  expect(open.map((t) => t.seq)).toEqual([2, 1, 16, 15])
   expect(claimed.map((t) => t.seq)).toEqual([4, 3])
   expect(done.map((t) => t.seq)).toEqual([6, 5])
 })

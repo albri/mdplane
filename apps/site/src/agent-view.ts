@@ -1,10 +1,19 @@
 // What the landing page shows of the sample session, written into it when the site is built: lines of
 // its log, the file as an agent reads it, and the instructions an append link returns. The last two
 // come from the contract's own code.
-import type { FileView } from '@mdplane/contract/core'
+import { type FileView, LEASE_MS } from '@mdplane/contract/core'
 import { renderFile, renderInstructions } from '@mdplane/contract/render'
 import { Model } from './model.ts'
 import { type Sample, SAMPLE_FILE } from './sample.ts'
+
+// The sample's tasks, each running claim with the end that the server would add: a lease's length
+// after the last thing its holder posted on the task.
+const tasksOf = (model: Model) =>
+  model.tasks().map((task) => {
+    const last = task.thread.findLast((entry) => entry.author === task.holder)
+    if (task.holder === null || !last) return task
+    return { ...task, leaseExpiresAt: new Date(Date.parse(last.at) + LEASE_MS).toISOString() }
+  })
 
 // What an agent gets from `GET $URL/files/{path}`.
 export function fileView({ log, bodies }: Sample): string {
@@ -20,7 +29,7 @@ export function fileView({ log, bodies }: Sample): string {
     contentHash: write.contentHash ?? '',
     body: bodies.get(write.contentHash ?? '') ?? '',
     since: 0,
-    tasks: model.tasks(),
+    tasks: tasksOf(model),
     entries: log,
     omitted: { tasks: 0, entries: 0 },
   }
@@ -52,7 +61,7 @@ export function agentInstructions({ log, workspaceId, name }: Sample): string {
         },
       ],
     },
-    { [SAMPLE_FILE]: model.tasks() },
+    { [SAMPLE_FILE]: tasksOf(model) },
   )
 }
 

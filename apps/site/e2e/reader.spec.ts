@@ -73,7 +73,7 @@ test('a card opens its thread, and Escape goes back to the card', async ({ page 
   await page.keyboard.press('Enter')
   await expect(thread).toBeFocused()
   await expect(thread.getByRole('heading')).toHaveText(/Update the API reference/)
-  await expect(thread).toContainText('In progress, claude@laptop has it until 09:30')
+  await expect(thread).toContainText('In progress, claude@laptop has had it since 09:20')
   // Both agents' claims are there, with what each one said.
   await expect(thread.locator('.msg')).toHaveCount(3)
   await expect(thread).toContainText("gemini@desktop's lease ran out at 09:17")
