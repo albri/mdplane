@@ -321,7 +321,7 @@ describe('reading a busy file', () => {
     const log = zLogPage
       .parse(await json(await call(`${ws.read}/log`)))
       .entries.filter((item): item is Entry => !('redacted' in item))
-    expect(pickTasks(deriveTasks(log, Date.now())).map((task) => task.seq)).toEqual(
+    expect(pickTasks(deriveTasks(log)).map((task) => task.seq)).toEqual(
       view.tasks.map((task) => task.seq),
     )
     expect(pickEntries(log).map((entry) => entry.seq)).toEqual(
@@ -383,6 +383,46 @@ describe('the overview', () => {
       { path: 'status.md', version: 3000, lastSeq: 6000 },
     ])
     expect(took).toBeLessThan(250)
+  })
+
+  // A busy workspace gets hundreds of entries an hour for days, and every one of them asks where a
+  // task stands.
+  test('takes no longer to say where tasks stand once much has been said about them', async () => {
+    const ws = await createWorkspace()
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    const about = { path: 'queue.md', author: 'codex@ci' } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      const { sql } = state.storage
+      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = []
+      const exec: typeof sql.exec = (query, ...values) => {
+        const cursor = sql.exec<never>(query, ...values)
+        cursors.push(cursor)
+        return cursor
+      }
+      Reflect.set(workspace, 'sql', { exec })
+      const rowsRead = (work: () => unknown) => {
+        cursors.length = 0
+        work()
+        return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0)
+      }
+      const costs = () => ({
+        comment: rowsRead(() =>
+          workspace.append(auth, { ...about, type: 'comment', ref: 2, body: 'Ok.' }, null),
+        ),
+        claim: rowsRead(() => workspace.append(auth, { ...about, type: 'claim', ref: 3 }, null)),
+        overview: rowsRead(() => workspace.overview(auth)),
+      })
+      workspace.writeFile(auth, 'queue.md', 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
+      for (const body of ['One.', 'Two.']) {
+        workspace.append(auth, { ...about, type: 'task', body }, null)
+      }
+      workspace.append(auth, { ...about, type: 'claim', ref: 2 }, null)
+      for (let i = 0; i < 1000; i++) {
+        workspace.append(auth, { ...about, type: 'comment', ref: 2, body: 'Still at it.' }, null)
+        workspace.append(auth, { ...about, type: 'comment', body: 'About nothing.' }, null)
+      }
+      for (const rows of Object.values(costs())) expect(rows).toBeLessThan(100)
+    })
   })
 
   // JSON and the reader show no tasks, so they shouldn't pay to derive every task's status.

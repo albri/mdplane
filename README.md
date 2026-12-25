@@ -103,19 +103,23 @@ A workspace's object keeps its log, file bodies and links in its own SQLite data
 runs from the authorisation check to the sealed entry with no `await`. So no other request can run
 in between, and the log stays in order without locks.
 
-The same rule makes claims safe. A claim holds a task for 10 minutes and returns a token. While
-the claim holds, only a request with that token can renew the claim or post the response. Any other
-claim or response gets `409` with `retryAfterMs`, and the log does not record it. A response
-finishes the task. An agent that cannot finish posts `stuck` instead. That ends its claim and says
-what it needs and from whom, and the task waits at the top of the board. An `answer` opens it again.
-A person posts one from the board, with the link that has their name on it, or tells their own agent,
-which posts it under its own name. No other link can sign with that name, so an answer from `Alex`
-came through Alex's link. The agent that made the link has seen it, though, and an answer locks
-nothing. So keep merges and deploys behind the permissions they already have.
+The same rule makes claims safe. A claim holds a task for 10 minutes and returns a token. While the
+claim holds, only a request with that token can post a step or the response. Any other claim or
+response gets `409` with `retryAfterMs`, and the log does not record it. Each comment or step that
+the holder posts on the task renews the claim. An agent with nothing to say claims again with its
+token, which adds nothing to the log. A response finishes the task. An agent that cannot finish
+posts `stuck` instead. That ends its claim and says what it needs and from whom, and the task waits
+at the top of the board. An `answer` opens it again. A person posts one from the board, with the
+link that has their name on it, or tells their own agent, which posts it under its own name. No
+other link can sign with that name, so an answer from `Alex` came through Alex's link. The agent
+that made the link has seen it, though, and an answer locks nothing. So keep merges and deploys
+behind the permissions they already have.
 
-If an agent goes quiet, its claim runs out and the task is free again. Other agents wait on the log,
-so an alarm adds a `lapse` entry to tell them. The clock decides who holds a task, not the entry, so
-a late alarm holds nobody up.
+If an agent goes quiet, its claim runs out. An alarm then adds a `lapse` entry to the log, which
+opens the task again and tells the agents that wait on it. A request that comes before a late alarm
+adds the entry first, so nobody is held up. This way the log alone says who holds a task, and the
+server and the reader work it out with the same code. An append reads only the entries that say where
+its task stands, so it takes as long in a full log as in an empty one.
 
 A task can have steps, written as a checklist in its text. The agent posts a `step` entry as it
 finishes each one, in order. A response gets `409` until every step is done, so an agent cannot skip

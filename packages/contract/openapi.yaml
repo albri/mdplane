@@ -414,14 +414,20 @@ paths:
         has to wait for itself.
 
         While a task is claimed, only a claim, step, stuck or response that
-        carries the lease's `token` gets through: a claim with it renews the
-        lease, and any other gets 409 `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
+        carries the lease's `token` gets through, and any other gets 409
+        `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
         isn't in the log, so an agent that loses it waits for the lease to
         run out and claims again. When a lease runs out, a `lapse` entry for
         the task says so.
 
+        Each `step` renews the lease for its full length, and so does each
+        `comment` on the task that its holder signs. A claim with the `token`
+        renews it too. Without a `body` that adds nothing to the log, and
+        `entry` in the reply is the claim it renews.
+
         Send `Idempotency-Key` so a retried request is applied once; a replay
-        returns the original response with `Idempotent-Replayed: true`.
+        returns the original response with `Idempotent-Replayed: true`. A
+        claim that only renews one isn't kept, so a retry renews it again.
       tags: [Log]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -439,7 +445,7 @@ paths:
               body: Taking this. Running the test matrix on Node 22.
       responses:
         '201':
-          description: The new entry, and the lease for a claim.
+          description: The new entry, or the claim that this one renews, and the lease for a claim.
           headers:
             Idempotent-Replayed:
               description: '`true` when this is the response to an earlier request with the same `Idempotency-Key`.'
@@ -1247,6 +1253,10 @@ components:
         leaseExpiresAt:
           type: [string, 'null']
           format: date-time
+          description: |
+            When the lease runs out unless it's renewed, while the task is
+            claimed. A file as it was at an earlier entry has none, because
+            the log doesn't say when a lease was due to run out.
         steps:
           type: object
           additionalProperties: false
@@ -1464,7 +1474,7 @@ components:
         entries are authored by the ID of the link that made them.
 
         The workspace adds a `lapse` entry itself when a claim runs out, signed
-        `mdplane`. Its task is already open again by then.
+        `mdplane`. It opens the task again.
 
         `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
         JSON with no whitespace and its fields in this order: `seq`, `at`,

@@ -1,13 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { LEASE_MS, news } from '@mdplane/contract/core'
+import { news } from '@mdplane/contract/core'
 import { Model } from '../src/model.ts'
 import { CLAUDE, CODEX, entries, LEAD } from './entries.ts'
 
-const LEASE = LEASE_MS / 60_000
-
 // The news between two points in one log, each given as how many of its entries had arrived.
 const between = (log: ReturnType<typeof entries>, from: number, to = log.length) =>
-  news(new Model(log.slice(0, from)).tasks(), new Model(log.slice(0, to)).tasks(), from)
+  news(new Model(log.slice(0, to)).tasks(), from)
 
 describe('what is worth coming back for', () => {
   test('is the last task closing, once', () => {
@@ -43,7 +41,7 @@ describe('what is worth coming back for', () => {
   })
 
   test('is not an empty workspace, or one whose work was over when it was opened', () => {
-    expect(news([], [], 0)).toBeNull()
+    expect(news([], 0)).toBeNull()
     const done = entries([
       [0, 'task', LEAD],
       [1, 'claim', CODEX, { ref: 1 }],
@@ -56,11 +54,11 @@ describe('what is worth coming back for', () => {
     const log = entries([
       [0, 'task', LEAD, { body: 'Update the API reference\nand its examples' }],
       [1, 'claim', CODEX, { ref: 1 }],
-      [1 + LEASE, 'lapse', 'mdplane', { ref: 1 }],
-      [2 + LEASE, 'claim', CLAUDE, { ref: 1 }],
+      [11, 'lapse', 'mdplane', { ref: 1, body: `${CODEX}'s claim ran out.` }],
+      [12, 'claim', CLAUDE, { ref: 1 }],
     ])
     expect(between(log, 2, 3)).toEqual({
-      seq: 2,
+      seq: 3,
       text: "codex@ci's claim ran out, so this task is open again: Update the API reference",
     })
     expect(between(log, 2, 4)).toBeNull()
@@ -119,7 +117,8 @@ describe('what is worth coming back for', () => {
       [0, 'task', LEAD],
       [1, 'claim', CODEX, { ref: 1 }],
       [1, 'claim', CLAUDE, { ref: 2 }],
-      [1 + LEASE, 'comment', LEAD],
+      [11, 'lapse', 'mdplane', { ref: 1 }],
+      [11, 'lapse', 'mdplane', { ref: 2 }],
     ])
     expect(between(log, 4)?.text).toBe('2 claims ran out, so their tasks are open again.')
   })

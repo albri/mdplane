@@ -76,31 +76,20 @@ export function onSwitched(change: () => void): () => void {
   return () => window.removeEventListener('storage', listen)
 }
 
-// Compares a workspace's tasks with the last time it was called, and says what happened if nobody
-// is looking. A page that has missed a renewal, as after its computer sleeps, would take a claim for
-// one that ran out, so `current` first asks whether the page has the whole log. If it doesn't, the
-// next call compares again.
+// Says what has happened to a workspace's tasks since the last time it was called, if nobody is
+// looking.
 export function notifier(
   workspace: { id: string; name: string },
   look: () => { tasks: Task[]; head: number },
-  current: () => Promise<boolean>,
   push: Push | null,
-): () => Promise<void> {
-  let was = look()
-  let asking = false
-  return async () => {
-    if (asking) return
-    const now = look()
-    const found = news(was.tasks, now.tasks, was.head)
+): () => void {
+  let { head: seen } = look()
+  return () => {
+    const { tasks, head } = look()
+    const found = news(tasks, seen)
+    seen = head
     const needed = push?.state !== 'on' && canPageNotify() && notifications() === 'on'
-    if (found && needed && !document.hasFocus()) {
-      asking = true
-      const sure = await current().catch(() => false)
-      asking = false
-      if (!sure) return
-      show(workspace, found.text, found.seq)
-    }
-    was = now
+    if (found && needed && !document.hasFocus()) show(workspace, found.text, found.seq)
   }
 }
 

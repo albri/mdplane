@@ -1,7 +1,7 @@
 // One task's thread: where the task is, and everything said about it.
 import { html, type TemplateResult } from 'lit-html'
 import { heading } from '../dom.ts'
-import { answered, lapsed, leaseEndOf, type Model, type Task } from '../model.ts'
+import { answered, lapsed, type Model, type Task } from '../model.ts'
 import { stack } from './blocks.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
@@ -12,11 +12,10 @@ import { titleIn } from './words.ts'
 
 function standing(task: Task, { time, model }: Show): string {
   const { status, turn } = task
-  const name = model.shortName(turn.author)
-  const until = time(leaseEndOf(task) ?? 0)
+  const name = model.shortName(model.lapses.get(turn.seq) ?? turn.author)
   switch (status) {
     case 'claimed':
-      return `${name} has it until ${until}`
+      return `${name} has had it since ${time(turn.at)}`
     case 'waiting':
       return `for ${awaited(task)}`
     case 'stuck':
@@ -27,7 +26,7 @@ function standing(task: Task, { time, model }: Show): string {
       return `by ${name} at ${time(turn.at)}`
     case 'open':
       if (answered(task)) return `${name} answered at ${time(turn.at)}`
-      return lapsed(task) ? `${name}'s claim ran out at ${until}` : 'waiting for an agent'
+      return lapsed(task) ? `${name}'s claim ran out at ${time(turn.at)}` : 'waiting for an agent'
   }
 }
 

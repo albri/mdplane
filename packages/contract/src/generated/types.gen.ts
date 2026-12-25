@@ -197,6 +197,12 @@ export type TaskView = {
      * Who holds the lease while the task is claimed.
      */
     holder: string | null;
+    /**
+     * When the lease runs out unless it's renewed, while the task is
+     * claimed. A file as it was at an earlier entry has none, because
+     * the log doesn't say when a lease was due to run out.
+     *
+     */
     leaseExpiresAt: string | null;
     /**
      * How many of the steps in the task's body are done.
@@ -330,7 +336,7 @@ export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'ste
  * entries are authored by the ID of the link that made them.
  *
  * The workspace adds a `lapse` entry itself when a claim runs out, signed
- * `mdplane`. Its task is already open again by then.
+ * `mdplane`. It opens the task again.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -966,7 +972,7 @@ export type AppendError = AppendErrors[keyof AppendErrors];
 
 export type AppendResponses = {
     /**
-     * The new entry, and the lease for a claim.
+     * The new entry, or the claim that this one renews, and the lease for a claim.
      */
     201: AppendResult;
 };
