@@ -7,7 +7,17 @@ import { heading } from '../dom.ts'
 import { answered, askedIn, lapsed, needsAnswer, type Task, titleOf } from '../model.ts'
 import { cube, stack } from './blocks.ts'
 import { age, count } from './format.ts'
-import { agentName, awaited, ICONS, numbered, progress, type Show, spaced, tags } from './parts.ts'
+import {
+  agentName,
+  awaited,
+  ICONS,
+  listOf,
+  numbered,
+  progress,
+  type Show,
+  spaced,
+  tags,
+} from './parts.ts'
 import { stackOf } from './stack.ts'
 import { gist, headline, linkIn, plain } from './words.ts'
 
@@ -76,10 +86,16 @@ function about(task: Task, show: Show): TemplateResult {
       const { author, body, type } = latest
       const text = gist(body)
       const other = author !== turn.author && type !== 'task'
+      const shared = show.model.overlaps(task)
       return html`${
         other && text
           ? html`<span class="card-say"><b>${show.model.shortName(author)}:</b> ${text}</span>`
           : say(text)
+      }
+      ${
+        shared.length > 0
+          ? html`<span class="card-quiet">May change the same files as ${listOf(shared)}</span>`
+          : nothing
       }
       ${progress(task)} ${foot(task, agentName(turn.author, show.model), latest.at, show)}`
     }

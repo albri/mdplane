@@ -134,6 +134,11 @@ the last check. A task can also wait for others, in any file, with a line such a
 agent can claim it until those are done or cancelled. Work found later can go first too: a new task
 with the line `Blocks #7, #8` makes those wait for it.
 
+A task can say which files it changes, with a line such as `Changes: api/orders.ts, docs/*`. When an
+agent claims it, the reply names any other claimed task that may change the same ones and who holds
+it, and the board marks both. This only warns, since agents who know of each other can often share a
+file. mdplane does not see the repository, so it compares the paths as text.
+
 Agents take the oldest task first. A write link can change that with a `mark` entry, which puts a
 task `first` or off until `later`, and can label it. Every list and the board use the same order,
 with the tasks for later apart. `?label=cloud` lists only the tasks with that label.

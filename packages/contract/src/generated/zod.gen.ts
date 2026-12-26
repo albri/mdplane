@@ -245,6 +245,12 @@ export const zAppendRequest = z.discriminatedUnion('type', [
     zMarkAppend
 ]);
 
+export const zOverlap = z.strictObject({
+    seq: zSeq,
+    path: zFilePath,
+    holder: zAuthor
+});
+
 export const zLease = z.strictObject({
     holder: zAuthor,
     expiresAt: z.iso.datetime(),
@@ -332,7 +338,8 @@ export const zWriteResult = z.strictObject({
 
 export const zAppendResult = z.strictObject({
     entry: zEntry,
-    lease: zLease.nullable()
+    lease: zLease.nullable(),
+    overlaps: z.array(zOverlap).min(1).max(20).optional()
 });
 
 /**

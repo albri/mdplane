@@ -714,6 +714,44 @@ it('a task that needs another waits for it, and says so', async ({
   await expect(thread.locator('.aside li')).toHaveText('Announce it Waiting')
 })
 
+it('the board marks claimed tasks that may change the same files, for as long as both are', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const [api, docs] = [named('changes-api'), named('changes-docs')]
+  await files({ [api]: '# API', [docs]: '# Docs' })
+  const post = async (path: string, type: string, more: object) => {
+    const data = { path, type, author: 'codex@ci', ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  // Paths of this run's own, since the tests share a workspace.
+  const folder = named('changes')
+  const add = async (path: string, title: string, changes: string) =>
+    (await post(path, 'task', { body: `${title}\nChanges: ${folder}/${changes}` })).entry.seq
+  const orders = await add(api, 'Page the orders', '*')
+  const guide = await add(docs, 'Write the guide', 'guide.md')
+  await post(api, 'claim', { ref: orders })
+  await page.goto(`${shared.read}#${api}`)
+  const card = reader(page).card(orders)
+  await expect(card).toContainText('codex')
+  await expect(card).not.toContainText('same files')
+
+  // The other one is in a file that isn't in view.
+  const { lease } = await post(docs, 'claim', { ref: guide, author: 'claude@laptop' })
+  await expect(card).toContainText(`May change the same files as #${guide}`)
+  await expectAccessible(page)
+
+  await pickFile(page, docs)
+  await expect(reader(page).card(guide)).toContainText(`May change the same files as #${orders}`)
+  await post(docs, 'response', { ref: guide, token: lease?.token, body: 'Written.' })
+  await pickFile(page, api)
+  await expect(card).not.toContainText('same files')
+})
+
 it('a claim is its holder’s for as long as the log has nothing else to say', async ({
   page,
   request,

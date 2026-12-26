@@ -13,7 +13,9 @@ import {
   hashEntry,
   instructions,
   blocksOf,
+  changesOf,
   needsOf,
+  overlap,
   proseOf,
   renderLog,
   renderSearch,
@@ -316,5 +318,40 @@ describe('the tasks a task needs', () => {
     const body = 'Title\nNeeds #3\nBlocks #7 and #8.\nIt blocks #9'
     expect({ needs: needsOf(body), blocks: blocksOf(body) }).toEqual({ needs: [3], blocks: [7, 8] })
     expect(proseOf(body)).toBe('Title\nIt blocks #9')
+  })
+})
+
+describe('the files a task changes', () => {
+  test('are named in a line of their own', () => {
+    for (const [line, files] of [
+      ['Changes: api/orders.ts, docs/*', ['api/orders.ts', 'docs/*']],
+      ['changes: `a.ts`,./b.ts and /c/, and d.ts.  \r', ['a.ts', 'b.ts', 'c', 'd.ts']],
+      ['Changes: none', []],
+      ['Changes: the login in src/login.ts, docs/*', []],
+      ['It changes: a.ts', []],
+    ] as const) {
+      expect({ line, files: changesOf(`Title\n\n${line}\nMore.`) }).toEqual({ line, files })
+    }
+    // The first line is the title.
+    expect(changesOf('Changes: a.ts')).toEqual([])
+    const many = Array.from({ length: 30 }, (_, i) => `${i}.ts`)
+    expect(changesOf(`Title\nChanges: ${many.join(', ')}`)).toEqual(many.slice(0, 20))
+  })
+
+  test('overlap when one covers the other', () => {
+    for (const [a, b, expected] of [
+      ['api/orders.ts', 'api/orders.ts', true],
+      ['api/orders.ts', 'api/users.ts', false],
+      ['api', 'api/orders.ts', true],
+      ['api', 'api-old/orders.ts', false],
+      ['docs/*', 'docs/guide/start.md', true],
+      ['docs/*', 'docs', true],
+      ['docs/*', 'src/docs/a.md', false],
+      ['src/or*', 'src/orders/*', true],
+      ['*', 'anything', true],
+    ] as const) {
+      expect({ a, b, overlap: overlap(['x.ts', a], [b]) }).toEqual({ a, b, overlap: expected })
+      expect({ b, a, overlap: overlap([b], ['x.ts', a]) }).toEqual({ b, a, overlap: expected })
+    }
   })
 })

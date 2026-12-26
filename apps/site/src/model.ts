@@ -3,11 +3,13 @@
 // agree on every one.
 import {
   blocksOf,
+  changesOf,
   deriveTasks,
   type Entry,
   isTurn,
   type LogItem,
   needsOf,
+  overlap,
   questionOf,
   ranOut,
   stepsOf,
@@ -243,6 +245,16 @@ export class Model {
     const path = this.added.get(seq)?.path ?? ''
     const file = this.files.get(path)
     return (file && this.derive(path, file).find((task) => task.seq === seq)) ?? null
+  }
+
+  // The other claimed tasks, in any file, that may change the same files as this one.
+  overlaps({ seq, body }: Task): number[] {
+    const files = changesOf(body)
+    if (files.length === 0) return []
+    return this.tasks()
+      .filter((task) => task.status === 'claimed' && task.seq !== seq)
+      .filter((task) => overlap(files, changesOf(task.body)))
+      .map((task) => task.seq)
   }
 
   // Everyone who has posted, in the order they arrived, with the task each one holds.

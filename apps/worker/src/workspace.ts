@@ -6,6 +6,8 @@ import {
   type AppendResult,
   blocksOf,
   chainInput,
+  CHANGES_LIMIT,
+  changesOf,
   deriveTasks,
   type Entry,
   type EntryContent,
@@ -30,6 +32,8 @@ import {
   markBody,
   needsOf,
   news,
+  overlap,
+  type Overlap,
   type Problem,
   type PushMessage,
   type PushSubscription,
@@ -107,8 +111,8 @@ export const LIMITS = {
 export const MORE_BACKLOG = 4000
 const IDEMPOTENCY_MS = 24 * 60 * 60 * 1000
 // What an append keeps to answer a retry. A replay reads the entry back from the log, so a saved
-// answer holds no second copy of the entry's text and stays the same size however long it is.
-type SavedAnswer = { seq: number; lease: Lease | null }
+// answer holds no second copy of the entry's text and stays small however long it is.
+type SavedAnswer = { seq: number } & Omit<AppendResult, 'entry'>
 // How long a job has to stay finished before anyone is told. An agent that finishes a task often adds
 // the next one.
 const SETTLE_MS = 15_000
@@ -1047,9 +1051,9 @@ export class Workspace extends DurableObject<Env> {
     return { requestHash: row.requestHash, answer }
   }
 
-  private replay({ seq, lease }: SavedAnswer): Result<AppendResult> {
+  private replay({ seq, ...answer }: SavedAnswer): Result<AppendResult> {
     const entry = this.sql.exec<Entry>(`SELECT ${ENTRY} FROM entries WHERE seq = ?`, seq).one()
-    return { ok: true, value: { entry, lease }, created: true, replayed: true }
+    return { ok: true, value: { entry, ...answer }, created: true, replayed: true }
   }
 
   append(auth: Auth, request: AppendInput, idempotencyKey: string | null): Result<AppendResult> {
@@ -1238,7 +1242,7 @@ export class Workspace extends DurableObject<Env> {
         .exec<Entry>(`SELECT ${ENTRY} FROM entries WHERE seq = ?`, held.claim)
         .one()
       const lease = this.hold(entry, held.token, ends)
-      return ok({ entry, lease }, { created: true })
+      return ok({ entry, lease, ...this.overlaps(entry, link) }, { created: true })
     }
     if (this.logFull()) return this.full()
     const bytes = utf8Bytes(body ?? '')
@@ -1273,9 +1277,10 @@ export class Workspace extends DurableObject<Env> {
         entry.seq,
       )
     }
-    let lease: Lease | null = null
+    let answer: Omit<AppendResult, 'entry'> = { lease: null }
     if (request.type === 'claim') {
-      lease = this.hold(entry, held?.token ?? newClaimToken(), ends)
+      const lease = this.hold(entry, held?.token ?? newClaimToken(), ends)
+      answer = { lease, ...this.overlaps(entry, link) }
     } else if (held && (request.type === 'comment' || request.type === 'step')) {
       // A holder that says how the task is going is still at work on it.
       this.hold(entry, held.token, ends)
@@ -1285,7 +1290,7 @@ export class Workspace extends DurableObject<Env> {
       this.lookBy(now + SETTLE_MS)
     }
     if (key) {
-      const saved: SavedAnswer = { seq: entry.seq, lease }
+      const saved: SavedAnswer = { seq: entry.seq, ...answer }
       this.sql.exec(
         `INSERT INTO idempotency VALUES (?, ?, ?, ?)`,
         key,
@@ -1294,7 +1299,7 @@ export class Workspace extends DurableObject<Env> {
         now,
       )
     }
-    return ok({ entry, lease }, { created: true })
+    return ok({ entry, ...answer }, { created: true })
   }
 
   // Holds the task that an entry is about until `ends`. A renewal keeps its token, so the holder never
@@ -1303,6 +1308,45 @@ export class Workspace extends DurableObject<Env> {
     this.sql.exec(`INSERT OR REPLACE INTO leases VALUES (?, ?, ?)`, ref, token, ends)
     this.setAlarm()
     return { holder: author, expiresAt: new Date(ends).toISOString(), token }
+  }
+
+  // The other claimed tasks that may change the same files as the one just claimed. Only running claims
+  // are read, so a long log makes this no slower. The ones a link can't see are left out without a
+  // word, which is all of them for a link to one task: a link that heard there was one could find out
+  // what it changes, by claiming tasks of its own with one guess after another.
+  private overlaps({ ref }: Entry, { folder, task }: Link): Pick<AppendResult, 'overlaps'> {
+    if (task !== null) return {}
+    const { body } = this.sql
+      .exec<{ body: string }>(`SELECT body FROM entries WHERE seq = ?`, ref)
+      .one()
+    const files = changesOf(body)
+    if (files.length === 0) return {}
+    const scope = folder === null ? '' : `${folder}/`
+    const claimed = this.sql.exec<{ seq: number; path: string; body: string }>(
+      `SELECT seq, path, body FROM leases JOIN entries ON seq = task
+       WHERE task <> ? AND substr(path, 1, ?) = ? AND body LIKE '%changes:%' ORDER BY task`,
+      ref,
+      scope.length,
+      scope,
+    )
+    const overlaps: Overlap[] = []
+    for (const { seq, path, body: other } of claimed) {
+      // A claim can outlast its file.
+      if (!overlap(files, changesOf(other)) || this.taskPath(seq) === null) continue
+      overlaps.push({ seq, path, holder: this.holderOf(seq) })
+      if (overlaps.length === CHANGES_LIMIT) break
+    }
+    return overlaps.length > 0 ? { overlaps } : {}
+  }
+
+  // Who made the newest claim on a task that someone holds.
+  private holderOf(task: number): string {
+    return this.sql
+      .exec<{ author: string }>(
+        `SELECT author FROM entries WHERE ref = ? AND type IN (${TURNS}) ORDER BY seq DESC LIMIT 1`,
+        task,
+      )
+      .one().author
   }
 
   // Says in the log which claims have run out since it last did, which opens their tasks again and
@@ -1320,13 +1364,7 @@ export class Workspace extends DurableObject<Env> {
     for (const { task } of over) {
       const path = this.taskPath(task)
       if (path === null) continue
-      const { author } = this.sql
-        .exec<{ author: string }>(
-          `SELECT author FROM entries WHERE ref = ? AND type IN (${TURNS}) ORDER BY seq DESC LIMIT 1`,
-          task,
-        )
-        .one()
-      const body = `${author}'s claim ran out.`
+      const body = `${this.holderOf(task)}'s claim ran out.`
       this.spend(utf8Bytes(body))
       this.seal(
         { path, type: 'lapse', author: SELF, ref: task, body, version: null, contentHash: null },
