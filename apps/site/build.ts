@@ -24,7 +24,9 @@ import {
   reflow,
 } from './src/agent-view.ts'
 import { figures } from './src/figures.ts'
+import { problemPage } from './src/problems.ts'
 import { sampleSession } from './src/sample.ts'
+import { TITLES } from '../worker/src/http.ts'
 
 const root = new URL('.', import.meta.url)
 const dist = new URL('dist/', root)
@@ -138,6 +140,14 @@ function fill(html: string): string {
 
 for (const page of readdirSync(pages).filter((name) => name.endsWith('.html'))) {
   writeFileSync(new URL(page, out), fill(include(read(page))))
+}
+
+cpSync(new URL('../../packages/contract/openapi.yaml', root), new URL('openapi.yaml', out))
+
+// A file for each error code, at the path in its problem's `type`.
+mkdirSync(new URL('problems/', out))
+for (const [code, title] of Object.entries(TITLES)) {
+  writeFileSync(new URL(`problems/${code}`, out), problemPage(code, title))
 }
 
 // The fonts' licences travel with them.

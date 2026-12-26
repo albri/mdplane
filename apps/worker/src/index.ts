@@ -200,7 +200,11 @@ const LINK_PREVIEWS =
 
 // Where an agent with no link starts. Browsers and link previews get the landing page instead.
 app.get('/', async (c) => {
-  const vary = { Vary: 'Accept, User-Agent' }
+  const headers = {
+    Vary: 'Accept, User-Agent',
+    // RFC 8631: where a tool that has only this address finds the contract.
+    Link: '</openapi.yaml>; rel="service-desc"',
+  }
   const page =
     negotiate(c.req.header('Accept'), ['text/markdown', 'text/html']) === 'text/html' ||
     LINK_PREVIEWS.test(c.req.header('User-Agent') ?? '')
@@ -208,11 +212,11 @@ app.get('/', async (c) => {
     // The request goes on as it came, so a revalidation still gets a 304.
     const asset = await c.env.ASSETS.fetch(c.req.raw)
     const response = new Response(asset.body, asset)
-    response.headers.set('Vary', vary.Vary)
+    for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
     return response
   }
   return c.body(renderStart(new URL(c.req.url).origin), 200, {
-    ...vary,
+    ...headers,
     'Content-Type': 'text/markdown; charset=utf-8',
   })
 })
