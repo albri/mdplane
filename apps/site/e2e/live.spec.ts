@@ -14,6 +14,9 @@ type Links = { read: string; append: string; write: string }
 // and run in order. Each test uses files of its own, and its own links where it needs them.
 test.describe.configure({ mode: 'default' })
 
+// How many tests this worker has started.
+let started = 0
+
 const it = test.extend<
   { files: (contents: Record<string, string>) => Promise<Record<string, string>> },
   { shared: Links }
@@ -27,6 +30,13 @@ const it = test.extend<
     },
     { scope: 'worker' },
   ],
+  // An address for each test. All of them from one come close to the 600 requests a minute that the
+  // Worker allows, and how close depends on how fast they run.
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, { workerIndex }) => {
+    started += 1
+    const address = `2001:db8:${workerIndex}:${started}::1`
+    await use({ ...extraHTTPHeaders, 'CF-Connecting-IP': address })
+  },
   // Makes files and returns each one's ETag, for later writes.
   files: async ({ request, shared }, use) => {
     await use(async (contents) => {
@@ -155,6 +165,30 @@ it('the board follows the order and labels that the lead sets', async ({
   await expectAccessible(page)
 })
 
+// Opens a workspace as a page does one with a long log: what matters now comes first, with the messages
+// after `from`, and the log itself once `arrive` is called.
+async function holdLog(page: Page, request: APIRequestContext, base: string, from = 0) {
+  const log = zLogPage.parse(await (await request.get(`${base}/log?limit=1500`)).json())
+  const entries = log.entries.flatMap((item) => ('redacted' in item ? [] : [item]))
+  // The page asks for this only when the workspace says that its log takes several pages.
+  await page.route(base, async (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback()
+    const response = await route.fetch()
+    const workspace = zWorkspace.parse(await response.json())
+    const head = { ...workspace.head, seq: 2000 }
+    return route.fulfill({ response, json: { ...workspace, head } })
+  })
+  await page.route(`${base}/now`, (route) =>
+    route.fulfill({ json: { head: log.head, from, authors: [], entries, finished: [] } }),
+  )
+  const arrival = Promise.withResolvers<void>()
+  await page.route(`${base}/log?*`, async (route) => {
+    await arrival.promise
+    await route.continue()
+  })
+  return { log, arrive: arrival.resolve }
+}
+
 it('shows where the work stands before the log is here, and checks it once it is', async ({
   page,
   request,
@@ -164,24 +198,7 @@ it('shows where the work stands before the log is here, and checks it once it is
   const path = named('opening')
   await files({ [path]: '# Queue' })
   await task(request, shared.append, path, 'Here at once')
-  const log = zLogPage.parse(await (await request.get(`${shared.read}/log?limit=1500`)).json())
-  const entries = log.entries.flatMap((item) => ('redacted' in item ? [] : [item]))
-  // The page asks for this only when the workspace says that its log takes several pages.
-  await page.route(shared.read, async (route) => {
-    if (route.request().isNavigationRequest()) return route.fallback()
-    const response = await route.fetch()
-    const workspace = zWorkspace.parse(await response.json())
-    const head = { ...workspace.head, seq: 2000 }
-    return route.fulfill({ response, json: { ...workspace, head } })
-  })
-  await page.route(`${shared.read}/now`, (route) =>
-    route.fulfill({ json: { head: log.head, from: 0, authors: [], entries, finished: [] } }),
-  )
-  const arrival = Promise.withResolvers<void>()
-  await page.route(`${shared.read}/log?*`, async (route) => {
-    await arrival.promise
-    await route.continue()
-  })
+  const { log, arrive } = await holdLog(page, request, shared.read)
   await page.goto(`${shared.read}#${path}`)
   await expect(badge(page)).toHaveText('Live')
   await expect(waiting(page)).toHaveText(['Here at once'])
@@ -191,10 +208,55 @@ it('shows where the work stands before the log is here, and checks it once it is
   await expect(reader(page).messages).toContainText('Loading older messages')
   await expect(reader(page).checked).toHaveText('Checking…')
 
-  arrival.resolve()
+  arrive()
   await expect(reader(page).checked).toHaveText(`${log.head.seq + 1} entries checked`)
   await expect(reader(page).messages).not.toContainText('Loading older messages')
   await expect(reader(page).messages).toContainText('Added since')
+})
+
+it('messages left for another view are where they were, though older and newer ones came', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('left')
+  await files({ [path]: '# Queue' })
+  const writer = await newLink(request, shared, 'a')
+  const say = async (body: string) => {
+    const data = { path, type: 'comment', author: 'claude@ci', body }
+    const reply = await request.post(`${writer.url}/appends`, { data })
+    return zAppendResult.parse(await reply.json()).entry.seq
+  }
+  const seqs: number[] = []
+  // Tall ones, so a few are enough to scroll.
+  for (let i = 1; i <= 14; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    seqs.push(await say(`Message ${i}${'\n\nMore of it'.repeat(5)}`))
+  }
+  const { arrive } = await holdLog(page, request, shared.read, seqs[2])
+  await page.goto(`${shared.read}#${path}`)
+  const { checked, messages, show } = reader(page)
+  await show('Messages')
+  await expect(messages).toContainText('Loading older messages')
+  const reading = messages.getByText('Message 10', { exact: true })
+  // The panel scrolls, or the page on a phone.
+  await messages.evaluate((el) => {
+    el.scrollTop -= 700
+    document.documentElement.scrollTop -= 700
+  })
+  // The place is kept once the scroll has been heard.
+  await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
+  const before = await reading.boundingBox()
+
+  await show('Board')
+  await say('Added since')
+  arrive()
+  await expect(checked).toContainText('entries checked')
+  await show('Messages')
+  await expect(messages).not.toContainText('Loading older messages')
+  await expect(page.getByRole('button', { name: '1 new message' })).toBeVisible()
+  expect((await reading.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, -1)
 })
 
 it('reconnects after the live socket drops and misses nothing', async ({
@@ -577,7 +639,7 @@ it.describe('a question', () => {
     // A question that yes doesn't answer needs words. Someone else can get there first.
     await ask('For alex: is it for eu-west or us-east?')
     await asks.click()
-    const send = form.getByRole('button', { name: 'Send answer' })
+    const send = form.getByRole('button', { name: 'Send' })
     await expect(send).toBeDisabled()
     await form.getByLabel('Your answer').fill('Only eu-west.')
     await page.route('**/appends', (route) =>
@@ -606,7 +668,7 @@ it.describe('a question', () => {
     await column('asks').locator('.card').click()
     const form = thread.locator('.answer')
     await form.getByLabel('Your answer').fill('eu-west.')
-    await form.getByRole('button', { name: 'Send answer' }).click()
+    await form.getByRole('button', { name: 'Send' }).click()
     await expect(form).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(column('asks').locator('.card')).toHaveCount(0)
@@ -1213,13 +1275,26 @@ it('a long log draws only what is near the screen', async ({
   expect(await messages.locator('.rows > li').count()).toBeLessThan(100)
   // Reading back isn't interrupted: what arrives waits behind a button.
   await expect(async () => {
-    await messages.evaluate((el) => el.scrollTo({ top: 0 }))
+    // On a phone it's the page that scrolls.
+    await messages.evaluate((el) => {
+      el.scrollTop = 0
+      document.documentElement.scrollTop = 0
+    })
     await expect(messages.getByRole('button', { name: 'task 1', exact: true })).toBeInViewport({
       timeout: 500,
     })
   }).toPass()
+  const first = messages.getByRole('button', { name: 'task 1', exact: true })
+  const before = await first.boundingBox()
   await post('comment', 101)
-  await expect(page.getByRole('button', { name: '1 new message' })).toBeVisible({ timeout: 3_000 })
+  await expect(page.getByRole('button', { name: '1 new message' })).toBeInViewport({
+    timeout: 3_000,
+  })
+  expect((await first.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0)
+  // Nor is it lost by looking at something else.
+  await show('Board')
+  await show('Messages')
+  await expect(first).toBeInViewport()
   await page.getByRole('button', { name: '1 new message' }).click()
   await expect(messages.getByText('comment 101', { exact: true })).toBeInViewport()
 })

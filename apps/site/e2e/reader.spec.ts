@@ -238,6 +238,58 @@ test.describe('on a phone', () => {
     await expect(column('claimed').locator('.card')).not.toBeInViewport()
   })
 
+  // The page is what scrolls, so there's no wrong place for a thumb, and each view keeps its place.
+  test('the board and a thread scroll as the page, and going back leads to the same place', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 360 })
+    const { card, show, thread } = reader(page)
+    const scrolled = () => page.evaluate(() => Math.round(window.scrollY))
+    await page.evaluate(() => window.scrollTo(0, 200))
+    await expect(page.getByRole('button', { name: 'Board' })).toBeInViewport({ ratio: 1 })
+    await show('Messages')
+    await expect.poll(scrolled).toBeGreaterThan(200)
+    await show('Board')
+    await expect.poll(scrolled).toBe(200)
+
+    // Pressed as it stands, since a test's own click would scroll to it.
+    await card(4).evaluate((el) => el.click())
+    await expect(thread).toBeFocused()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect(thread.locator('.thread-head')).not.toBeInViewport()
+    await expect(thread.locator('.thread-name')).toBeInViewport({ ratio: 1 })
+    await expectAccessible(page)
+    await thread.getByRole('button', { name: 'Close thread' }).click()
+    await expect(card(4)).toBeFocused()
+    await expect.poll(scrolled).toBe(200)
+  })
+
+  test('a question keeps two thirds of the screen, and its field and button stay together', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 390, height: 664 })
+    await page.goto('/demo')
+    const { column, thread } = reader(page)
+    await column('asks').locator('.card').first().click()
+    const form = thread.locator('.answer')
+    // One press sends this, so it shows whose name goes on it.
+    await expect(form.getByRole('button', { name: 'Yes' })).toBeEnabled()
+    await expect(form.getByLabel('From')).toBeInViewport({ ratio: 1 })
+    const [head, answer] = await Promise.all(
+      [thread.locator('.thread-head'), form].map((part) => part.boundingBox()),
+    )
+    expect((head?.height ?? 664) + (answer?.height ?? 664)).toBeLessThan(664 / 3)
+
+    // As much as a keyboard leaves, where the browser makes the page smaller for it.
+    const field = form.getByLabel('Your answer')
+    await field.fill('Yes, but tell people before.\n'.repeat(20))
+    await page.setViewportSize({ width: 390, height: 330 })
+    await expect(form.getByLabel('From')).toBeInViewport({ ratio: 1 })
+    await expect(field).toBeInViewport({ ratio: 1 })
+    await expect(form.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
+  })
+
   for (const path of ['/demo', '/demo?session=release-2-4', '/']) {
     test(`the reader fits a phone without scrolling sideways on ${path}`, async ({ page }) => {
       for (const width of [412, 360]) {

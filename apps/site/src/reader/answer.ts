@@ -120,7 +120,7 @@ export class Answers {
             </label>`
       }
       <button type="submit" class="btn" ?disabled=${draft.sending || !(yes || draft.text.trim())}>
-        ${draft.sending ? 'Sending…' : yes ? 'Yes' : 'Send answer'}
+        ${draft.sending ? 'Sending…' : yes ? 'Yes' : 'Send'}
       </button>
       ${draft.problem ? html`<p role="alert">${draft.problem}</p>` : nothing}
     </form>`

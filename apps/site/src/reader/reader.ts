@@ -4,7 +4,7 @@
 import type { Entry, LogItem } from '@mdplane/contract/core'
 import { html, nothing, render, type TemplateResult } from 'lit-html'
 import { keyed } from 'lit-html/directives/keyed.js'
-import { clock, dateTime, dayName, heading } from '../dom.ts'
+import { $$, clock, dateTime, dayName, heading } from '../dom.ts'
 import {
   describe,
   folderOf,
@@ -21,12 +21,13 @@ import { Answers } from './answer.ts'
 import { Board } from './board.ts'
 import { brief } from './brief.ts'
 import { Looked } from './looked.ts'
-import { feed, type Filter, numberIn, type Row, taskMatches } from './feed.ts'
+import { feed, type Filter, numberIn, type Row, taskMatches, thread } from './feed.ts'
 import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
 import { messages } from './messages.ts'
 import { arrive, moveFrom, placesIn } from './motion.ts'
 import { Overview } from './overview.ts'
+import type { Box, Page } from './page.ts'
 import { searchField, type Show } from './parts.ts'
 import { Scroller } from './scroller.ts'
 import { filePicker, type Pick, Sidebar } from './sidebar.ts'
@@ -71,8 +72,8 @@ export type ReaderOptions = {
   // The level of the workspace's name. The reader's other headings nest under it.
   level?: number
   // For a reader that is the whole page: the page's link home and its theme button, which move
-  // into the reader.
-  page?: { home: Element; theme: Element }
+  // into the reader, how it scrolls and the way from a thread to the next.
+  page?: Page
   // Called when someone picks a file or a folder, or everything.
   onPick?: (scope: string) => void
 }
@@ -199,12 +200,21 @@ export class Reader {
     const last = log.at(-1)?.seq ?? 0
     session.log = [...log, ...session.log.filter(({ seq }) => seq > last)]
     session.opening = null
+    this.count(-1)
     this.model = new Model(session.log, { live: true })
     this.rows.key = ''
-    this.feed.grow()
-    this.talk.grow()
+    this.count(1)
     this.draw()
     void this.check?.run()
+  }
+
+  // Takes the rows there are from what the panels go by, or adds them. So around a change, it tells
+  // each panel how many came in above, even one that isn't on screen and has missed some since.
+  private count(sign: 1 | -1): void {
+    const { filter, model, shown, task } = this
+    this.feed.grow(sign * this.rowsFor(filter, shown).length)
+    const open = task === null ? null : model.task(task)
+    if (open) this.talk.grow(sign * thread(model, open).length)
   }
 
   // The log's next item arrived.
@@ -277,12 +287,15 @@ export class Reader {
 
   // A brief is one file's, so it needs one unless there's a file in view.
   setView(view: View, file?: string): void {
+    // Its own tab starts a view again. On a page of its own, another view is as it was left.
+    if (!this.page || view === this.view || file !== undefined) this.restart()
     this.view = view
     if (file !== undefined) this.asked = file
     if (this.page) keepLayout(view)
     // The brief is one file's, so it stays on that file even if more arrive.
     if (view === 'brief') this.asked = this.scope
-    this.restart()
+    this.sought = null
+    this.draw()
   }
 
   private search(query: string): void {
@@ -328,7 +341,8 @@ export class Reader {
       this.agent = null
       this.query = ''
       this.task = null
-      this.setView('messages')
+      this.view = 'messages'
+      this.restart()
       this.feed.seek(seq)
       this.focus = '.rd-main .feed'
     }
@@ -339,11 +353,19 @@ export class Reader {
 
   private close(): void {
     const card = `:is(.card, .ov-list button)[data-task="${this.task}"]`
-    const next = this.root.querySelector(card) ?? this.root.querySelector('.rd-main')
-    // At once, not when it's drawn, or it would take the focus from a search typed straight after.
-    if (next instanceof HTMLElement) next.focus({ preventScroll: true })
     this.task = null
-    this.draw()
+    // At once, not in the next frame, or it would take the focus from a search typed straight after.
+    this.paint()
+    const next = this.root.querySelector(card) ?? this.root.querySelector('.rd-main')
+    if (next instanceof HTMLElement) next.focus({ preventScroll: true })
+  }
+
+  // The tasks of a kind, on the board. It isn't a choice of view to open on next time.
+  private list(kind: string): void {
+    this.view = 'board'
+    this.paint()
+    this.page?.show(kind)
+    this.root.querySelector<HTMLElement>(`[data-column="${kind}"] .card`)?.focus()
   }
 
   private toggleDetails(focus: string | null = null): void {
@@ -370,16 +392,17 @@ export class Reader {
   }
 
   private paint(): void {
-    const { session, scope } = this
-    const shown = [this.showing(scope), scope, this.agent, this.query].join('\n')
+    const { session, scope, shown } = this
     const drawn = [shown, this.task, this.detailed].join('\n')
-    const places = drawn === this.drawn ? placesIn(this.root) : null
+    const places = drawn === this.drawn ? placesIn(this.root, this.boxOf) : null
     this.drawn = drawn
+    this.page?.leave()
     this.feed.measure()
     this.talk.measure()
     render(session ? this.template(session, scope, shown) : this.bare(), this.root)
-    this.feed.settle(this.root.querySelector('.rd-main .feed'))
-    this.talk.settle(this.root.querySelector('.thread .feed'))
+    this.page?.arrive(shown, this.task)
+    this.feed.settle($$('.rd-main .feed', this.root).map(this.boxOf)[0])
+    this.talk.settle($$('.thread .feed', this.root).map(this.boxOf)[0])
     this.overview.settle(this.root)
     if (places) {
       moveFrom(places, this.arrived, this.root)
@@ -391,6 +414,8 @@ export class Reader {
       this.focus = null
     }
   }
+
+  private readonly boxOf = (panel: HTMLElement): Box => this.page?.boxOf(panel) ?? panel
 
   private showFor(scope: string): Show {
     const { model } = this
@@ -523,8 +548,20 @@ export class Reader {
       id,
       level: level + 1,
       answer,
+      next: this.page?.next(task, this.filter, show),
       close: () => this.close(),
     })
+  }
+
+  // What's in view, apart from an open thread.
+  private get shown(): string {
+    const { scope } = this
+    return [this.showing(scope), scope, this.agent, this.query].join('\n')
+  }
+
+  private get filter(): Filter {
+    const { agent, scope } = this
+    return { scope, agent, query: this.query.trim().toLowerCase() }
   }
 
   // A brief belongs to a file, so there's none to show for a folder, an agent or everything.
@@ -584,8 +621,7 @@ export class Reader {
   }
 
   private content(session: Session, scope: string, shown: string, show: Show): TemplateResult {
-    const { agent, id, level, model } = this
-    const filter = { scope, agent, query: this.query.trim().toLowerCase() }
+    const { agent, filter, id, level, model } = this
     if (model.paths.length === 0) {
       return html`<p class="notice">
         ${
@@ -609,6 +645,7 @@ export class Reader {
                 )
               : null,
           pick: (path) => this.pick({ scope: path }),
+          list: (kind) => this.list(kind),
           close: () => this.close(),
           wheel: Boolean(this.page),
         })

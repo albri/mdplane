@@ -32,21 +32,35 @@ function standing(task: Task, { time, model }: Show): string {
   }
 }
 
+type ThreadOptions = {
+  id: string
+  level: number
+  answer: unknown
+  // The way to the next task, if there is one.
+  next: unknown
+  close: () => void
+}
+
 export function threadPanel(
   model: Model,
   task: Task,
   scroller: Scroller,
   show: Show,
-  { id, level, answer, close }: { id: string; level: number; answer: unknown; close: () => void },
+  { id, level, answer, next, close }: ThreadOptions,
 ): TemplateResult {
   const comma = task.status === 'cancelled' || task.status === 'waiting' ? ' ' : ', '
+  const title = titleIn(task.body)
   return html`<aside class="thread" tabindex="-1" aria-labelledby=${`${id}-thread`}>
-    <div class="thread-head">
-      ${stack(stackOf(task, model), task.holder === null ? null : model.orderOf(task.holder))}
-      ${heading(level, titleIn(task.body), { id: `${id}-thread` })}
+    <p class="thread-name" aria-hidden="true">${title}</p>
+    <div class="thread-tools">
+      ${next}
       <button type="button" class="ic" aria-label="Close thread" @click=${close}>
         ${ICONS.close}
       </button>
+    </div>
+    <div class="thread-head">
+      ${stack(stackOf(task, model), task.holder === null ? null : model.orderOf(task.holder))}
+      ${heading(level, title, { id: `${id}-thread` })}
       <p>
         <b class="status" data-status=${task.status}>${STATUS[task.status]}</b>${comma}${standing(
           task,
