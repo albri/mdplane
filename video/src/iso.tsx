@@ -4,16 +4,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { eyes, faces, flat, line, shape, type Size, type Spot } from '../../apps/site/src/iso.ts'
 import { H, MONO, SANS, W } from './theme.ts'
 
-export type Kind =
-  | 'paper'
-  | 'blue'
-  | 'mid'
-  | 'built'
-  | 'planned'
-  | 'plate'
-  | 'edited'
-  | 'absent'
-  | 'broken'
+export type Kind = 'paper' | 'blue' | 'mid' | 'built' | 'planned' | 'plate' | 'edited' | 'absent'
 
 export function Block({
   at,
