@@ -1,5 +1,6 @@
 import {
   type Entry,
+  start,
   verifyChain,
   zAppendResult,
   zCreateLinkResult,
@@ -15,6 +16,8 @@ import {
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, test, vi } from 'vitest'
+import contract from '../../../packages/contract/openapi.yaml?raw'
+import { problem } from '../src/http.ts'
 import { LIMITS } from '../src/workspace.ts'
 import {
   age,
@@ -60,6 +63,13 @@ async function claimed(link: string, ref: number, author: string) {
   return lease
 }
 
+const LEAD = 'lead@devbox'
+const WHY = 'Its machine is down.'
+
+// Ends the claim on a task in the queue.
+const free = (link: string, ref: number, more: Record<string, unknown> = {}, key?: string) =>
+  append(link, { path: 'queue.md', type: 'lapse', author: LEAD, ref, body: WHY, ...more }, key)
+
 const appended = async (response: Promise<Response>) =>
   zAppendResult.parse(await json(await response))
 
@@ -104,6 +114,21 @@ const taskStatus = async (link: string, seq: number | string) =>
 
 async function problemCode(response: Response) {
   return zProblem.parse(await json(response)).code
+}
+
+const mark = (link: string, ref: number, what: Record<string, unknown>, key?: string) =>
+  append(link, { ...note, type: 'mark', ref, ...what }, key)
+const addTask = (ws: Queue, body: string) =>
+  append(ws.append, { ...note, type: 'task', body }).then(seqOf)
+const jsonOf = async (link: string, query = '') =>
+  zFileView.parse(
+    await json(
+      await call(`${link}/files/queue.md${query}`, { headers: { Accept: 'application/json' } }),
+    ),
+  )
+const nowOf = async (link: string, query = '') => {
+  const text = await (await call(`${link}${query}`)).text()
+  return text.slice(text.indexOf('- `queue.md`'))
 }
 
 // Each ```http block in a markdown text, as an agent would send it.
@@ -172,6 +197,37 @@ describe('the root', () => {
     expect(overview).toContain('## Leading the job')
     expect(overview).toMatch(/#2 open: Draft the changelog/)
   })
+})
+
+// Static files, which the platform serves before the Worker is asked.
+const asset = (path: string) => env.ASSETS.fetch(new URL(path, ORIGIN))
+
+describe('the URLs that responses hand out', () => {
+  test('the root links to the contract, for agents and browsers', async () => {
+    for (const accept of ['*/*', 'text/html']) {
+      // oxlint-disable-next-line no-await-in-loop -- one client after another
+      const response = await call('/', { headers: { Accept: accept } })
+      const link = response.headers.get('Link') ?? ''
+      const [, target = ''] = /^<([^>]+)>; rel="service-desc"$/.exec(link) ?? []
+      // oxlint-disable-next-line no-await-in-loop -- one client after another
+      const served = await asset(target)
+      expect(served.status).toBe(200)
+      expect(served.headers.get('Content-Type')).toContain('yaml')
+      // oxlint-disable-next-line no-await-in-loop -- one client after another
+      expect(await served.text()).toBe(contract)
+    }
+  })
+
+  test.each(zProblem.shape.code.options)(
+    'the type of %s leads to a page about it',
+    async (code) => {
+      const { type, title } = zProblem.parse(await json(problem({ status: 400, code })))
+      const response = await asset(new URL(type).pathname)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
+      expect(await response.text()).toContain(`${title} (${code})`)
+    },
+  )
 })
 
 describe('a workspace', () => {
@@ -550,37 +606,60 @@ describe('the log', () => {
   })
 
   test('the log in markdown has the entries and the cursor that the JSON has', async () => {
-    const ws = await withQueue()
-    await writeFile(ws.write, 'other.md', 'Brief')
-    await append(ws.append, { ...note, type: 'comment', ref: 2, author: 'a', body: 'One\nTwo' })
-    await append(ws.append, { ...note, path: 'other.md', type: 'comment', author: 'b', body: 'B' })
-    await claimed(ws.append, 2, 'a')
-    const read = async (query: string) => {
-      const page = zLogPage.parse(await json(await call(`${ws.read}/log?${query}`)))
-      const text = await (await call(`${ws.read}/log?${query}`, markdown)).text()
-      const shown = [...text.matchAll(/^- #(\d+) /gm)].map(([, seq]) => Number(seq))
-      expect({ query, shown, cursor: cursorOf(text) }).toEqual({
-        query,
-        shown: page.entries.map(({ seq }) => seq),
-        cursor: page.cursor,
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      await writeFile(ws.write, 'other.md', 'Brief')
+      await append(ws.append, { ...note, type: 'comment', ref: 2, author: 'a', body: 'One\nTwo' })
+      await append(ws.append, {
+        ...note,
+        path: 'other.md',
+        type: 'comment',
+        author: 'b',
+        body: 'B',
       })
-      return { shown, text }
-    }
-    const all = await read('')
-    expect(all.shown).toEqual([1, 2, 3, 4, 5, 6])
-    expect(all.text).toMatch(/^- #4 \d\d:\d\d UTC a, comment on #2 in queue\.md: One\n {2}Two$/m)
-    expect(all.text).toMatch(/^- #3 \d\d:\d\d UTC ln_\w+, write in other\.md: version 1$/m)
-    expect(all.text).not.toMatch(/[0-9a-f]{64}|null/)
-    expect((await read('type=comment')).shown).toEqual([4, 5])
-    expect((await read('except=a')).shown).toEqual([1, 2, 3, 5])
-    expect((await read('after=2&limit=2')).shown).toEqual([3, 4])
-    expect((await read('after=6')).shown).toEqual([])
-    expect((await read('type=cancel')).shown).toEqual([])
-    const one = await read('path=queue.md')
-    expect(one.shown).toEqual([1, 2, 4, 6])
-    // The same line as in the view of the file.
-    const line = /^- #4 .*$/m
-    expect(line.exec(one.text)?.[0]).toBe(line.exec(await textOf(ws.read))?.[0])
+      await claimed(ws.append, 2, 'a')
+      const read = async (query: string) => {
+        const page = zLogPage.parse(await json(await call(`${ws.read}/log?${query}`)))
+        const text = await (await call(`${ws.read}/log?${query}`, markdown)).text()
+        const shown = [...text.matchAll(/^- #(\d+) /gm)].map(([, seq]) => Number(seq))
+        expect({ query, shown, cursor: cursorOf(text) }).toEqual({
+          query,
+          shown: page.entries.map(({ seq }) => seq),
+          cursor: page.cursor,
+        })
+        return { shown, text }
+      }
+      const all = await read('')
+      expect(all.shown).toEqual([1, 2, 3, 4, 5, 6])
+      expect(all.text).toMatch(/^- #4 \d\d:\d\d UTC a, comment on #2 in queue\.md: One\n {2}Two$/m)
+      expect(all.text).toMatch(/^- #3 \d\d:\d\d UTC ln_\w+, write in other\.md: version 1$/m)
+      expect(all.text).not.toMatch(/[0-9a-f]{64}|null/)
+      expect((await read('type=comment')).shown).toEqual([4, 5])
+      expect((await read('except=a')).shown).toEqual([1, 2, 3, 5])
+      expect((await read('after=2&limit=2')).shown).toEqual([3, 4])
+      expect((await read('after=6')).shown).toEqual([])
+      expect((await read('type=cancel')).shown).toEqual([])
+      const one = await read('path=queue.md')
+      expect(one.shown).toEqual([1, 2, 4, 6])
+      // The same line as in the view of the file.
+      const line = /^- #4 .*$/m
+      expect(line.exec(one.text)?.[0]).toBe(line.exec(await textOf(ws.read))?.[0])
+
+      // What only a write link can say: whose claim it ended, and what a task's level and labels are now.
+      await free(ws.write, 2)
+      await mark(ws.write, 2, { level: 'first', labels: ['cloud'] })
+      const { text } = await read('after=6')
+      expect(text.replaceAll(/\d\d:\d\d UTC/g, '{when}')).toBe(
+        [
+          'Cursor: 8 of 8',
+          '',
+          `- #7 {when} ${LEAD}, lapse on #2 in queue.md: ${WHY}`,
+          '- #8 {when} a, mark on #2 in queue.md: Level: first',
+          '  Labels: cloud',
+          '',
+        ].join('\n'),
+      )
+    })
   })
 
   test('a long poll answers in markdown, with an entry or when the wait is up', async () => {
@@ -625,6 +704,8 @@ describe('the log', () => {
     const again = await claimed(ws.append, 2, 'a')
     await post({ type: 'response', ref: 2, token: again.token, body: 'Done' })
     const dropped = await post({ type: 'task', body: 'Test Node 23.' })
+    await append(ws.write, { ...note, type: 'mark', ref: dropped, level: 'later' })
+    await append(ws.write, { ...note, type: 'mark', ref: dropped, level: 'normal' })
     await post({ type: 'task', body: `Report on it.\nNeeds #${dropped}` })
     await post({ type: 'cancel', ref: dropped, body: 'Not now' })
     const steps = await post({ type: 'task', body: 'Roll it out.\n\n- [ ] Staging' })
@@ -645,7 +726,8 @@ describe('the log', () => {
       })
       // oxlint-disable-next-line no-await-in-loop -- as above
       const { tasks } = zFileView.parse(await json(response))
-      const open = new Set(tasks.filter(({ status }) => status === 'open').map((task) => task.seq))
+      const takeable = tasks.filter(({ status, level }) => status === 'open' && level !== 'later')
+      const open = new Set(takeable.map((task) => task.seq))
       // With nothing open and nothing claimed, nothing more will open by itself.
       const over = open.size === 0 && !tasks.some(({ status }) => status === 'claimed')
       if ([...open].some((task) => !before.open.has(task)) || (over && !before.over)) {
@@ -819,6 +901,190 @@ describe('claims and leases', () => {
       expect((await viewOf(ws, gone))?.status).toBe('open')
       expect((await logOf(ws.read)).at(-1)).toMatchObject({ type: 'lapse', ref: gone })
       await claimed(ws.append, gone, 'claude@laptop')
+    })
+  })
+
+  // The code from before claims had a length writes three columns by their place, before the deploy
+  // and again if it's taken back.
+  test('a claim from before claims had a length keeps its token and its end', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      await claimed(ws.append, ws.task, 'codex@ci')
+      const token = 'Vq3Lm8Xc1Rt6Nb4Kd9Pw'
+      const ends = Date.now() + 4 * 60_000
+      await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) => {
+        state.storage.sql.exec(
+          `INSERT OR REPLACE INTO leases VALUES (?, ?, ?)`,
+          ws.task,
+          token,
+          ends,
+        )
+      })
+      expect(Date.parse((await viewOf(ws))?.leaseExpiresAt ?? '')).toBe(ends)
+      const renewal = { path: 'queue.md', type: 'claim', author: 'codex@ci', ref: ws.task, token }
+      const { lease } = await appended(append(ws.append, { ...renewal, minutes: 60 }))
+      expect(lease?.token).toBe(token)
+      expect(Math.round((await leftOf(ws)) / 60_000)).toBe(60)
+      expect((await free(ws.write, ws.task)).status).toBe(201)
+      expect((await viewOf(ws))?.status).toBe('open')
+    })
+  })
+
+  test('a claim lasts as long as it asks to, and no renewal cuts it short', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      const about = { path: 'queue.md', author: 'codex@ci', ref: ws.task }
+      const take = { ...about, type: 'claim' }
+      for (const minutes of [0, -5, 1.5, 181, '60']) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, as an agent would
+        expect((await append(ws.append, { ...take, minutes })).status).toBe(400)
+      }
+      const { lease } = await appended(append(ws.append, { ...take, minutes: 180 }))
+      const token = lease?.token
+      const left = async () => Math.round((await leftOf(ws)) / 60_000)
+      expect(await left()).toBe(180)
+
+      await age(ws.id, 30)
+      const says = { ...about, type: 'comment', body: 'Halfway.' }
+      await append(ws.append, says)
+      // What a script from before claims had a length sends.
+      await append(ws.append, { ...take, token })
+      expect(await left()).toBe(150)
+      await age(ws.id, 145)
+      await append(ws.append, says)
+      expect(await left()).toBe(10)
+
+      // A renewal can ask too, for more or for less, and says nothing in the log.
+      const before = await typesOf(ws.read)
+      const renew = async (minutes: number) => {
+        const renewed = await appended(append(ws.append, { ...take, token, minutes }))
+        expect(renewed.lease?.token).toBe(token)
+        return left()
+      }
+      expect(await renew(90)).toBe(90)
+      expect(await renew(5)).toBe(5)
+      expect(await typesOf(ws.read)).toEqual(before)
+
+      // It runs out like any other.
+      await age(ws.id, 6)
+      await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
+      expect(await typesOf(ws.read)).toEqual([...before, 'lapse'])
+    })
+  })
+
+  test('a write link can end a claim, which wakes the agents that wait for a task', async () => {
+    const ws = await withQueue()
+    const take = { path: 'queue.md', type: 'claim', author: 'codex@ci', ref: ws.task, minutes: 60 }
+    await append(ws.append, take)
+    // What agents that read the instructions wait with, older ones too.
+    const [, types] = /&type=([a-z,]+)/.exec(start) ?? []
+    const waiting = call(`${ws.append}/log?path=queue.md&after=3&type=${types}`, {
+      headers: { Prefer: 'wait=5' },
+    })
+    await sleep(100)
+    const { entry, lease } = await appended(free(ws.write, ws.task))
+    expect(lease).toBeNull()
+    expect(entry).toMatchObject({ type: 'lapse', author: LEAD, ref: ws.task, body: WHY })
+    expect(await seqs(waiting)).toEqual([entry.seq])
+
+    expect(await viewOf(ws)).toMatchObject({ status: 'open', holder: null, leaseExpiresAt: null })
+    expect(await textOf(ws.append)).toContain(`${LEAD}, lapse on #${ws.task}: ${WHY}`)
+    await claimed(ws.append, ws.task, 'claude@laptop')
+    const log = await logOf(ws.read)
+    expect(log.map(({ type }) => type)).toEqual(['write', 'task', 'claim', 'lapse', 'claim'])
+    expect((await verifyChain(log)).ok).toBe(true)
+  })
+
+  test('only a write link that can see the task ends a claim, and nobody as the workspace', async () => {
+    const ws = await withQueue()
+    await writeFile(ws.write, 'web/queue.md', 'Web\n')
+    const web = { path: 'web/queue.md', author: 'a' }
+    const other = await seqOf(await append(ws.append, { ...web, type: 'task', body: 'Style it.' }))
+    const make = async (tier: string) => {
+      const made = await call(`${ws.write}/links`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tier, folder: 'web' }),
+      })
+      return zCreateLinkResult.parse(await json(made)).url.slice(ORIGIN.length)
+    }
+    const [writes, appends] = [await make('w'), await make('a')]
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      await claimed(ws.append, ws.task, 'codex@ci')
+      await append(ws.append, { ...web, type: 'claim', ref: other })
+      const before = await typesOf(ws.read)
+      const unknown = await (await free(ws.write.slice(0, -4).concat('AAAA'), ws.task)).text()
+      for (const response of [
+        await free(ws.append, ws.task),
+        await free(ws.read, ws.task),
+        await free(appends, other, web),
+        await free(writes, ws.task),
+      ]) {
+        expect(response.status).toBe(404)
+        // oxlint-disable-next-line no-await-in-loop -- one after another
+        expect(await response.text()).toBe(unknown)
+      }
+      // Its own file has no such task.
+      expect(await problemCode(await free(writes, ws.task, web))).toBe('invalid_ref')
+      expect(await problemCode(await free(ws.write, ws.task, { author: 'mdplane' }))).toBe(
+        'wrong_author',
+      )
+      expect((await free(ws.write, ws.task, { body: undefined })).status).toBe(400)
+      expect(await typesOf(ws.read)).toEqual(before)
+      expect((await free(writes, other, web)).status).toBe(201)
+    })
+  })
+
+  test("the token of a claim that was ended can't take the task back", async () => {
+    const ws = await withQueue()
+    const steps = { ...note, type: 'task', body: 'Deploy.\n- [ ] Ship' }
+    const ref = await seqOf(await append(ws.append, steps))
+    const { token } = await claimed(ws.append, ref, 'codex@ci')
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      // Renewed, so that the short lease can't run out first.
+      await claim(ws.append, ref, 'codex@ci', token)
+      const seq = await seqOf(await free(ws.write, ref))
+      const about = { path: 'queue.md', author: 'codex@ci', ref, body: 'Still here.' }
+      for (const type of ['claim', 'step', 'stuck', 'response']) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, as an agent would
+        const refused = zProblem.parse(
+          await json(await append(ws.append, { ...about, type, token })),
+        )
+        expect(refused).toMatchObject({
+          code: 'not_claimed',
+          detail: `${LEAD} ended the claim on task ${ref} and says why in entry ${seq}. To take the task again, claim it without a token.`,
+        })
+      }
+      // What it says is still welcome, but holds nothing.
+      expect((await append(ws.append, { ...about, type: 'comment' })).status).toBe(201)
+      expect((await viewOf(ws, ref))?.status).toBe('open')
+      const again = await claimed(ws.append, ref, 'codex@ci')
+      expect(again.token).not.toBe(token)
+      // The token of a claim that only ran out still takes the task up again, as it always has.
+      await age(ws.id, 11)
+      expect((await claim(ws.append, ref, 'codex@ci', again.token)).status).toBe(201)
+    })
+  })
+
+  test('ending a claim again ends no other, and only a claimed task has one to end', async () => {
+    const ws = await withQueue()
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      expect(await problemCode(await free(ws.write, ws.task))).toBe('not_claimed')
+      await claimed(ws.append, ws.task, 'codex@ci')
+      const first = await free(ws.write, ws.task, {}, 'free-1')
+      const seq = await seqOf(first)
+      expect(await problemCode(await free(ws.write, ws.task))).toBe('not_claimed')
+      const { token } = await claimed(ws.append, ws.task, 'claude@laptop')
+      const retried = await free(ws.write, ws.task, {}, 'free-1')
+      expect(retried.headers.get('Idempotent-Replayed')).toBe('true')
+      expect(await seqOf(retried)).toBe(seq)
+      expect(await viewOf(ws)).toMatchObject({ status: 'claimed', holder: 'claude@laptop' })
+
+      const about = { path: 'queue.md', author: 'claude@laptop', ref: ws.task, body: 'x' }
+      await append(ws.append, { ...about, type: 'stuck', token })
+      expect(await problemCode(await free(ws.write, ws.task))).toBe('not_claimed')
+      await append(ws.append, { ...about, type: 'response' })
+      expect(await problemCode(await free(ws.write, ws.task))).toBe('task_closed')
     })
   })
 
@@ -1245,6 +1511,112 @@ describe('claims and leases', () => {
   })
 })
 
+describe('a level and labels', () => {
+  test('order every list the same, with what is for later apart', async () => {
+    const ws = await withQueue()
+    const second = await addTask(ws, 'Second')
+    const third = await addTask(ws, 'Third')
+    const plain = await jsonOf(ws.read)
+    expect(plain.tasks.some((task) => 'level' in task || 'labels' in task)).toBe(false)
+
+    await mark(ws.write, ws.task, { level: 'later' })
+    await mark(ws.write, third, { level: 'first', labels: ['cloud', 'CI'] })
+    expect((await jsonOf(ws.read)).tasks).toMatchObject([
+      { seq: third, level: 'first', labels: ['cloud', 'CI'] },
+      { seq: second },
+      { seq: ws.task, level: 'later' },
+    ])
+    expect(await nowOf(ws.read)).toBe(`- \`queue.md\`, version 1: 2 open, 1 later
+  - #${third} open, first [cloud, CI]: Third
+  - #${second} open: Second
+  - For later, so don't take these or wait for them:
+    - #${ws.task} later: Upgrade CI to Node 22.
+`)
+    const text = await textOf(ws.read)
+    const at = [`#${third} open, first`, `#${second} open`, 'For later', `#${ws.task} later`]
+    expect(at.map((line) => text.indexOf(line))).toEqual(
+      at.map((line) => text.indexOf(line)).toSorted((a, b) => a - b),
+    )
+    expect(text).not.toContain(`#${ws.task} open`)
+    // The marks are in the log, which still verifies, and an older version has none.
+    const { entries, head } = zLogPage.parse(await json(await call(`${ws.read}/log`)))
+    expect(await verifyChain(entries)).toEqual({ ok: true, head: head.hash })
+    expect((await jsonOf(ws.read, `?at=${third}`)).tasks).toEqual(plain.tasks)
+  })
+
+  test('can be set by a write link alone, in its own folder', async () => {
+    const ws = await withQueue()
+    for (const link of [ws.read, ws.append, '/w/wk_AAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAA']) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time says which was let through
+      expect([link, (await mark(link, ws.task, { level: 'first' })).status]).toEqual([link, 404])
+    }
+    const made = await call(`${ws.write}/links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'w', folder: 'api' }),
+    })
+    const folder = new URL(zCreateLinkResult.parse(await json(made)).url).pathname
+    expect((await mark(folder, ws.task, { level: 'first' })).status).toBe(404)
+    await writeFile(folder, 'api/queue.md', 'Brief')
+    const own = await append(folder, { ...note, ...work, path: 'api/queue.md' }).then(seqOf)
+    expect((await mark(folder, own, { path: 'api/queue.md', level: 'first' })).status).toBe(201)
+    expect(await viewOf(ws)).not.toHaveProperty('level')
+  })
+
+  test('change on their own at any time until the task is finished, and leave its claim alone', async () => {
+    const ws = await withQueue()
+    const { token } = zAppendResult.parse(
+      await json(await append(ws.append, { ...note, type: 'claim', ref: ws.task, minutes: 60 })),
+    ).lease ?? { token: '' }
+    const before = await viewOf(ws)
+    await mark(ws.write, ws.task, { level: 'first' })
+    await mark(ws.write, ws.task, { labels: ['cloud'] })
+    expect(await viewOf(ws)).toEqual({ ...before, level: 'first', labels: ['cloud'] })
+    await mark(ws.write, ws.task, { level: 'normal' })
+    await mark(ws.write, ws.task, { labels: ['browser'] })
+    expect(await viewOf(ws)).toEqual({ ...before, labels: ['browser'] })
+    await mark(ws.write, ws.task, { labels: [] })
+    expect(await viewOf(ws)).toEqual(before)
+    expect(await problemCode(await mark(ws.write, ws.task, {}))).toBe('invalid_request')
+
+    // Freeing the task leaves its level, and a mark after that doesn't let the old token back in.
+    await mark(ws.write, ws.task, { level: 'first' })
+    await append(ws.write, { ...note, type: 'lapse', ref: ws.task, body: 'It stopped' })
+    await mark(ws.write, ws.task, { labels: ['cloud'] })
+    expect(await viewOf(ws)).toMatchObject({ status: 'open', level: 'first', labels: ['cloud'] })
+    const back = await claim(ws.append, ws.task, 'codex@ci', token)
+    expect([back.status, await problemCode(back)]).toEqual([409, 'not_claimed'])
+
+    await append(ws.append, { ...note, type: 'response', ref: ws.task, body: 'Done' })
+    const late = await mark(ws.write, ws.task, { level: 'later' })
+    expect([late.status, await problemCode(late)]).toEqual([409, 'task_closed'])
+  })
+
+  test('are set once by a retried request', async () => {
+    const ws = await withQueue()
+    const first = await json(await mark(ws.write, ws.task, { level: 'first' }, 'm-1'))
+    await mark(ws.write, ws.task, { level: 'later' })
+    expect(await json(await mark(ws.write, ws.task, { level: 'first' }, 'm-1'))).toEqual(first)
+    expect(await viewOf(ws)).toMatchObject({ level: 'later' })
+  })
+
+  test('narrow the lists and counts to one label, in any case', async () => {
+    const ws = await withQueue()
+    const cloud = await addTask(ws, 'In the cloud')
+    await append(ws.append, { ...note, type: 'comment', ref: ws.task, body: 'About the other' })
+    await mark(ws.write, cloud, { labels: ['Cloud'] })
+    await mark(ws.write, ws.task, { labels: ['cloudy'] })
+    const { tasks, entries } = await jsonOf(ws.read, '?label=cloud')
+    expect(tasks.map(({ seq }) => seq)).toEqual([cloud])
+    // What was said about the whole file stays.
+    expect(entries.map(({ ref }) => ref)).toEqual([null])
+    expect(await nowOf(ws.read, '?label=cloud')).toBe(
+      `- \`queue.md\`, version 1: 1 open\n  - #${cloud} open [Cloud]: In the cloud\n`,
+    )
+    expect((await call(`${ws.read}?label=two%20words`)).status).toBe(400)
+  })
+})
+
 describe('idempotency', () => {
   test('a retried append is applied once and replays the first response', async () => {
     const ws = await withQueue()
@@ -1314,9 +1686,6 @@ describe('invalid requests', () => {
     const ws = await withQueue()
     const comment = { path: 'queue.md', type: 'comment', author: 'a', body: 'hi', seq: 999 }
     expect((await append(ws.append, comment)).status).toBe(400)
-    // Only the workspace itself says that a claim ran out.
-    const lapse = { path: 'queue.md', type: 'lapse', author: 'a', ref: ws.task }
-    expect((await append(ws.append, lapse)).status).toBe(400)
     const create = await call('/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

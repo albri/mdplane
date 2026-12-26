@@ -1,11 +1,12 @@
 // One task's thread: where the task is, and everything said about it.
+import { ranOut } from '@mdplane/contract/core'
 import { html, type TemplateResult } from 'lit-html'
 import { heading } from '../dom.ts'
 import { answered, lapsed, type Model, type Task } from '../model.ts'
 import { stack } from './blocks.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
-import { awaited, ICONS, progress, type Show, STATUS } from './parts.ts'
+import { awaited, ICONS, progress, type Show, STATUS, tags } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 import { stackOf } from './stack.ts'
 import { titleIn } from './words.ts'
@@ -26,7 +27,8 @@ function standing(task: Task, { time, model }: Show): string {
       return `by ${name} at ${time(turn.at)}`
     case 'open':
       if (answered(task)) return `${name} answered at ${time(turn.at)}`
-      return lapsed(task) ? `${name}'s claim ran out at ${time(turn.at)}` : 'waiting for an agent'
+      if (!lapsed(task)) return 'waiting for an agent'
+      return `${ranOut(turn) ? `${name}'s claim ran out` : `freed by ${name}`} at ${time(turn.at)}`
   }
 }
 
@@ -51,7 +53,7 @@ export function threadPanel(
           show,
         )}
       </p>
-      ${progress(task)}
+      ${tags(task)} ${progress(task)}
       <p class="thread-path">${task.path} #${task.seq}</p>
     </div>
     ${messages(rowsOf(model, task), scroller, show, { label: 'Thread', inThread: true })} ${answer}

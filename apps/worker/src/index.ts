@@ -13,6 +13,7 @@ import {
   zCreateLinkRequest,
   zCreateWorkspaceRequest,
   zFilePath,
+  zGetWorkspaceQuery,
   zIdempotencyKey,
   zIfNoneMatch,
   zLinkId,
@@ -201,7 +202,11 @@ const LINK_PREVIEWS =
 
 // Where an agent with no link starts. Browsers and link previews get the landing page instead.
 app.get('/', async (c) => {
-  const vary = { Vary: 'Accept, User-Agent' }
+  const headers = {
+    Vary: 'Accept, User-Agent',
+    // RFC 8631: where a tool that has only this address finds the contract.
+    Link: '</openapi.yaml>; rel="service-desc"',
+  }
   const page =
     negotiate(c.req.header('Accept'), ['text/markdown', 'text/html']) === 'text/html' ||
     LINK_PREVIEWS.test(c.req.header('User-Agent') ?? '')
@@ -209,11 +214,11 @@ app.get('/', async (c) => {
     // The request goes on as it came, so a revalidation still gets a 304.
     const asset = await c.env.ASSETS.fetch(c.req.raw)
     const response = new Response(asset.body, asset)
-    response.headers.set('Vary', vary.Vary)
+    for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
     return response
   }
   return c.body(renderStart(new URL(c.req.url).origin), 200, {
-    ...vary,
+    ...headers,
     'Content-Type': 'text/markdown; charset=utf-8',
   })
 })
@@ -328,19 +333,22 @@ app.get('/api/health', async (c) => {
 app.get(
   '/:tier/:key',
   keyed(ALL, async (c, { stub, auth }) => {
+    const q = zGetWorkspaceQuery.safeParse(query(c))
+    if (!q.success) return invalidFrom(q.error)
+    const { label } = q.data
     const type = negotiate(c.req.header('Accept'), [
       'text/markdown',
       'application/json',
       'text/html',
     ])
     // Only the markdown overview shows tasks.
-    const result = await stub.overview(auth, { tasks: type === 'text/markdown' })
+    const result = await stub.overview(auth, { tasks: type === 'text/markdown', label })
     return respond(result, ({ workspace, tasks, counts }) => {
       const headers = { ETag: `"${workspace.head.hash}"`, Vary: 'Accept' }
       if (type === 'application/json') return c.json(workspace, 200, headers)
       // The reader is the same page for every link; it reads the key from its own URL.
       if (type === 'text/html') return htmlPage(c, '/reader', 200)
-      const text = renderInstructions(workspace, tasks, counts)
+      const text = renderInstructions(workspace, tasks, counts, label)
       return c.body(text, 200, { ...headers, 'Content-Type': 'text/markdown; charset=utf-8' })
     })
   }),
@@ -353,12 +361,12 @@ app.get(
     if (!path.success) return invalidFrom(path.error)
     const q = zReadFileQuery.safeParse(query(c))
     if (!q.success) return invalidFrom(q.error)
-    const result = await stub.readFile(auth, path.data, q.data.at)
+    const result = await stub.readFile(auth, path.data, q.data)
     return respond(result, (view) => {
       const headers = { ETag: `"${view.contentHash}"`, Vary: 'Accept' }
       const type = negotiate(c.req.header('Accept'), ['text/markdown', 'application/json'])
       if (type === 'application/json') return c.json(view, 200, headers)
-      return c.body(renderFile(view, auth.tier), 200, {
+      return c.body(renderFile(view, auth.tier, q.data.label), 200, {
         ...headers,
         'Content-Type': 'text/markdown; charset=utf-8',
       })

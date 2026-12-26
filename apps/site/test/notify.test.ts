@@ -30,6 +30,19 @@ describe('what is worth coming back for', () => {
     expect(between(done, 3)).toEqual({ seq: 4, text: 'The last of 2 tasks is done.' })
   })
 
+  test('is the last task closing when the rest are for later, and not one put off after', () => {
+    const rows = entries([
+      [0, 'task', LEAD],
+      [0, 'task', LEAD],
+      [1, 'mark', LEAD, { ref: 2, body: 'Level: later' }],
+      [2, 'response', CODEX, { ref: 1 }],
+      [3, 'task', LEAD],
+      [3, 'mark', LEAD, { ref: 5, body: 'Level: later' }],
+    ])
+    expect(news(new Model(rows.slice(0, 4)).tasks(), 3)?.text).toBe('The task is done.')
+    expect(news(new Model(rows).tasks(), 4)).toBeNull()
+  })
+
   test('is not a file deleted with its tasks still open', () => {
     const log = entries([
       [0, 'task', LEAD],
@@ -62,6 +75,15 @@ describe('what is worth coming back for', () => {
       text: "codex@ci's claim ran out, so this task is open again: Update the API reference",
     })
     expect(between(log, 2, 4)).toBeNull()
+  })
+
+  test('is not a claim that someone ended, since they know', () => {
+    const log = entries([
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'lapse', LEAD, { ref: 1 }],
+    ])
+    expect(between(log, 2)).toBeNull()
   })
 
   test('is an agent that is stuck, until someone takes the task up again', () => {

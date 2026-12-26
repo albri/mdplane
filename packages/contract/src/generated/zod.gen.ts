@@ -44,6 +44,24 @@ export const zAuthor = z.string().min(1).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9@.
  */
 export const zClaimToken = z.string().regex(/^[A-Za-z0-9]{20}$/);
 
+/**
+ * When to take a task: before the others, in its turn, or not until it's
+ * moved up. A task is `normal` unless a write link says otherwise.
+ *
+ */
+export const zLevel = z.enum([
+    'first',
+    'normal',
+    'later'
+]);
+
+/**
+ * A word without spaces or commas. It means what the lead says it does.
+ */
+export const zLabel = z.string().max(40).regex(/^[^\s,\x00-\x1F\x7F]+$/);
+
+export const zLabels = z.array(zLabel).max(8);
+
 export const zEntryBody = z.string().min(1).max(16384);
 
 /**
@@ -121,7 +139,9 @@ export const zTaskView = z.strictObject({
         done: z.int().gte(0),
         total: z.int().gte(0)
     }),
-    result: z.string().nullable()
+    result: z.string().nullable(),
+    level: zLevel.optional(),
+    labels: zLabels.optional()
 });
 
 export const zTaskAppend = z.strictObject({
@@ -137,7 +157,8 @@ export const zClaimAppend = z.strictObject({
     author: zAuthor,
     ref: zSeq,
     body: zEntryBody.optional(),
-    token: zClaimToken.optional()
+    token: zClaimToken.optional(),
+    minutes: z.int().gte(1).lte(180).optional()
 });
 
 export const zCommentAppend = z.strictObject({
@@ -191,6 +212,26 @@ export const zCancelAppend = z.strictObject({
     body: zEntryBody.optional()
 });
 
+export const zLapseAppend = z.strictObject({
+    path: zFilePath,
+    type: z.literal('lapse'),
+    author: zAuthor,
+    ref: zSeq,
+    body: zEntryBody
+});
+
+/**
+ * Names a `level`, `labels` or both. What it leaves out stays as it was.
+ */
+export const zMarkAppend = z.strictObject({
+    path: zFilePath,
+    type: z.literal('mark'),
+    author: zAuthor,
+    ref: zSeq,
+    level: zLevel.optional(),
+    labels: zLabels.optional()
+});
+
 export const zAppendRequest = z.discriminatedUnion('type', [
     zTaskAppend,
     zClaimAppend,
@@ -199,7 +240,9 @@ export const zAppendRequest = z.discriminatedUnion('type', [
     zStuckAppend,
     zAnswerAppend,
     zResponseAppend,
-    zCancelAppend
+    zCancelAppend,
+    zLapseAppend,
+    zMarkAppend
 ]);
 
 export const zLease = z.strictObject({
@@ -219,7 +262,8 @@ export const zEntryType = z.enum([
     'answer',
     'response',
     'cancel',
-    'lapse'
+    'lapse',
+    'mark'
 ]);
 
 /**
@@ -227,8 +271,13 @@ export const zEntryType = z.enum([
  * `version` and `contentHash` instead of a body. `write` and `delete`
  * entries are authored by the ID of the link that made them.
  *
- * The workspace adds a `lapse` entry itself when a claim runs out, signed
- * `mdplane`. It opens the task again.
+ * A `lapse` entry ends a claim and opens its task again. The workspace adds
+ * one itself when a claim runs out, signed `mdplane`. Any other is from
+ * whoever ended the claim early.
+ *
+ * The `body` of a `mark` entry is written by the workspace, and says all
+ * that holds for the task from then on: a line such as `Level: first`, and
+ * one such as `Labels: cloud, browser` if it has any.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -397,6 +446,7 @@ export const zProblem = z.object({
         'task_waiting',
         'steps_left',
         'not_stuck',
+        'not_claimed',
         'invalid_ref',
         'wrong_author',
         'idempotency_key_reused',
@@ -459,6 +509,11 @@ export const zLogType = z.array(zEntryType).min(1);
 export const zLogExcept = zAuthor;
 
 /**
+ * Only the tasks with this label, in any case.
+ */
+export const zTaskLabel = zLabel;
+
+/**
  * Show the file as it was at this sequence number.
  */
 export const zAt = z.int().gte(1);
@@ -512,6 +567,10 @@ export const zGetWorkspacePath = z.object({
     key: z.string().regex(/^wk_[A-Za-z0-9]{12}\.[A-Za-z0-9]{32}$/)
 });
 
+export const zGetWorkspaceQuery = z.object({
+    label: zLabel.optional()
+});
+
 /**
  * Instructions, the reader, or the workspace as JSON.
  */
@@ -539,7 +598,8 @@ export const zReadFilePath = z.object({
 });
 
 export const zReadFileQuery = z.object({
-    at: z.int().gte(1).optional()
+    at: z.int().gte(1).optional(),
+    label: zLabel.optional()
 });
 
 /**

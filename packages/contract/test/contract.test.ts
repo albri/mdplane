@@ -26,13 +26,25 @@ const spec = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'ut
 
 type Example = { at: string; schema: string; value: unknown }
 
-// Every `example` sitting next to a `$ref` schema, wherever it is in the spec.
+// Every `example`, or each of several `examples`, next to a `$ref` schema, wherever it is in the spec.
 function examples(node: unknown, at = '#'): Example[] {
   if (!node || typeof node !== 'object') return []
   const found: Example[] = []
-  const { schema, example } = node as { schema?: { $ref?: string }; example?: unknown }
-  if (example !== undefined && schema?.$ref) {
-    found.push({ at, schema: schema.$ref.replace('#/components/schemas/', ''), value: example })
+  const {
+    schema,
+    example,
+    examples: several,
+  } = node as {
+    schema?: { $ref?: string }
+    example?: unknown
+    examples?: Record<string, { value: unknown }>
+  }
+  if (schema?.$ref) {
+    const name = schema.$ref.replace('#/components/schemas/', '')
+    if (example !== undefined) found.push({ at, schema: name, value: example })
+    for (const [key, { value }] of Object.entries(several ?? {})) {
+      found.push({ at: `${at}/${key}`, schema: name, value })
+    }
   }
   for (const [key, child] of Object.entries(node)) found.push(...examples(child, `${at}/${key}`))
   return found
@@ -71,6 +83,15 @@ describe('agent instructions', () => {
     expect(instructions.a).toContain('- `POST $URL/appends`')
     expect(instructions.a).not.toMatch(/^- `(PUT|DELETE) /m)
     expect(instructions.a).not.toContain('$URL/links')
+  })
+
+  test('the log request says how large a page is, and can be', () => {
+    const { default: usual, maximum } = spec.components.parameters.Limit.schema
+    for (const text of [...Object.values(instructions), start]) {
+      expect(text).toMatch(
+        new RegExp(`/log\\?.*\\\`limit\\\`: ${usual} by default, at most ${maximum}\\.`),
+      )
+    }
   })
 
   test('a write link is told about every keyed request that agents make', () => {

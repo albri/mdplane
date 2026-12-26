@@ -1,12 +1,13 @@
 // The board: every task in one of three columns, each with its own scroll. What needs an answer is at
 // the top of the middle one, over what's in progress. A phone stacks them in one.
+import { inOrder, isPutOff, ranOut } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
 import { answered, askedIn, lapsed, needsAnswer, type Task, titleOf } from '../model.ts'
 import { cube, stack } from './blocks.ts'
 import { age, count } from './format.ts'
-import { agentName, awaited, ICONS, numbered, progress, type Show, spaced } from './parts.ts'
+import { agentName, awaited, ICONS, numbered, progress, type Show, spaced, tags } from './parts.ts'
 import { stackOf } from './stack.ts'
 import { gist, headline, linkIn, plain } from './words.ts'
 
@@ -27,13 +28,13 @@ const COLUMN: Record<Task['status'], Name> = {
   cancelled: 'done',
 }
 
-const openOrder = (task: Task) =>
-  lapsed(task) || answered(task) ? 0 : task.status === 'open' ? 1 : 2
+// The parts of the open column: what's free to take, what can't start yet and what's for later.
+const PARTS = ['', 'Waiting for other tasks', 'For later']
+const partOf = (task: Task) => (isPutOff(task) ? 2 : task.status === 'waiting' ? 1 : 0)
 
-// Tasks that need an answer come before all the others, whoever has waited longest first. Of the open
-// ones, those an answer freed or someone gave up on come first, then the oldest, then any that can't start yet. Work in
-// progress is oldest first too, so a card keeps its place while it's worked on. The newest result is
-// at the top.
+// Each part of what's open, and what's in progress, has the order that agents read tasks in, so a card
+// keeps its place while it's worked on. Tasks that need an answer come before all the others, whoever
+// has waited longest first. The newest result is at the top.
 export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] } {
   const columns: Record<Name, Task[]> & { asks: Task[] } = {
     asks: [],
@@ -43,8 +44,8 @@ export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] 
   }
   for (const task of tasks) columns[needsAnswer(task) ? 'asks' : COLUMN[task.status]].push(task)
   columns.asks.sort(byTurn)
-  columns.open.sort((a, b) => openOrder(a) - openOrder(b) || a.seq - b.seq)
-  columns.claimed.sort(byTurn)
+  columns.open.sort((a, b) => partOf(a) - partOf(b) || inOrder(a, b))
+  columns.claimed.sort(inOrder)
   columns.done.sort((a, b) => byTurn(b, a))
   return columns
 }
@@ -89,12 +90,12 @@ function about(task: Task, show: Show): TemplateResult {
     case 'waiting':
       return foot(task, `After ${awaited(task)}`, null, show)
     default: {
-      const quiet = lapsed(task)
+      const quiet = ranOut(turn)
         ? html`<span class="card-quiet"
             >${show.model.shortName(show.model.lapses.get(turn.seq) ?? '')} went quiet, so it's free
             to take again</span
           >`
-        : answered(task)
+        : answered(task) || lapsed(task)
           ? html`<span class="card-say"
               ><b>${show.model.shortName(turn.author)}:</b> ${gist(turn.body)}</span
             >`
@@ -142,7 +143,7 @@ const card = (task: Task, show: Show) =>
     task,
     show,
     html`<span class="card-title">${fresh(task, show)}${headline(titleOf(task.body))}</span>
-      ${about(task, show)}`,
+      ${tags(task)} ${about(task, show)}`,
   )
 
 // A question follows "For Alex:", so it can start in lower case. A first word with anything but letters
@@ -170,7 +171,7 @@ function ask(task: Task, show: Show): TemplateResult {
               : html`${name} is stuck on “${title}”`
           }</span
         ></span
-      ><span class="card-foot"
+      >${tags(task)}<span class="card-foot"
         ><span class="card-by">${where(task, show)}</span>${numbered(task.seq)}<span class="when"
           >${spaced(age(asked.at, show.now))}</span
         ></span
@@ -210,22 +211,24 @@ export class Board {
       </div>`
     const column = (name: Name, title: string, empty: string) => {
       const all = columns[name]
-      const rows: Array<Task | null> = all.slice(0, this.drawn[name])
-      // Where the ones that can't start yet begin.
-      const waiting = name === 'open' ? all.findIndex((task) => task.status === 'waiting') : -1
-      if (waiting !== -1 && waiting < rows.length) rows.splice(waiting, 0, null)
+      const parts = all.map(partOf)
       return html`<section class="col" data-column=${name} aria-labelledby=${`${id}-${name}`}>
         ${head(name, title, all.length)}
         <ol class="cards" @scroll=${(event: Event) => this.onScroll(event, name, all.length)}>
           ${repeat(
-            rows,
-            (task) => task?.seq,
-            (task) =>
-              task
-                ? card(task, show)
-                : html`<li class="cards-part">
-                    Waiting for other tasks ${count(all.length - waiting)}
-                  </li>`,
+            all.slice(0, this.drawn[name]),
+            (task) => task.seq,
+            (task, i) => {
+              const part = partOf(task)
+              // Its name stands where a part begins.
+              return html`${
+                part === (parts[i - 1] ?? 0)
+                  ? nothing
+                  : html`<li class="cards-part">
+                      ${PARTS[part]} ${count(parts.filter((one) => one === part).length)}
+                    </li>`
+              }${card(task, show)}`
+            },
           )}
           ${all.length === 0 ? html`<li class="none">${filtered ? 'None match.' : empty}</li>` : nothing}
           ${

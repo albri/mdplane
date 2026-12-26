@@ -38,7 +38,8 @@ what keeps appends ordered and claims safe without locks.
   time. `src/figures.ts` draws the
   site's isometric figures as SVG with `src/iso.ts`, and the build writes them into the pages as
   `{{> figure-name}}`. `sw/sw.ts` is the service worker, which only shows push
-  notifications. `pnpm build` bundles everything into `dist/`,
+  notifications. `src/problems.ts` says what to do about each error, for the text file that the
+  build writes at the path in its problem's `type`. `pnpm build` bundles everything into `dist/`,
   which the Worker serves as static assets, with `public/` copied as it is. A
   browser opening a link gets `reader.html`, which reads the key from its own
   URL, and `404.html` or `500.html` when the request fails.

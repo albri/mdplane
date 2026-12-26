@@ -114,16 +114,13 @@
   .is-edited {
     --face: var(--broken);
   }
-  :is(.is-broken, .is-absent) path:nth-child(n),
+  .is-absent path:nth-child(n),
   path.is-absent {
     fill: none;
     stroke: var(--gone, var(--ink-3));
     stroke-width: 1.5;
     stroke-dasharray: 5 4;
     stroke-linejoin: round;
-  }
-  .is-broken path:nth-child(n) {
-    stroke: var(--gone, var(--broken));
   }
   /* Drawn small, a dashed line would shrink to nothing. */
   .cube .is-absent path:nth-child(n) {
