@@ -1150,7 +1150,7 @@ components:
         to answer, perhaps because someone just did), `not_claimed` (there is
         no claim to end, or the `token` is from one that a write link ended) or
         `workspace_full` (the workspace is at its limit of files, entries,
-        links, subscriptions or text).
+        links or text).
       content:
         application/problem+json:
           schema:

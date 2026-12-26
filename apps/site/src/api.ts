@@ -1,14 +1,15 @@
-import type {
-  AppendRequest,
-  AppendResult,
-  Entry,
-  FileView,
-  LiveClose,
-  LogItem,
-  LogPage,
-  Problem,
-  Tier,
-  Workspace,
+import {
+  type AppendRequest,
+  type AppendResult,
+  type Entry,
+  type FileView,
+  type LiveClose,
+  type LogItem,
+  type LogPage,
+  MORE_BACKLOG,
+  type Problem,
+  type Tier,
+  type Workspace,
 } from '@mdplane/contract/core'
 import type { BodySource, LiveStatus } from './model.ts'
 
@@ -51,8 +52,6 @@ export const isGone = (error: unknown) => error instanceof ApiError && error.sta
 export const isRateLimited = (error: unknown) => error instanceof ApiError && error.status === 429
 
 const JSON_ACCEPT = { Accept: 'application/json' }
-
-const MORE_BACKLOG = 4000
 
 export const getWorkspace = (base: string) => send<Workspace>(base, { headers: JSON_ACCEPT })
 

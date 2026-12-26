@@ -2,9 +2,6 @@
 // or refuse appends, and the reader uses it to draw the board, so both agree on every state.
 import type { Entry, Level, TaskView } from './generated/types.gen.ts'
 
-// How long a claim holds a task on mdplane.dev, unless it asks for longer or its holder renews it.
-export const LEASE_MS = 10 * 60 * 1000
-
 // The parts of an entry that statuses follow from.
 export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 'body'> & {
   // How many steps a task has and which tasks it needs, from a server that hasn't read all of its
@@ -241,6 +238,9 @@ export function deriveTasks(
 // The most entries a workspace's log holds. The server refuses the next one, and the reader says when
 // a log gets close.
 export const LOG_LIMIT = 50_000
+
+// The close code that tells a live connection there is more backlog than one connection sends.
+export const MORE_BACKLOG = 4000
 
 // A file view's tasks and its entries each stop at this many items. The unfinished tasks and the
 // entries also stop at this many bytes of their bodies, so a view stays small enough to send however

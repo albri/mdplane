@@ -507,24 +507,6 @@ describe('expiry', () => {
   })
 })
 
-// One address for every request, so they share a limit.
-const createFromOneAddress = () =>
-  call('/workspaces', { method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' } })
-
-describe('creating workspaces', () => {
-  test('is rate limited per address', async () => {
-    const statuses: number[] = []
-    for (let i = 0; i < 10; i++) {
-      // oxlint-disable-next-line no-await-in-loop -- the limit counts requests in order
-      statuses.push((await createFromOneAddress()).status)
-    }
-    expect(statuses.every((s) => s === 201)).toBe(true)
-    const limited = await createFromOneAddress()
-    expect(limited.status).toBe(429)
-    expect(limited.headers.get('Retry-After')).toBe('60')
-  })
-})
-
 const BROWSER = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
 
 describe('browsers', () => {

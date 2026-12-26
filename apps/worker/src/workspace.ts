@@ -30,6 +30,7 @@ import {
   type LogPage,
   type Mark,
   markBody,
+  MORE_BACKLOG,
   needsOf,
   news,
   overlap,
@@ -53,6 +54,7 @@ import {
   type WriteResult,
   type zAppendRequest,
   zEntryType,
+  zTier,
 } from '@mdplane/contract'
 import { randomString } from './keys.ts'
 import { deliver, pushKey } from './push.ts'
@@ -107,8 +109,6 @@ export const LIMITS = {
   pageBytes: 524_288,
   backlog: 500,
 }
-// The close code that tells a live connection there is more backlog than one connection sends.
-export const MORE_BACKLOG = 4000
 const IDEMPOTENCY_MS = 24 * 60 * 60 * 1000
 // What an append keeps to answer a retry. A replay reads the entry back from the log, so a saved
 // answer holds no second copy of the entry's text and stays small however long it is.
@@ -119,7 +119,7 @@ const SETTLE_MS = 15_000
 // How long a push service keeps a message for a browser that is away.
 const PUSH_TTL_SECONDS = 24 * 60 * 60
 const isSelf = (name: string) => name.toLowerCase() === SELF
-const ALL: readonly Tier[] = ['r', 'a', 'w']
+const ALL = zTier.options
 
 const NOT_FOUND: Failure = { code: 'not_found', status: 404 }
 const fail = <T>(status: number, code: Failure['code'], detail?: string): Result<T> => ({

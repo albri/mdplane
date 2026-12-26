@@ -1,6 +1,7 @@
 import {
   type LiveClose,
   type LogItem,
+  MORE_BACKLOG,
   verifyChain,
   zCreateLinkResult,
   zLiveClose,
@@ -8,7 +9,6 @@ import {
   zProblem,
 } from '@mdplane/contract'
 import { describe, expect, test } from 'vitest'
-import { MORE_BACKLOG } from '../src/workspace.ts'
 import { append, call, createWorkspace, json, writeFile } from './helpers.ts'
 
 async function connect(link: string, after = 0) {

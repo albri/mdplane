@@ -14,6 +14,8 @@ import {
   zAppendRequest,
   zCreateLinkRequest,
   zCreateWorkspaceRequest,
+  zEntryBody,
+  zFileBody,
   zFilePath,
   zGetWorkspaceQuery,
   zIdempotencyKey,
@@ -25,6 +27,7 @@ import {
   zReadLogQuery,
   zSearchQuery,
   zSeq,
+  zTier,
 } from '@mdplane/contract'
 import { type Context, Hono } from 'hono'
 import {
@@ -53,13 +56,13 @@ type Keyed = {
   stub: DurableObjectStub<Workspace>
 }
 
-const ALL: readonly Tier[] = ['r', 'a', 'w']
+const ALL = zTier.options
 const APPEND: readonly Tier[] = ['a', 'w']
 const WRITE: readonly Tier[] = ['w']
 
-const FILE_LIMIT = 262_144
+const FILE_LIMIT = zFileBody.maxLength ?? 0
 const JSON_LIMIT = 65_536
-const ENTRY_BODY_LIMIT = 16_384
+const ENTRY_BODY_LIMIT = zEntryBody.maxLength ?? 0
 const MAX_WAIT_SECONDS = 25
 
 const app = new Hono<App>()

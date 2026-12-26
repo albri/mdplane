@@ -1,10 +1,13 @@
 // What the landing page shows of the sample session, written into it when the site is built: lines of
 // its log, the file as an agent reads it, and the instructions an append link returns. The last two
 // come from the contract's own code.
-import { type FileView, LEASE_MS, unsaid } from '@mdplane/contract/core'
+import { type FileView, unsaid } from '@mdplane/contract/core'
 import { renderFile, renderInstructions } from '@mdplane/contract/render'
 import { Model } from './model.ts'
 import { type Sample, SAMPLE_FILE } from './sample.ts'
+
+// How long a claim holds a task on mdplane.dev, unless it asks for longer or its holder renews it.
+export const LEASE_MS = 10 * 60 * 1000
 
 // The sample's tasks, each running claim with the end that the server would add: a lease's length
 // after the last thing its holder posted on the task.
