@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { encrypt, isPushService } from '../src/push.ts'
 import { LIMITS } from '../src/workspace.ts'
 import {
+  age,
   append,
   call,
   createWorkspace,
@@ -313,13 +314,13 @@ describe('news by push', () => {
       body: 'Draft the changelog.\nAll of it.',
     })
     const { lease } = await ws.post('claim', 'queue.md', { ref: entry.seq })
-    await sleep(200)
+    await age(ws.id, 9)
     await ws.post('claim', 'queue.md', { ref: entry.seq, token: lease?.token })
-    await sleep(150)
+    await age(ws.id, 2)
     // The first lease is over and the renewed one isn't.
     await alarm(ws.id)
     expect(texts()).toEqual([])
-    await sleep(200)
+    await age(ws.id, 9)
     await alarm(ws.id)
     expect(texts()).toEqual([
       "codex@ci's claim ran out, so this task is open again: Draft the changelog.",
@@ -335,11 +336,13 @@ describe('news by push', () => {
     await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, state) =>
       state.storage.deleteAlarm(),
     )
-    await sleep(400)
+    await age(ws.id, 11)
     await ws.post('claim', 'queue.md', { ref: two.entry.seq })
-    // Any later, and one message would be about both.
     const news = "codex@ci's claim ran out, so this task is open again:"
-    await vi.waitFor(() => expect(texts()).toEqual([`${news} One.`, `${news} Two.`]), 2000)
+    await vi.waitFor(() => expect(texts()).toEqual([`${news} One.`]), 2000)
+    await age(ws.id, 11)
+    await alarm(ws.id)
+    expect(texts()).toEqual([`${news} One.`, `${news} Two.`])
   })
 
   test('is an agent that is stuck, with what it needs', async () => {
@@ -353,7 +356,7 @@ describe('news by push', () => {
     // Putting it first is no news of the agent, and the claim it gave up doesn't run out as well.
     const mark = { path: 'queue.md', type: 'mark', author: 'lead@devbox', level: 'first' }
     expect((await append(ws.write, { ...mark, ref: entry.seq })).status).toBe(201)
-    await sleep(350)
+    await age(ws.id, 11)
     await alarm(ws.id)
     expect(texts()).toEqual([
       'codex@ci is stuck on “Deploy billing.”: The pipeline needs approval.',

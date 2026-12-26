@@ -440,43 +440,41 @@ describe('expiry', () => {
   })
 
   test('is not put off by reading, by renewing a claim or by a claim that runs out', async () => {
-    await withVars({ LEASE_SECONDS: '600' }, async () => {
-      const ws = await createWorkspace()
-      await writeFile(ws.write, 'queue.md', 'Brief\n')
-      const post = async (entry: Record<string, unknown>) =>
-        zAppendResult.parse(
-          await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
-        )
-      const task = (await post({ type: 'task', body: 'One.' })).entry.seq
-      const claimed = await post({ type: 'claim', ref: task })
-      const token = claimed.lease?.token
-      const end = Date.parse(claimed.entry.at) + LIFETIME
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    const post = async (entry: Record<string, unknown>) =>
+      zAppendResult.parse(
+        await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
+      )
+    const task = (await post({ type: 'task', body: 'One.' })).entry.seq
+    const claimed = await post({ type: 'claim', ref: task })
+    const token = claimed.lease?.token
+    const end = Date.parse(claimed.entry.at) + LIFETIME
 
-      await age(ws.id, 5)
-      await post({ type: 'claim', ref: task, token })
-      await age(ws.id, 5)
-      await post({ type: 'claim', ref: task, token, body: 'Still on it.' })
-      expect(await endOf(ws)).toBe(end - 10 * 60_000)
+    await age(ws.id, 5)
+    await post({ type: 'claim', ref: task, token })
+    await age(ws.id, 5)
+    await post({ type: 'claim', ref: task, token, body: 'Still on it.' })
+    expect(await endOf(ws)).toBe(end - 10 * 60_000)
 
-      await age(ws.id, 11)
-      await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
-      const log = zLogPage.parse(await json(await call(`${ws.read}/log`)))
-      expect(log.entries.at(-1)).toMatchObject({ type: 'lapse' })
-      expect(await endOf(ws)).toBe(end - 21 * 60_000)
+    await age(ws.id, 11)
+    await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
+    const log = zLogPage.parse(await json(await call(`${ws.read}/log`)))
+    expect(log.entries.at(-1)).toMatchObject({ type: 'lapse' })
+    expect(await endOf(ws)).toBe(end - 21 * 60_000)
 
-      // Taking the task up again is work, whoever does it.
-      const again = await post({ type: 'claim', ref: task })
-      expect(await endOf(ws)).toBe(Date.parse(again.entry.at) + LIFETIME)
-      // So is taking it over with the token that its holder passed on.
-      await age(ws.id, 5)
-      const taken = await post({ type: 'claim', author: 'b', ref: task, token: again.lease?.token })
-      expect(await endOf(ws)).toBe(Date.parse(taken.entry.at) + LIFETIME)
-      // Someone who ends a claim has written something. The workspace itself hasn't.
-      await age(ws.id, 5)
-      const free = { path: 'queue.md', type: 'lapse', author: 'lead', ref: task, body: 'Stopped.' }
-      const freed = zAppendResult.parse(await json(await append(ws.write, free)))
-      expect(await endOf(ws)).toBe(Date.parse(freed.entry.at) + LIFETIME)
-    })
+    // Taking the task up again is work, whoever does it.
+    const again = await post({ type: 'claim', ref: task })
+    expect(await endOf(ws)).toBe(Date.parse(again.entry.at) + LIFETIME)
+    // So is taking it over with the token that its holder passed on.
+    await age(ws.id, 5)
+    const taken = await post({ type: 'claim', author: 'b', ref: task, token: again.lease?.token })
+    expect(await endOf(ws)).toBe(Date.parse(taken.entry.at) + LIFETIME)
+    // Someone who ends a claim has written something. The workspace itself hasn't.
+    await age(ws.id, 5)
+    const free = { path: 'queue.md', type: 'lapse', author: 'lead', ref: task, body: 'Stopped.' }
+    const freed = zAppendResult.parse(await json(await append(ws.write, free)))
+    expect(await endOf(ws)).toBe(Date.parse(freed.entry.at) + LIFETIME)
   })
 
   test('is put off for a workspace from before entries counted, once it is used', async () => {
