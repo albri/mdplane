@@ -5,6 +5,7 @@ import { motionOK } from '../dom.ts'
 import { folderOf } from '../model.ts'
 import { type Place, Places } from './places.ts'
 import {
+  type Box,
   Camera,
   type Colour,
   contains,
@@ -16,7 +17,9 @@ import {
   REST,
   type Spot,
   square,
+  touches,
   trace,
+  union,
 } from './solid.ts'
 import { blocksOf, type Stack } from './stack.ts'
 
@@ -51,7 +54,11 @@ const TALL = 0.86
 const FLAT = 0.4
 const SEAM = 0.07
 const CUBE = 1.12
+// How far down a file's ground goes.
+const DEPTH = 0.42
 const EDGE = PITCH / 2 + 0.42
+// How wide the lines between tasks are.
+const LINE = 0.17
 
 // With fewer pixels than this to a unit there's no room for detail, then none for single blocks.
 const DETAIL = 14
@@ -83,7 +90,7 @@ function ease(value: Eased, share: number): boolean {
   const left = value.to - value.is
   if (Math.abs(left) < 0.002) {
     value.is = value.to
-    return false
+    return left !== 0
   }
   value.is += left * share
   return true
@@ -106,6 +113,8 @@ type Standing = {
   hop: number
   speed: number
   wait: number
+  // Where it was last painted.
+  box: Box
 }
 type Actor = {
   worker: Worker
@@ -116,10 +125,12 @@ type Actor = {
   arc: number
   here: Eased
   seed: number
+  box: Box
 }
-type Link = { from: Standing; to: Standing; path: Place[]; open: Eased; asks: boolean }
+type Link = { from: Standing; to: Standing; path: Place[]; open: Eased; asks: boolean; box: Box }
 
 const heightOf = ({ built }: Block) => FLAT + (TALL - FLAT) * built.is
+const NOWHERE: Box = [0, 0, 0, 0]
 const topOf = ({ blocks }: Standing) => blocks.reduce((z, block) => z + heightOf(block), BASE)
 
 // The way from a task to one that needs it, along the lines between the plates.
@@ -152,7 +163,12 @@ export class Scene {
   protected links = new Map<string, Link>()
   private places = new Places(1.5)
   private readonly widths = new Map<string, readonly [folder: number, name: number]>()
-  private hits: { corners: Spot[]; target: Target }[] = []
+  // What was painted last: the tasks from the furthest to the nearest, and the files' names.
+  private order: Standing[] = []
+  private files: { path: string; dim: number; name: ReturnType<Scene['nameOf']> }[] = []
+  // What has moved or changed since: all of it, or only these.
+  protected whole = true
+  private readonly changed = new Set<Standing | Actor>()
   private picture: Picture = { stacks: [], workers: [], current: null, shown: null }
   private colours: Colours | null = null
   private over: Target | null = null
@@ -205,15 +221,22 @@ export class Scene {
     this.calm = !motionOK()
     const seqs = new Set(picture.stacks.map(({ seq }) => seq))
     for (const seq of this.standing.keys()) if (!seqs.has(seq)) this.standing.delete(seq)
+    this.whole ||= before.current !== picture.current || before.shown !== picture.shown
     for (const stack of picture.stacks) {
       if (!this.places.of.has(stack.seq)) this.places.add(stack.seq, stack.path)
     }
     const step = Math.min(0.045, 1.8 / Math.max(1, picture.stacks.length))
     for (const [i, stack] of picture.stacks.entries()) {
       const standing = this.standing.get(stack.seq) ?? this.found(stack)
+      const was = standing.stack
       standing.stack = stack
       this.stand(standing)
       this.build(standing)
+      if (was.status !== stack.status || was.done !== stack.done) {
+        this.changed.add(standing)
+        // The lines from whatever waits for an answer change with it, wherever they lead.
+        this.whole ||= was.status === 'asks' || stack.status === 'asks'
+      }
       if (first && !this.calm) standing.wait = i * step
     }
     this.join(first)
@@ -226,7 +249,8 @@ export class Scene {
     if (first) this.jump = true
     // Someone who has moved the picture keeps it where they put it, unless they've gone elsewhere.
     if (before.shown !== picture.shown) this.recentre()
-    this.look()
+    this.aim = null
+    this.wake()
   }
 
   private found(stack: Stack): Standing {
@@ -251,7 +275,9 @@ export class Scene {
       hop: 0,
       speed: 0,
       wait: 0,
+      box: NOWHERE,
     }
+    this.whole = true
     this.standing.set(stack.seq, standing)
     return standing
   }
@@ -300,6 +326,7 @@ export class Scene {
           path: [],
           open: still(first ? 0 : open),
           asks: false,
+          box: NOWHERE,
         }
         link.path = route([from.x / PITCH, from.y / PITCH], [to.x / PITCH, to.y / PITCH])
         link.open.to = open
@@ -364,6 +391,7 @@ export class Scene {
           arc: 0,
           here: { is: this.calm ? 1 : 0, to: 1 },
           seed: (this.actors.size * 1.7) % 6,
+          box: NOWHERE,
         })
         continue
       }
@@ -489,13 +517,34 @@ export class Scene {
 
   // What's at a spot on the canvas.
   find(spot: Spot): Target | null {
-    return this.hits.findLast(({ corners }) => contains(corners, spot))?.target ?? null
+    const { camera, order, files } = this
+    const task = order.findLast((standing) =>
+      [
+        ...facesOf(camera, [standing.x, standing.y, 0], PLATE, BASE),
+        ...facesOf(camera, [standing.x, standing.y, BASE], BLOCK, topOf(standing) - BASE),
+      ].some(({ corners }) => contains(corners, spot)),
+    )
+    if (task) return { seq: task.stack.seq }
+    const named = files.findLast(({ name }) =>
+      contains(
+        name.corners.map((corner) => camera.at(corner)),
+        spot,
+      ),
+    )
+    const on = ({ x, y }: Standing) => contains(square(camera, [x, y, 0], EDGE * 2), spot)
+    const path = named?.path ?? (files.length > 1 ? order.findLast(on)?.stack.path : undefined)
+    return path === undefined ? null : { path }
   }
 
   point(target: Target | null): void {
     if (target?.seq === this.over?.seq && target?.path === this.over?.path) return
+    for (const one of [this.over, target]) {
+      const standing = this.standing.get(one?.seq ?? 0)
+      if (standing) this.changed.add(standing)
+      this.whole ||= one?.path !== undefined
+    }
     this.over = target
-    this.look()
+    this.wake()
   }
 
   topOf(seq: number): Spot | null {
@@ -510,8 +559,14 @@ export class Scene {
 
   /* ---------- frames, only while something moves ---------- */
 
+  // Everything may look different now, or be somewhere else.
   look(): void {
     this.aim = null
+    this.whole = true
+    this.wake()
+  }
+
+  private wake(): void {
     if (this.frame !== null) return
     this.last = performance.now()
     this.frame = requestAnimationFrame((now) => this.next(now))
@@ -521,8 +576,10 @@ export class Scene {
     this.frame = null
     if (!this.canvas.isConnected || this.width === 0) return
     this.calm = !motionOK()
-    const time = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000))
-    const moving = this.step(time)
+    // Slow frames make it jerkier, not slower: it still gets where it's going at the same time.
+    let moving = false
+    let left = Math.min(0.5, Math.max(0.001, (now - this.last) / 1000))
+    for (; left > 0; left -= 0.05) moving = this.step(Math.min(0.05, left))
     // An agent at work never quite stops, but it doesn't need every frame.
     const alive =
       !this.calm &&
@@ -543,20 +600,40 @@ export class Scene {
     }
   }
 
+  private boxOf(thing: Standing | Actor): Box {
+    if ('worker' in thing) {
+      const [x, y, z] = this.positionOf(thing)
+      // What arrives while it works comes from further off than it's wide.
+      return this.camera.around([x, y], 3.4, 0, z + 2.6)
+    }
+    const falling = Math.max(0, ...thing.blocks.map(({ above }) => above))
+    const top = this.beamTop(thing) + falling + 0.5
+    return this.camera.around([thing.x, thing.y], EDGE * Math.SQRT2, -DEPTH, top)
+  }
+
   protected step(time: number): boolean {
     this.clock += time
     const share = (speed: number) => (this.calm ? 1 : 1 - Math.exp(-time * speed))
     let moving = this.steer(share)
+    moving = this.partNames(share(7)) || moving
     for (const standing of this.standing.values()) {
       if (standing.wait > 0 && !this.calm) {
         standing.wait -= time
         moving = true
         continue
       }
-      moving = this.settleDown(standing, time, share) || moving
+      const settling = this.settleDown(standing, time, share)
+      moving ||= settling
+      // The next step of a task in hand glows, and so does whatever waits for an answer.
+      if (settling || standing.beam.is > 0 || standing.stack.status === 'claimed') {
+        this.changed.add(standing)
+      }
     }
-    moving = this.partNames(share(7)) || moving
-    for (const { open } of this.links.values()) moving = ease(open, share(2.4)) || moving
+    // The dashes along a picked task's lines run.
+    this.whole ||= this.picture.current !== null
+    for (const link of this.links.values()) {
+      if (ease(link.open, share(2.4))) moving = this.whole = true
+    }
     for (const [name, actor] of this.actors) {
       if (actor.part < 1) {
         const length = actor.arc > 2 ? 0.85 : 0.5
@@ -564,6 +641,8 @@ export class Scene {
         moving = true
       }
       moving = ease(actor.here, share(7)) || moving
+      // Even one that rests breathes.
+      this.changed.add(actor)
       if (actor.here.to === 0 && actor.here.is < 0.02) this.actors.delete(name)
     }
     return moving
@@ -580,14 +659,17 @@ export class Scene {
         this.turning = null
       }
       this.aim = null
+      this.whole = true
       moving = true
     }
     this.aim ??= this.target()
     const to = this.aim
-    const much = this.jump ? 1 : share(5.5)
-    moving ||=
-      Math.abs(to.x - camera.x) + Math.abs(to.y - camera.y) + Math.abs(to.scale - camera.scale) >
-      0.2
+    const far =
+      Math.abs(to.x - camera.x) + Math.abs(to.y - camera.y) + Math.abs(to.scale - camera.scale)
+    // The last bit is too short to see, so it isn't worth painting everything again for.
+    const much = this.jump || far <= 0.2 ? 1 : share(5.5)
+    moving ||= far > 0.2
+    if (far > 0) this.whole = true
     camera.x += (to.x - camera.x) * much
     camera.y += (to.y - camera.y) * much
     camera.scale += (to.scale - camera.scale) * much
@@ -599,17 +681,23 @@ export class Scene {
     let moving = false
     if (this.calm) standing.hop = standing.speed = 0
     if (standing.speed !== 0 || standing.hop > 0) {
-      standing.hop += standing.speed * time
+      // The fall comes before the move, or on a slow frame it would add enough to bounce for ever.
       standing.speed -= 26 * time
+      standing.hop += standing.speed * time
       if (standing.hop < 0) {
         standing.hop = 0
         standing.speed = standing.speed < -2.4 ? -standing.speed * 0.32 : 0
       }
       moving = true
     }
-    for (const value of [standing.here, standing.held, standing.dim]) {
-      moving = ease(value, share(7)) || moving
+    moving = ease(standing.held, share(7)) || moving
+    if (ease(standing.here, share(7))) {
+      moving = true
+      // Its file's ground closes up behind one that leaves.
+      this.whole ||= standing.here.to === 0
     }
+    // Its file's ground and name fade with it.
+    if (ease(standing.dim, share(7))) moving = this.whole = true
     moving = ease(standing.beam, share(4)) || moving
     for (const block of standing.blocks) {
       moving = ease(block.built, share(11)) || moving
@@ -813,27 +901,62 @@ export class Scene {
     }
   }
 
+  // Works out where everything is, for as long as the camera keeps still.
+  private survey(): void {
+    const { camera } = this
+    this.order = [...this.standing.values()]
+      .filter(({ here }) => here.to === 1 || here.is > 0.01)
+      .toSorted((a, b) => camera.depth(a.x, a.y) - camera.depth(b.x, b.y))
+    this.files = Array.from(this.byFile(this.order), ([path, all]) => ({
+      path,
+      dim: Math.min(...all.map(({ dim }) => dim.is)) * 0.6,
+      name: this.nameOf(path, all, camera.scale),
+    }))
+    for (const thing of [...this.order, ...this.actors.values()]) thing.box = this.boxOf(thing)
+    for (const link of this.links.values()) {
+      link.box = link.path
+        .map(([x, y]) => camera.around([x * PITCH, y * PITCH], LINE, 0, 0))
+        .reduce(union)
+    }
+  }
+
+  // Most of what's here stands still, so only the parts where something has changed are painted
+  // again, with whatever reaches into them.
   protected draw(): void {
     const { pen, camera } = this
     if (!pen) return
     this.colours ??= this.read()
-    const colours = this.colours
-    this.hits = []
+    const { colours } = this
+    // So many parts would take longer to tell apart than to paint.
+    this.whole ||= this.changed.size > 250
+    if (this.whole) this.survey()
+    // Where each was, and where it is now.
+    const parts: Box[] = this.whole
+      ? [[0, 0, this.width, this.height]]
+      : [...this.changed].flatMap((thing) => [thing.box, (thing.box = this.boxOf(thing))])
+    const isIn = ({ box }: { box: Box }) => parts.some((part) => touches(box, part))
+    // To whole pixels, or the edges of what's painted again would show.
+    const { a: ratio } = pen.getTransform()
+    const snap = (n: number) => Math.round(n * ratio) / ratio
+    pen.save()
+    pen.beginPath()
+    for (const [left, top, right, bottom] of parts) {
+      pen.rect(snap(left), snap(top), snap(right) - snap(left), snap(bottom) - snap(top))
+    }
+    pen.clip()
     pen.fillStyle = css(colours.ground)
     pen.fillRect(0, 0, this.width, this.height)
-    const all = [...this.standing.values()]
-      .filter(({ here }) => here.is > 0.01)
-      .toSorted((a, b) => camera.depth(a.x, a.y) - camera.depth(b.x, b.y))
+    const all = this.order.filter((standing) => standing.here.is > 0.01 && isIn(standing))
     this.drawGrid(pen, colours)
     this.drawFiles(pen, colours, all)
-    this.drawLinks(pen, colours)
+    this.drawLinks(pen, colours, [...this.links.values()].filter(isIn))
     for (const standing of all) this.drawPlate(pen, colours, standing)
     const items = [
       ...all.map((standing) => ({
         depth: camera.depth(standing.x, standing.y),
         draw: () => this.drawStack(pen, colours, standing),
       })),
-      ...[...this.actors.values()].map((actor) => {
+      ...[...this.actors.values()].filter(isIn).map((actor) => {
         const at = this.positionOf(actor)
         // One in the air is over whatever it passes.
         const over = actor.part < 1 ? 1.4 : 0.4
@@ -844,8 +967,11 @@ export class Scene {
       }),
     ]
     for (const { draw } of items.toSorted((a, b) => a.depth - b.depth)) draw()
+    pen.restore()
+    this.whole = false
+    this.changed.clear()
     this.drawn(
-      all
+      this.order
         .filter(({ beam }) => beam.is > 0.01)
         .map((standing) => {
           const [x, y] = camera.at([standing.x, standing.y, this.beamTop(standing)])
@@ -881,12 +1007,11 @@ export class Scene {
   private drawFiles(pen: CanvasRenderingContext2D, colours: Colours, all: Standing[]): void {
     const { camera } = this
     const files = this.byFile(all)
-    for (const [path, standing] of files) {
-      const target = { path }
+    for (const { path, dim, name } of this.files) {
       const isOver = this.over?.path === path
-      const dim = Math.min(...standing.map((one) => one.dim.is)) * 0.6
-      if (files.size > 1) {
-        for (const z of [-0.42, 0]) {
+      const standing = files.get(path)
+      if (standing && this.files.length > 1) {
+        for (const z of [-DEPTH, 0]) {
           const face = z < 0 ? colours.fileSide : mix(colours.file, WHITE, isOver ? 0.12 : 0)
           pen.beginPath()
           for (const { x, y, here } of standing) {
@@ -896,13 +1021,11 @@ export class Scene {
               else pen.lineTo(...spot)
             }
             pen.closePath()
-            if (z === 0) this.hits.push({ corners, target })
           }
           pen.fillStyle = css(mix(face, colours.ground, dim))
           pen.fill()
         }
       }
-      const name = this.nameOf(path, standing, camera.scale)
       const shown = name.shown * (1 - dim)
       if (shown <= 0) continue
       const [x, y] = camera.at(name.at(0, 0))
@@ -917,16 +1040,15 @@ export class Scene {
       pen.fillStyle = css(colours.text, shown)
       pen.fillText(path.slice(folder.length), name.folder, 0)
       pen.restore()
-      this.hits.push({ corners: name.corners.map((corner) => camera.at(corner)), target })
     }
   }
 
   // Dashed until what's needed is done. Then a solid line runs along it to what that frees.
-  private drawLinks(pen: CanvasRenderingContext2D, colours: Colours): void {
+  private drawLinks(pen: CanvasRenderingContext2D, colours: Colours, links: Link[]): void {
     const { camera } = this
     pen.save()
     pen.lineJoin = 'round'
-    for (const { from, to, path, open, asks } of this.links.values()) {
+    for (const { from, to, path, open, asks } of links) {
       const here = Math.min(from.here.is, to.here.is) * (to.wait > 0 ? 0 : 1)
       const spots = path.map(([x, y]) => camera.at([x * PITCH, y * PITCH, 0]))
       const length = spots.reduce((sum, [x, y], i) => {
@@ -935,7 +1057,7 @@ export class Scene {
       }, 0)
       const colour = asks ? colours.ask : colours.text
       const strong = 1 - 0.75 * Math.max(from.dim.is, to.dim.is)
-      pen.lineWidth = Math.max(1.6, camera.scale * 0.17)
+      pen.lineWidth = Math.max(1.6, camera.scale * LINE)
       trace(pen, spots, false)
       if (open.is < 1) {
         const picked = this.picture.current
@@ -966,12 +1088,10 @@ export class Scene {
     at: Point,
     [width, height]: readonly [number, number],
     look: { face: Colour; side: Colour; fill?: number; line?: string; turn?: number },
-    target?: Target,
   ): void {
     const { face, side, fill = 1, line, turn = 0 } = look
     for (const { corners, shade } of facesOf(this.camera, at, width, height, turn)) {
       trace(pen, corners)
-      if (target) this.hits.push({ corners, target })
       const colour = css(mix(face, side, Math.min(1, shade * 2)), fill)
       pen.fillStyle = colour
       pen.fill()
@@ -987,19 +1107,13 @@ export class Scene {
   }
 
   private drawPlate(pen: CanvasRenderingContext2D, colours: Colours, standing: Standing): void {
-    const { stack, x, y, here, held, dim, hop, blocks } = standing
+    const { x, y, here, held, dim, hop, blocks } = standing
     const face = mix(colours.plate, colours.held, held.is)
-    this.drawBox(
-      pen,
-      [x, y, hop * 0.35],
-      [PLATE * Math.min(1, 0.6 + here.is * 0.4), BASE],
-      {
-        face: this.faded(mix(face, WHITE, this.isOver(standing) ? 0.16 : 0), colours, dim.is),
-        side: this.faded(mix(colours.plateSide, colours.heldSide, held.is), colours, dim.is),
-        fill: here.is,
-      },
-      { seq: stack.seq },
-    )
+    this.drawBox(pen, [x, y, hop * 0.35], [PLATE * Math.min(1, 0.6 + here.is * 0.4), BASE], {
+      face: this.faded(mix(face, WHITE, this.isOver(standing) ? 0.16 : 0), colours, dim.is),
+      side: this.faded(mix(colours.plateSide, colours.heldSide, held.is), colours, dim.is),
+      fill: here.is,
+    })
     if (this.camera.scale < DETAIL) return
     // The shadow of what's built, which falls no further than the plate.
     const up = blocks.filter(({ built, above }) => built.is > 0.5 && above < 1).length * TALL
@@ -1031,7 +1145,6 @@ export class Scene {
   private drawStack(pen: CanvasRenderingContext2D, colours: Colours, standing: Standing): void {
     const { stack, x, y, blocks, here, dim, hop } = standing
     const { scale } = this.camera
-    const target = { seq: stack.seq }
     const over = this.isOver(standing) ? 0.2 : 0
     const seen = 1 - dim.is * 0.75
     const waits = stack.status === 'waiting'
@@ -1042,31 +1155,19 @@ export class Scene {
       const fill = (person ? 0.34 : 0.1) + (now ? 0.12 + 0.3 * beat : 0) + over * 0.4
       const strength = (person ? 0.95 : waits ? 0.5 : 0.9) * (scale < DETAIL ? 0.7 : 1)
       const line = person ? colours.ask : colours.text
-      this.drawBox(
-        pen,
-        [x, y, z],
-        [BLOCK, height],
-        {
-          face: line,
-          side: colours.ground,
-          fill: fill * here.is * seen,
-          line: css(line, strength * here.is * seen),
-        },
-        target,
-      )
+      this.drawBox(pen, [x, y, z], [BLOCK, height], {
+        face: line,
+        side: colours.ground,
+        fill: fill * here.is * seen,
+        line: css(line, strength * here.is * seen),
+      })
     }
     const solid = (at: number, height: number, ask: number, fill: number) =>
-      this.drawBox(
-        pen,
-        [x, y, at],
-        [BLOCK, height],
-        {
-          face: this.faded(mix(mix(colours.block, colours.ask, ask), WHITE, over), colours, dim.is),
-          side: this.faded(mix(colours.blockSide, colours.askSide, ask), colours, dim.is),
-          fill: fill * here.is,
-        },
-        target,
-      )
+      this.drawBox(pen, [x, y, at], [BLOCK, height], {
+        face: this.faded(mix(mix(colours.block, colours.ask, ask), WHITE, over), colours, dim.is),
+        side: this.faded(mix(colours.blockSide, colours.askSide, ask), colours, dim.is),
+        fill: fill * here.is,
+      })
     if (scale < BLOCKS) {
       // Too small for its blocks, so what's built is one solid and what's left is another.
       const up = blocks.filter(({ built }) => built.is > 0.5)

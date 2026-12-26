@@ -1,8 +1,7 @@
 // Notifications for whoever has turned away from a live workspace. They come by push where the
 // browser and the server have it, so they reach someone who has closed the page. Elsewhere the page
 // makes them itself, for as long as it's open.
-import { GREETING, news } from '@mdplane/contract/core'
-import type { Task } from './model.ts'
+import { GREETING } from '@mdplane/contract/core'
 import type { Push } from './push.ts'
 import { forgetLinks } from './saved-links.ts'
 
@@ -11,7 +10,7 @@ const KEY = 'mdplane-notify'
 export type Notifications = 'on' | 'off' | 'blocked'
 
 // Phones suspend a page that isn't in front, so one would say nothing until it was.
-const canPageNotify = () => !window.matchMedia('(pointer: coarse)').matches
+export const canPageNotify = () => !window.matchMedia('(pointer: coarse)').matches
 
 // Whether they're on, or null where there's no way to make them.
 export function notifications(push?: Push | null): Notifications | null {
@@ -76,24 +75,11 @@ export function onSwitched(change: () => void): () => void {
   return () => window.removeEventListener('storage', listen)
 }
 
-// Says what has happened to a workspace's tasks since the last time it was called, if nobody is
-// looking.
-export function notifier(
+export function show(
   workspace: { id: string; name: string },
-  look: () => { tasks: Task[]; head: number },
-  push: Push | null,
-): () => void {
-  let { head: seen } = look()
-  return () => {
-    const { tasks, head } = look()
-    const found = news(tasks, seen)
-    seen = head
-    const needed = push?.state !== 'on' && canPageNotify() && notifications() === 'on'
-    if (found && needed && !document.hasFocus()) show(workspace, found.text, found.seq)
-  }
-}
-
-function show(workspace: { id: string; name: string }, text: string, about: number | 'on'): void {
+  text: string,
+  about: number | 'on',
+): void {
   // The tag keeps two tabs on one workspace from saying the same thing twice.
   const notification = new Notification(workspace.name, {
     body: text,

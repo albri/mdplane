@@ -1,7 +1,6 @@
 // Rows of messages, for the messages view and for a task's thread.
 import { blocksOf, type Entry, proseOf } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
 import { guard } from 'lit-html/directives/guard.js'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { draw, linesOf, parse } from '../markdown.ts'
@@ -56,7 +55,7 @@ function text(entry: Entry, show: Show, whole = false): unknown {
     const lines = linesOf(blocks)
     const characters = lines.reduce((sum, line) => sum + line.length, 0)
     const cut = !expanded && (characters > LONG.characters || lines.length > LONG.lines)
-    return html`<div class=${classMap({ md: true, 'msg-text': true, 'is-cut': cut })}>
+    return html`<div class="md msg-text ${cut ? 'is-cut' : ''}">
         ${draw(blocks, null, (to, name) => refer(to, name, show))}
       </div>
       ${
@@ -86,7 +85,7 @@ function message(entry: Entry, joined: boolean, show: Show, inThread: boolean): 
   // A step is named by what the task calls it.
   const did = DID[entry.type] ?? show.model.steps.get(entry.seq)
   return html`<li
-    class=${classMap({ msg: true, 'is-joined': joined })}
+    class="msg ${joined ? 'is-joined' : ''}"
     data-seq=${entry.seq}
     aria-current=${current(entry, show)}
   >

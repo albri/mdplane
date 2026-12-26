@@ -3,4 +3,5 @@
 export * from './chain.ts'
 export type * from './generated/types.gen.ts'
 export * from './news.ts'
+export * from './push.ts'
 export * from './tasks.ts'

@@ -2,7 +2,8 @@
 // the live stream in order. Bodies load when the reader asks for them.
 import { append, Bodies, follow, getWorkspace, isGone, type LinkInfo, readLog } from './api.ts'
 import type { LiveStatus, Task } from './model.ts'
-import { notifier, onSwitched, startPush } from './notify.ts'
+import { notifier } from './notifier.ts'
+import { onSwitched, startPush } from './notify.ts'
 import { pushFor } from './push.ts'
 import type { Reader } from './reader/reader.ts'
 import { forgetLink } from './saved-links.ts'
