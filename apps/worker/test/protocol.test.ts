@@ -1715,6 +1715,16 @@ describe('a level and labels', () => {
     expect(await nowOf(ws.read, '?label=cloud')).toBe(
       `- \`queue.md\`, version 1: 1 open\n  - #${cloud} open [Cloud]: In the cloud\n`,
     )
+    // The finished ones count too, by the label they had.
+    const other = await addTask(ws, 'In the cloud as well')
+    await mark(ws.write, other, { labels: ['cloud'] })
+    await append(ws.append, { ...note, type: 'cancel', ref: ws.task })
+    await append(ws.append, { ...note, type: 'response', ref: other, body: 'Done' })
+    expect(await nowOf(ws.read, '?label=cloud')).toContain('version 1: 1 open, 1 done\n')
+    expect((await jsonOf(ws.read, '?label=cloud')).tasks).toMatchObject([
+      { seq: cloud, status: 'open' },
+      { seq: other, status: 'done' },
+    ])
     expect((await call(`${ws.read}?label=two%20words`)).status).toBe(400)
   })
 })

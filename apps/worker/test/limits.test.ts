@@ -615,6 +615,38 @@ describe('the overview', () => {
     })
   })
 
+  // Most tasks in a long log are finished, and a view only counts all but the last few of those.
+  test('reads little more for each finished task', async () => {
+    const ws = await createWorkspace()
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    const about = { path: 'queue.md', author: 'codex@ci' } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      const rowsRead = countRows(workspace, state)
+      const finish = (times: number) => {
+        for (let i = 0; i < times; i++) {
+          const task = workspace.append(auth, { ...about, type: 'task', body: '- [ ] One' }, null)
+          if (!task.ok) throw new Error('append failed')
+          const ref = task.value.entry.seq
+          workspace.append(auth, { ...about, type: 'step', ref, body: 'One' }, null)
+          workspace.append(auth, { ...about, type: 'comment', ref, body: 'Nearly there.' }, null)
+          workspace.append(auth, { ...about, type: 'response', ref, body: 'Done.' }, null)
+        }
+      }
+      const costs = () => [
+        rowsRead(() => workspace.overview(auth)),
+        rowsRead(() => workspace.readFile(auth, 'queue.md')),
+      ]
+      workspace.writeFile(auth, 'queue.md', 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
+      finish(FILE_VIEW_LIMITS.finished)
+      const before = costs()
+      finish(100)
+      // A few rows of an index each. Its own entry, its step and how it ended would take over twice that.
+      for (const [i, rows] of costs().entries()) {
+        expect(rows - (before[i] ?? 0)).toBeLessThan(8 * 100)
+      }
+    })
+  })
+
   // JSON and the reader show no tasks, so they shouldn't pay to derive every task's status.
   test('derives no tasks when asked for none, and lists the same workspace', async () => {
     const ws = await createWorkspace()
