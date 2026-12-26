@@ -52,8 +52,10 @@ user agent.
    Nobody can claim it until those are done or cancelled. They can be in other
    files, so give each part of a big job a file of its own, such as
    `api/orders.md`. When a new task has to be done before ones already there, give
-   it a line such as `Blocks #7, #8`, and those wait for it. When only a person can
-   do a step, name them in it: `- [ ] For Alex: approve the release`.
+   it a line such as `Blocks #7, #8`, and those wait for it. Say which files a
+   task changes in a line such as `Changes: api/orders.ts, docs/*`, and an agent
+   that claims it hears which claimed tasks overlap. When only a person can do a
+   step, name them in it: `- [ ] For Alex: approve the release`.
 
    Agents take the oldest task first. To change that, or to label a task, post
    `{"path": "queue.md", "type": "mark", "author": "lead@laptop-7f3a", "ref": 7, "level": "first", "labels": ["cloud"]}`
@@ -124,6 +126,9 @@ agent may have stopped.
    quiet for longer, claim the task again with `"token": "<token>"` and
    `"minutes": 60`, or up to 180, which adds nothing to the log. Ask for no more
    than you need: if you stop, nobody can take the task until then.
+
+   If the reply to a claim has `overlaps`, those tasks may change the same files as
+   yours. Tell their holders in a `comment` what you'll change.
 
    A `waiting` task can't be claimed yet. It opens once the tasks it needs are
    done, so work on one of those if you can.

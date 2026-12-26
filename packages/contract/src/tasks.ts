@@ -79,6 +79,39 @@ export const needsOf = (body: string | null) => named(body, 'needs')
 // task's text can't change, so this is how work found later comes before them.
 export const blocksOf = (body: string | null) => named(body, 'blocks')
 
+// The most of a task's paths that are compared, so no text makes a claim slow, and the most tasks that
+// the reply to one names.
+export const CHANGES_LIMIT = 20
+
+// The files a task changes, from a line such as "Changes: api/orders.ts, docs/*". A line with other
+// words in it is prose, and so is a name without a `/`, a `.` or a `*`, such as "none".
+export const changesOf = (body: string | null): string[] =>
+  [...(body?.matchAll(/\nChanges:(.*)/gi) ?? [])]
+    .flatMap(([, line = '']) => {
+      const paths = line
+        .replaceAll('`', '')
+        .trim()
+        .replace(/\.$/, '')
+        .split(/, *(?:and )?| and /)
+      return paths.some((path) => /\s/.test(path)) ? [] : paths
+    })
+    .filter((path) => /[/.*]/.test(path))
+    .map((path) => path.replace(/^(\.?\/)+|\/$/g, ''))
+    .slice(0, CHANGES_LIMIT)
+
+// A path covers itself and everything under it. One with a `*` covers all that starts with what comes
+// before that.
+function covers(path: string, other: string): boolean {
+  const [start = '', ...more] = path.split('*')
+  const [its = ''] = other.split('*')
+  return more.length > 0 ? its.startsWith(start) : `${its}/`.startsWith(`${start}/`)
+}
+
+// Whether two tasks may change the same files. Nothing here sees the repository, so only the text of
+// their paths counts, and it would rather warn once too often than miss one.
+export const overlap = (some: string[], others: string[]): boolean =>
+  some.some((a) => others.some((b) => covers(a, b) || covers(b, a)))
+
 // A question names who it's for in its first line, as in "For Alex: can we merge?".
 export function questionOf(body: string | null): { who: string; what: string } | null {
   const [, who, what] = /^for ([^:\n]{1,80}):\s+(\S.*)/i.exec(body?.trimStart() ?? '') ?? []

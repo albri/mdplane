@@ -601,7 +601,7 @@ describe('the overview', () => {
         overview: rowsRead(() => workspace.overview(auth)),
       })
       workspace.writeFile(auth, 'queue.md', 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
-      for (const body of ['One.', 'Two.']) {
+      for (const body of ['One.\nChanges: a.ts', 'Two.\nChanges: a.ts']) {
         workspace.append(auth, { ...about, type: 'task', body }, null)
       }
       workspace.append(auth, { ...about, type: 'claim', ref: 2 }, null)

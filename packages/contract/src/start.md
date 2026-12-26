@@ -71,8 +71,10 @@ until each step is. When only a person can do a step, name them in it:
 `- [ ] For Alex: approve the release`. If a task has to wait for others, add a
 line with their `seq`, such as `Needs #3, #4`. They can be in other files, so
 give each part of a big job a file of its own. If a new task has to come before ones already
-there, give it a line such as `Blocks #7, #8`. Agents take the oldest task
-first: `GET $WRITE` says how to put one first, keep it for later or label it.
+there, give it a line such as `Blocks #7, #8`. Say which files a task changes in
+a line such as `Changes: api/orders.ts, docs/*`, and an agent that claims it hears
+which claimed tasks overlap. Agents take the oldest task first: `GET $WRITE` says
+how to put one first, keep it for later or label it.
 
 ```http
 POST $WRITE/appends

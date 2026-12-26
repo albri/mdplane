@@ -73,6 +73,13 @@ const free = (link: string, ref: number, more: Record<string, unknown> = {}, key
 const appended = async (response: Promise<Response>) =>
   zAppendResult.parse(await json(await response))
 
+const posted = (link: string, entry: Record<string, unknown>) =>
+  appended(append(link, { ...note, ...entry }))
+
+// Adds a task that says which files it changes.
+const changing = async (link: string, files: string, path = 'queue.md') =>
+  (await posted(link, { path, type: 'task', body: `Work.\nChanges: ${files}` })).entry.seq
+
 const textOf = async (link: string, query = '') =>
   (await call(`${link}/files/queue.md${query}`)).text()
 
@@ -1511,6 +1518,82 @@ describe('claims and leases', () => {
   })
 })
 
+describe('claimed tasks that may change the same files', () => {
+  test('are named in the reply to a claim or a renewal, for as long as both are held', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      await writeFile(ws.write, 'docs.md', 'Docs')
+      const mine = await changing(ws.append, 'docs/*, api/orders.ts')
+      const theirs = await changing(ws.append, 'docs/guide.md', 'docs.md')
+      await claimed(ws.append, await changing(ws.append, 'api/login.ts'), 'pi@ci')
+      const first = await appended(claim(ws.append, mine, 'codex@ci'))
+      // Nobody holds the other one yet, so the reply is what it always was.
+      expect(Object.keys(first)).toEqual(['entry', 'lease'])
+
+      const take = { path: 'docs.md', type: 'claim', ref: theirs, author: 'claude@laptop' }
+      const second = await posted(ws.append, take)
+      expect(second.overlaps).toEqual([{ seq: mine, path: 'queue.md', holder: 'codex@ci' }])
+      const renew = async () =>
+        (await appended(claim(ws.append, mine, 'codex@ci', first.lease?.token))).overlaps
+      const both = [{ seq: theirs, path: 'docs.md', holder: 'claude@laptop' }]
+      expect(await renew()).toEqual(both)
+
+      const token = second.lease?.token
+      await posted(ws.append, { ...take, type: 'stuck', token, body: 'Help.' })
+      expect(await renew()).toBeUndefined()
+      await posted(ws.append, take)
+      expect(await renew()).toEqual(both)
+      await age(ws.id, 6)
+      await renew()
+      await age(ws.id, 6)
+      // The renewal kept this claim, and the other one ran out.
+      expect(await renew()).toBeUndefined()
+
+      // A claim outlasts its file.
+      await posted(ws.append, take)
+      const file = await call(`${ws.read}/files/docs.md`)
+      const headers = { 'If-Match': file.headers.get('ETag') ?? '' }
+      await call(`${ws.write}/files/docs.md`, { method: 'DELETE', headers })
+      expect(await renew()).toBeUndefined()
+    })
+  })
+
+  test('are not mentioned to a link that cannot see them', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      await writeFile(ws.write, 'api/queue.md', 'API')
+      const linkFor = async (limit: Record<string, unknown>) => {
+        const made = await call(`${ws.write}/links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier: 'a', ...limit }),
+        })
+        return new URL(zCreateLinkResult.parse(await json(made)).url).pathname
+      }
+      const folder = await linkFor({ folder: 'api' })
+      await claimed(ws.append, await changing(ws.append, 'docs/*'), 'codex@ci')
+      const take = { path: 'api/queue.md', type: 'claim' }
+      const inside = await changing(folder, '*', 'api/queue.md')
+      const alone = await posted(folder, { ...take, ref: inside })
+      expect(alone).not.toHaveProperty('overlaps')
+      const near = await changing(folder, 'docs/a.md', 'api/queue.md')
+      const { overlaps } = await posted(folder, { ...take, ref: near })
+      expect(overlaps?.map(({ seq }) => seq)).toEqual([inside])
+
+      // A link to one task hears of none, even in its own file, whether it claims or renews.
+      const ref = await changing(ws.append, 'docs/a.md', 'api/queue.md')
+      const single = await linkFor({ task: ref })
+      const first = await posted(single, { ...take, ref })
+      const token = first.lease?.token
+      const renewed = await posted(single, { ...take, ref, token })
+      expect([first, renewed].map((reply) => Object.keys(reply))).toEqual([
+        ['entry', 'lease'],
+        ['entry', 'lease'],
+      ])
+    })
+  })
+})
+
 describe('a level and labels', () => {
   test('order every list the same, with what is for later apart', async () => {
     const ws = await withQueue()
@@ -1630,13 +1713,21 @@ describe('idempotency', () => {
     expect(page.head.seq).toBe(3)
   })
 
-  test('a retried claim replays its entry and its lease', async () => {
-    const ws = await withQueue()
-    const request = { path: 'queue.md', type: 'claim', author: 'codex@ci', ref: ws.task }
-    const first = await json(await append(ws.append, request, 'claim-1'))
-    const retry = await append(ws.append, request, 'claim-1')
-    expect(retry.headers.get('Idempotent-Replayed')).toBe('true')
-    expect(await json(retry)).toEqual(first)
+  test('a retried claim replays its whole reply, whatever has happened since', async () => {
+    await withVars({ LEASE_SECONDS: '600' }, async () => {
+      const ws = await withQueue()
+      const task = { path: 'queue.md', author: 'codex@ci', body: 'Work.\nChanges: a.ts' }
+      const other = await seqOf(await append(ws.append, { ...task, type: 'task' }))
+      const ref = await seqOf(await append(ws.append, { ...task, type: 'task' }))
+      await claim(ws.append, other, 'claude@laptop')
+      const request = { path: 'queue.md', type: 'claim', author: 'codex@ci', ref }
+      const first = await json(await append(ws.append, request, 'claim-1'))
+      expect(first).toHaveProperty('overlaps')
+      await append(ws.append, { ...note, type: 'cancel', ref: other })
+      const retry = await append(ws.append, request, 'claim-1')
+      expect(retry.headers.get('Idempotent-Replayed')).toBe('true')
+      expect(await json(retry)).toEqual(first)
+    })
   })
 
   test('an answer saved whole, before answers were kept compact, still replays', async () => {

@@ -496,6 +496,15 @@ paths:
         agent that already holds one keeps it. A task can't block one that it
         has to wait for itself.
 
+        A line such as `Changes: api/orders.ts, docs/*` says which files a task
+        changes. The reply to a claim or a renewal then has `overlaps`, the
+        other claimed tasks that may change the same ones. It only warns. The
+        paths are compared as text: one covers itself and everything under it,
+        and one with a `*` covers all that starts with what comes before that.
+        A line with other words in it doesn't count, nor does a name without a
+        `/`, `.` or `*`, so write `./Makefile`. At most 20 of a task's paths
+        are compared.
+
         While a task is claimed, only a claim, step, stuck or response that
         carries the lease's `token` gets through, and any other gets 409
         `task_claimed` with `retryAfterMs`. Comments and cancels need no token. The token
@@ -596,6 +605,10 @@ paths:
                   holder: codex@ci
                   expiresAt: '2026-11-01T09:14:00.000Z'
                   token: Vq3Lm8Xc1Rt6Nb4Kd9Pw
+                overlaps:
+                  - seq: 3
+                    path: queue.md
+                    holder: claude@laptop
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':
@@ -1806,6 +1819,29 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Lease'
             - type: 'null'
+        overlaps:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: |
+            For a claim, the other claimed tasks that may change the same files,
+            at most 20. It isn't there when there are none. A link to one folder
+            isn't told whether there are any outside it, and a link to one task
+            isn't told of any.
+          items:
+            $ref: '#/components/schemas/Overlap'
+    Overlap:
+      type: object
+      additionalProperties: false
+      required: [seq, path, holder]
+      properties:
+        seq:
+          $ref: '#/components/schemas/Seq'
+        path:
+          $ref: '#/components/schemas/FilePath'
+          description: The file whose log the task is in.
+        holder:
+          $ref: '#/components/schemas/Author'
     Lease:
       type: object
       additionalProperties: false

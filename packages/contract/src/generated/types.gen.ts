@@ -418,6 +418,23 @@ export type AppendResult = {
      * Set for a claim.
      */
     lease: Lease | null;
+    /**
+     * For a claim, the other claimed tasks that may change the same files,
+     * at most 20. It isn't there when there are none. A link to one folder
+     * isn't told whether there are any outside it, and a link to one task
+     * isn't told of any.
+     *
+     */
+    overlaps?: Array<Overlap>;
+};
+
+export type Overlap = {
+    seq: Seq;
+    /**
+     * The file whose log the task is in.
+     */
+    path: FilePath;
+    holder: Author;
 };
 
 export type Lease = {
