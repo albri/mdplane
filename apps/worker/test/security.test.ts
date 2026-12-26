@@ -198,6 +198,33 @@ describe('folder links', () => {
     expect(await verifyChain(page.entries)).toEqual({ ok: true, head: page.head.hash })
   })
 
+  test('learn no more from markdown than from JSON', async () => {
+    const ws = await scoped()
+    const get = async (query: string) => {
+      const response = await call(`${ws.release}${query}`, { headers: { Accept: 'text/markdown' } })
+      return { status: response.status, text: await response.text() }
+    }
+    const { text } = await get('/log')
+    expect(text.replace(/\d\d:\d\d UTC ln_\w+/, '{when} {who}')).toBe(
+      [
+        'Cursor: 3 of 3',
+        '',
+        '- #1 outside your folder',
+        '- #2 {when} {who}, write in release/queue.md: version 1',
+        '- #3 outside your folder',
+        '',
+      ].join('\n'),
+    )
+    // Asking for a type or leaving out an author mustn't say what is behind a number.
+    expect((await get('/log?type=task')).text).toBe('No entries. Cursor: 3\n')
+    expect((await get('/log?after=2&except=lead@devbox')).text).toBe(
+      'Cursor: 3 of 3\n\n- #3 outside your folder\n',
+    )
+    expect((await get('/log?path=queue.md')).status).toBe(404)
+    expect((await get('/search?q=secret')).text).toBe('Nothing found.\n')
+    expect((await get('/search?q=top&path=queue.md')).status).toBe(404)
+  })
+
   test('can only create and revoke links inside their folder', async () => {
     const ws = await scoped()
     const outside = await createLink(ws.release, { tier: 'r', folder: 'other' })
