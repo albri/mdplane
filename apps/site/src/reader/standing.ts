@@ -129,7 +129,7 @@ export function details(
       <div>
         <dt>History</dt>
         <dd class=${isBad(verdict) ? 'is-bad' : nothing}>
-          ${last ? finding(verdict, session.log.length) : 'No entries yet.'}
+          ${last || session.opening ? finding(verdict, session.log.length) : 'No entries yet.'}
         </dd>
       </div>
       ${

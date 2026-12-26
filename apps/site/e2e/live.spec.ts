@@ -1,4 +1,10 @@
-import { zAppendResult, zCreateLinkResult, zCreateWorkspaceResponse } from '@mdplane/contract'
+import {
+  zAppendResult,
+  zCreateLinkResult,
+  zCreateWorkspaceResponse,
+  zLogPage,
+  zWorkspace,
+} from '@mdplane/contract'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, expectAccessible, pickFile, reader, sideways, test } from './fixtures.ts'
 
@@ -147,6 +153,48 @@ it('the board follows the order and labels that the lead sets', async ({
   ])
   await expect(open.locator('.card', { hasText: 'Two' })).toContainText('first, cloud, browser')
   await expectAccessible(page)
+})
+
+it('shows where the work stands before the log is here, and checks it once it is', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('opening')
+  await files({ [path]: '# Queue' })
+  await task(request, shared.append, path, 'Here at once')
+  const log = zLogPage.parse(await (await request.get(`${shared.read}/log?limit=1500`)).json())
+  const entries = log.entries.flatMap((item) => ('redacted' in item ? [] : [item]))
+  // The page asks for this only when the workspace says that its log takes several pages.
+  await page.route(shared.read, async (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback()
+    const response = await route.fetch()
+    const workspace = zWorkspace.parse(await response.json())
+    const head = { ...workspace.head, seq: 2000 }
+    return route.fulfill({ response, json: { ...workspace, head } })
+  })
+  await page.route(`${shared.read}/now`, (route) =>
+    route.fulfill({ json: { head: log.head, from: 0, authors: [], entries, finished: [] } }),
+  )
+  const arrival = Promise.withResolvers<void>()
+  await page.route(`${shared.read}/log?*`, async (route) => {
+    await arrival.promise
+    await route.continue()
+  })
+  await page.goto(`${shared.read}#${path}`)
+  await expect(badge(page)).toHaveText('Live')
+  await expect(waiting(page)).toHaveText(['Here at once'])
+  await task(request, shared.append, path, 'Added since')
+  await expect(waiting(page)).toHaveText(['Here at once', 'Added since'])
+  await reader(page).show('Messages')
+  await expect(reader(page).messages).toContainText('Loading older messages')
+  await expect(reader(page).checked).toHaveText('Checking…')
+
+  arrival.resolve()
+  await expect(reader(page).checked).toHaveText(`${log.head.seq + 1} entries checked`)
+  await expect(reader(page).messages).not.toContainText('Loading older messages')
+  await expect(reader(page).messages).toContainText('Added since')
 })
 
 it('reconnects after the live socket drops and misses nothing', async ({

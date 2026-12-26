@@ -1,6 +1,10 @@
 import {
+  deriveTasks,
   type Entry,
   FILE_VIEW_LIMITS,
+  isUnfinished,
+  type TaskSource,
+  titleOf,
   unsaid,
   zAppendResult,
   zCreateLinkResult,
@@ -551,6 +555,113 @@ describe('reading a busy file', () => {
     const tasks = result.value.tasks['queue.md'] ?? []
     expect(tasks.map((task) => [task.seq, task.status])).toEqual([[2, 'open']])
     expect(tasks[0]?.body.length).toBeLessThanOrEqual(240)
+  })
+})
+
+// How many steps a finished task had done isn't sent, and neither is its mark, since nothing shows them.
+const tasksIn = (log: TaskSource[]) =>
+  deriveTasks(log).map(({ level, labels, ...task }) => ({
+    ...task,
+    ...(isUnfinished(task) && { level, labels }),
+    body: isUnfinished(task) ? task.body : titleOf(task.body),
+    steps: isUnfinished(task) ? task.steps : task.steps.total,
+  }))
+
+describe('what a page shows before it has the log', () => {
+  test('gives the same tasks and authors as the log, and only what its link can see', async () => {
+    const ws = await createWorkspace()
+    const { link } = zCreateLinkResult.parse(
+      await json(
+        await call(`${ws.write}/links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier: 'r', folder: 'notes' }),
+        }),
+      ),
+    )
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      type Request = Parameters<Workspace['append']>[1]
+      const add = (request: Request) => {
+        const result = workspace.append(auth, request, null)
+        if (!result.ok) throw new Error(result.problem.detail)
+        return result.value
+      }
+      const jobs = ['queue.md', 'notes/plan.md'].map((path) => {
+        workspace.writeFile(auth, path, 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
+        const task = (body: string) =>
+          add({ path, type: 'task', author: `lead-${path}`, body }).entry.seq
+        const [done, cancelled, stuck, claimed] = [
+          task('Done\nMore about it.\n- [ ] One\n- [ ] Two'),
+          task('Cancelled'),
+          task('Stuck'),
+          task('Claimed\n- [ ] One\n- [ ] Two'),
+        ] as const
+        task(`Waiting\n\nNeeds #${done}, #${claimed}`)
+        for (const ref of [done, stuck]) {
+          add({ path, type: 'mark', author: 'lead', ref, level: 'first', labels: ['ui'] })
+        }
+        const about = { path, author: `agent-${path}` } as const
+        // A lease in the tests is shorter than this one may take.
+        const claim = (ref: number) =>
+          add({ ...about, type: 'claim', ref, minutes: 60 }).lease?.token ?? ''
+        const token = claim(done)
+        for (const body of ['One', 'Two']) add({ ...about, type: 'step', ref: done, token, body })
+        add({ ...about, type: 'response', ref: done, token, body: 'It works.\n\nDetails.' })
+        add({ ...about, type: 'cancel', ref: cancelled })
+        add({ ...about, type: 'stuck', ref: stuck, token: claim(stuck), body: 'Which key?' })
+        return { ...about, claimed, token: claim(claimed) }
+      })
+      for (let i = 0; i < 1600; i++) {
+        add({ path: 'queue.md', type: 'comment', author: 'talker', body: 'Ok.' })
+      }
+      for (const { path, author, claimed } of jobs) {
+        add({ path, type: 'comment', author, ref: claimed, body: 'Halfway.' })
+      }
+
+      const all: Entry[] = state.storage.sql
+        .exec<Entry>(
+          `SELECT seq, at, path, type, author, ref, body, version, content_hash AS contentHash, prev,
+                  hash FROM entries ORDER BY seq`,
+        )
+        .toArray()
+      const secret = state.storage.sql
+        .exec<{ hash: string }>(`SELECT secret_hash AS hash FROM links WHERE id = ?`, link.id)
+        .one().hash
+      for (const [as, folder] of [
+        [auth, ''],
+        [{ tier: 'r', secretHash: secret } as const, 'notes/'],
+      ] as const) {
+        const result = workspace.now(as)
+        if (!result.ok || !result.value) throw new Error('there was nothing to show')
+        const { entries, finished, authors, from } = result.value
+        const seen = all.filter(({ path }) => path.startsWith(folder))
+        const both = [...entries, ...finished].toSorted((a, b) => a.seq - b.seq)
+        expect(both.every(({ path }) => path.startsWith(folder))).toBe(true)
+        expect(new Set(both.map(({ seq }) => seq)).size).toBe(both.length)
+        for (const path of new Set(seen.map((entry) => entry.path))) {
+          const shown = tasksIn(both.filter((entry) => entry.path === path))
+          expect(shown).toEqual(tasksIn(seen.filter((entry) => entry.path === path)))
+          expect(shown.map(({ status }) => status)).toEqual([
+            'done',
+            'cancelled',
+            'stuck',
+            'claimed',
+            'waiting',
+          ])
+        }
+        expect(entries.filter(({ seq }) => seq > from)).toEqual(
+          seen.filter(({ seq }) => seq > from),
+        )
+        const posted = seen.filter(({ type }) => type !== 'write')
+        expect(authors.map(({ author }) => author)).toEqual([
+          ...new Set(posted.map(({ author }) => author)),
+        ])
+        for (const { author, at, ref } of authors) {
+          expect(posted.findLast((entry) => entry.author === author)).toMatchObject({ at, ref })
+        }
+      }
+    })
   })
 })
 

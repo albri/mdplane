@@ -228,6 +228,11 @@ export function messages(
   show: Show,
   { label, inThread = false }: { label: string; inThread?: boolean },
 ): TemplateResult {
+  // While older ones are still to come, one of them could match.
+  const empty =
+    show.model.partial && !inThread
+      ? 'Loading older messages…'
+      : rows.length === 0 && 'No messages match.'
   return html`<div
     class="feed"
     tabindex="0"
@@ -235,6 +240,7 @@ export function messages(
     aria-label=${label}
     @scroll=${scroller.onScroll}
   >
+    ${empty ? html`<p class="none">${empty}</p>` : nothing}
     <ol class="rows">
       ${repeat(
         scroller.visible(rows),
@@ -242,6 +248,5 @@ export function messages(
         (item) => row(item, show, inThread),
       )}
     </ol>
-    ${rows.length === 0 ? html`<p class="none">No messages match.</p>` : nothing}
   </div>`
 }

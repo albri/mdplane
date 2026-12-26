@@ -170,7 +170,7 @@ export class Reader {
 
   load(session: Session, scope = ''): void {
     this.session = session
-    this.model = new Model(session.log, { live: session.mode === 'live' })
+    this.model = session.opening ?? new Model(session.log, { live: session.mode === 'live' })
     this.time = clock(session.timeZone)
     this.day = dayName(session.timeZone)
     this.date = dateTime(session.timeZone)
@@ -190,6 +190,21 @@ export class Reader {
     this.show(scope)
     this.draw()
     void this.check.run()
+  }
+
+  // The whole log is here, so what was shown until now gives way to it.
+  complete(log: LogItem[]): void {
+    const { session } = this
+    if (!session) return
+    const last = log.at(-1)?.seq ?? 0
+    session.log = [...log, ...session.log.filter(({ seq }) => seq > last)]
+    session.opening = null
+    this.model = new Model(session.log, { live: true })
+    this.rows.key = ''
+    this.feed.grow()
+    this.talk.grow()
+    this.draw()
+    void this.check?.run()
   }
 
   // The log's next item arrived.

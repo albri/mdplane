@@ -33,6 +33,7 @@ import {
   markOf,
   needsOf,
   news,
+  type Now,
   overlap,
   type Overlap,
   type Problem,
@@ -50,6 +51,7 @@ import {
   SELF,
   stepsOf,
   tallyTasks,
+  titleOf,
   type Workspace as WorkspaceView,
   type WriteResult,
   type zAppendRequest,
@@ -135,6 +137,10 @@ const ok = <T>(value: T, extra: { created?: boolean; alone?: boolean } = {}): Re
 const ENTRY = `seq, at, path, type, author, ref, body, version, content_hash AS contentHash, prev, hash`
 // More of a task's body than the overview's one-line summary of it needs.
 const SUMMARY_CHARS = 240
+// How many of the newest entries a page shows before it has read the log, and the most of all kinds it
+// is sent for that.
+const RECENT = 200
+const MOST_NOW = 5000
 // How much of a search result's text its snippet is cut from. A match further into a long body
 // gets a snippet of the body's opening.
 const SNIPPET_SCAN = 32_768
@@ -913,6 +919,149 @@ export class Workspace extends DurableObject<Env> {
       },
       { alone: true },
     )
+  }
+
+  // The entries that say where the work stands, for a page to show before it has read the whole log. A
+  // task that's finished is cut to what shows that. Null means that it's too much for one reply.
+  now(auth: Auth): Result<Now | null> {
+    const link = this.authorize(auth)
+    if (!link) return { ok: false, problem: NOT_FOUND }
+    const head = this.head()
+    const from = Math.max(0, head.seq - RECENT)
+    const scope = link.folder === null ? '' : `${link.folder}/`
+    // In the order they first posted. Grouping them in SQL would read each row twice.
+    const authors = new Map<string, Now['authors'][number]>()
+    for (const [author, at, ref] of this.sql
+      .exec(
+        `SELECT author, at, ref FROM entries
+         WHERE type NOT IN ('write', 'delete') AND author <> '${SELF}' AND substr(path, 1, ?) = ?
+         ORDER BY seq`,
+        scope.length,
+        scope,
+      )
+      .raw<[string, string, number | null]>()) {
+      authors.set(author, { author, at, ref })
+    }
+    // What someone has just said is no use without the thread it's in.
+    const whole = new Set(
+      this.sql
+        .exec<{ ref: number }>(`SELECT ref FROM entries WHERE seq > ? AND ref IS NOT NULL`, from)
+        .toArray()
+        .map(({ ref }) => ref),
+    )
+    const wanted: number[] = []
+    const finished: Now['finished'] = []
+    for (const { path } of this.liveFiles().filter((file) => inScope(link.folder, file.path))) {
+      const state = this.fileState(path, head.seq)
+      if (!state) continue
+      const versions = this.sql.exec<{ seq: number }>(
+        `SELECT seq FROM entries
+         WHERE path = ? AND type IN ('write', 'delete') AND seq > ? ORDER BY seq`,
+        path,
+        state.since,
+      )
+      wanted.push(...versions.toArray().map(({ seq }) => seq))
+      const ended = this.finished(path, state.since)
+      const over = new Set(ended.flatMap(([{ seq }]) => (whole.has(seq) ? [] : [seq])))
+      for (const pair of ended) if (over.has(pair[0].seq)) finished.push(...pair)
+      wanted.push(...this.threads(path, state.since, over))
+    }
+    const entries: Entry[] = []
+    let bytes = 0
+    for (const entry of this.sql.exec<Entry>(
+      `SELECT ${ENTRY} FROM entries
+       WHERE seq IN (
+         SELECT value FROM json_each(?)
+         UNION ALL
+         SELECT seq FROM entries WHERE seq > ? AND substr(path, 1, ?) = ?)
+       ORDER BY seq`,
+      JSON.stringify(wanted),
+      from,
+      scope.length,
+      scope,
+    )) {
+      bytes += utf8Bytes(entry.body ?? '')
+      if (bytes > LIMITS.pageBytes || entries.length === MOST_NOW) return ok(null)
+      entries.push(entry)
+    }
+    return ok({
+      head,
+      from,
+      authors: [...authors.values()],
+      entries,
+      finished: finished.toSorted((a, b) => a.seq - b.seq),
+    })
+  }
+
+  // Each finished task's own entry and the one that ended it, cut to their first lines.
+  private finished(path: string, since: number) {
+    type Cut = Now['finished'][number]
+    return this.sql
+      .exec<{
+        seq: number
+        at: string
+        author: string
+        body: string
+        steps: number | null
+        needs: string | null
+        end: number
+        endedAt: string
+        type: 'response' | 'cancel'
+        by: string
+        result: string
+      }>(
+        `SELECT task.seq, task.at, task.author, substr(task.body, 1, ?) AS body,
+                (SELECT total FROM steps WHERE task = task.seq) AS steps,
+                (SELECT tasks FROM needs WHERE task = task.seq) AS needs,
+                ended.seq AS end, ended.at AS endedAt, ended.type, ended.author AS by,
+                COALESCE(substr(ended.body, 1, ?), '') AS result
+         FROM entries AS task JOIN entries AS ended ON ended.seq = (
+           SELECT MAX(seq) FROM entries WHERE ref = task.seq AND type IN (${TURNS}))
+         WHERE task.path = ? AND task.seq > ? AND task.type = 'task'
+           AND ended.type IN ('response', 'cancel')`,
+        SUMMARY_CHARS,
+        SUMMARY_CHARS,
+        path,
+        since,
+      )
+      .toArray()
+      .map((row): [Cut, Cut] => {
+        const { seq, at, author, end, endedAt, type, by } = row
+        const needs: number[] = row.needs === null ? [] : JSON.parse(row.needs)
+        const body = [
+          titleOf(row.body),
+          ...Array.from({ length: row.steps ?? 0 }, () => '- [ ] …'),
+          ...(needs.length > 0 ? [`Needs ${needs.map((need) => `#${need}`).join(', ')}`] : []),
+        ].join('\n')
+        return [
+          { seq, at, path, type: 'task', author, ref: null, body },
+          { seq: end, at: endedAt, path, type, author: by, ref: seq, body: resultOf(row.result) },
+        ]
+      })
+  }
+
+  // Every entry about a file's tasks but the ones that are `over`.
+  private threads(path: string, since: number, over: Set<number>): number[] {
+    const tasks = this.sql
+      .exec<{ seq: number }>(
+        `SELECT seq FROM entries WHERE path = ? AND seq > ? AND type = 'task'`,
+        path,
+        since,
+      )
+      .toArray()
+      .flatMap(({ seq }) => (over.has(seq) ? [] : [seq]))
+    const said = this.sql
+      .exec<{ seq: number }>(
+        // CROSS JOIN has SQLite look each task up in the index, and not go through the file's log.
+        `WITH task AS (SELECT value AS task FROM json_each(?))
+         SELECT seq FROM task CROSS JOIN entries WHERE path = ? AND ref = task AND ${TELLING}
+         UNION ALL
+         SELECT seq FROM task CROSS JOIN entries WHERE ref = task AND type IN (${TURNS})`,
+        JSON.stringify(tasks),
+        path,
+      )
+      .toArray()
+    return [...tasks, ...said.map(({ seq }) => seq)]
   }
 
   readFile(auth: Auth, path: string, { at, label }: FileQuery = {}): Result<FileView> {
