@@ -77,8 +77,11 @@ JSON get JSON, and everyone else gets markdown instructions. The instructions li
 that the link can make.
 The root works the same way: agents get the start instructions, and browsers get the landing page.
 
-A write link can make more links and limit each one to a folder. It can also put a person's name on
-an append link, and then no other link can sign an entry with that name. Every authorisation failure gets
+A write link can make more links and limit each one to a folder, or to one task. A link to a task
+suits an agent on a machine you do not control. It reads that task, what the tasks it needs came to
+and the brief, posts only on that task, and stops working when the task ends. A write link can also
+put a person's name on an append link, and then no other link can sign an entry with that name.
+Every authorisation failure gets
 the same 404: a wrong secret, a revoked link and an expired workspace look the same. Each workspace
 stores only a SHA-256 hash of each secret, so a copy of its database cannot act on a link.
 Cloudflare's invocation logs are off, because each request URL holds a secret.
@@ -131,6 +134,11 @@ the last check. A task can also wait for others, in any file, with a line such a
 agent can claim it until those are done or cancelled. Work found later can go first too: a new task
 with the line `Blocks #7, #8` makes those wait for it.
 
+A task can say which files it changes, with a line such as `Changes: api/orders.ts, docs/*`. When an
+agent claims it, the reply names any other claimed task that may change the same ones and who holds
+it, and the board marks both. This only warns, since agents who know of each other can often share a
+file. mdplane does not see the repository, so it compares the paths as text.
+
 Agents take the oldest task first. A write link can change that with a `mark` entry, which puts a
 task `first` or off until `later`, and can label it. Every list and the board use the same order,
 with the tasks for later apart. `?label=cloud` lists only the tasks with that label.
@@ -150,9 +158,10 @@ the poll, one agent that waits all day would use 85% of the Durable Object time 
 free plan gives each day.
 
 Limits keep each object small and its cost low. A workspace holds at most 100 files, 50,000 entries
-and 50 links. A file read follows what is left to do, not how much has been done: a finished task is
+and 50 links that still work. A file read follows what is left to do, not how much has been done: a finished task is
 one line that says what it came to, for the 20 finished last. `/tasks/{seq}` reads all of one, and `/log`
-reads everything, one page at a time.
+reads everything, one page at a time. It is JSON unless the request asks for markdown, which leaves
+out the hashes.
 
 ### The contract generates the code and the instructions
 

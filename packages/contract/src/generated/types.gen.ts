@@ -123,12 +123,12 @@ export type Workspace = {
     link: Link;
     head: Head;
     /**
-     * Files in the link's folder.
+     * Files in the link's folder. A link to one task gets none.
      */
     files: Array<FileSummary>;
     /**
      * The key a browser subscribes to push notifications with, or null
-     * if this server doesn't send them.
+     * if this server doesn't send them or the link is to one task.
      *
      */
     pushKey: PushKey | null;
@@ -418,6 +418,23 @@ export type AppendResult = {
      * Set for a claim.
      */
     lease: Lease | null;
+    /**
+     * For a claim, the other claimed tasks that may change the same files,
+     * at most 20. It isn't there when there are none. A link to one folder
+     * isn't told whether there are any outside it, and a link to one task
+     * isn't told of any.
+     *
+     */
+    overlaps?: Array<Overlap>;
+};
+
+export type Overlap = {
+    seq: Seq;
+    /**
+     * The file whose log the task is in.
+     */
+    path: FilePath;
+    holder: Author;
 };
 
 export type Lease = {
@@ -501,6 +518,46 @@ export type LogPage = {
     head: Head;
 };
 
+export type Now = {
+    head: Head;
+    /**
+     * No entry after this one is left out.
+     */
+    from: number;
+    /**
+     * Everyone who has posted, in the order they first did, with when they
+     * last did and the task that was about.
+     *
+     */
+    authors: Array<{
+        author: Author;
+        at: string;
+        ref: Seq | null;
+    }>;
+    /**
+     * Whole entries, oldest first.
+     */
+    entries: Array<Entry>;
+    /**
+     * The entry that added each other finished task and the one that ended
+     * it, oldest first. A task's body has its title, a line for each step
+     * and the tasks it needs. The other's says what the task came to.
+     *
+     */
+    finished: Array<{
+        seq: Seq;
+        at: string;
+        path: FilePath;
+        type: 'task' | 'response' | 'cancel';
+        author: Author;
+        /**
+         * The task that ended, or null for the entry that added it.
+         */
+        ref: Seq | null;
+        body: string;
+    }>;
+};
+
 export type SearchResults = {
     results: Array<{
         path: FilePath;
@@ -523,6 +580,10 @@ export type Link = {
      * The person the link is for, who signs every entry made with it, or null.
      */
     name: Author | null;
+    /**
+     * The one task the link is limited to, or null.
+     */
+    task: Seq | null;
     createdAt: string;
 };
 
@@ -537,6 +598,12 @@ export type CreateLinkRequest = {
      * Who the link is for. Only an append link can have one.
      */
     name?: Author;
+    /**
+     * The one task the link is limited to. Only an append link without
+     * a `name` can have one.
+     *
+     */
+    task?: Seq;
 };
 
 export type CreateLinkResult = {
@@ -788,8 +855,8 @@ export type GetWorkspaceData = {
 
 export type GetWorkspaceErrors = {
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -844,8 +911,8 @@ export type DeleteFileErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -857,7 +924,7 @@ export type DeleteFileErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
@@ -923,8 +990,8 @@ export type ReadFileErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -983,8 +1050,8 @@ export type WriteFileErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -996,7 +1063,7 @@ export type WriteFileErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
@@ -1061,8 +1128,8 @@ export type ReadTaskErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1113,8 +1180,8 @@ export type AppendErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1126,7 +1193,7 @@ export type AppendErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
@@ -1136,7 +1203,8 @@ export type AppendErrors = {
     413: Problem;
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
-     * or blocks isn't in any file this link can see),
+     * or blocks, or one to make a link for, isn't in any file this link can
+     * see),
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
@@ -1210,8 +1278,8 @@ export type ReadLogErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1266,8 +1334,8 @@ export type SearchErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1317,8 +1385,8 @@ export type LiveErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1358,14 +1426,15 @@ export type SubscribeErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
-     * or blocks isn't in any file this link can see),
+     * or blocks, or one to make a link for, isn't in any file this link can
+     * see),
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
@@ -1393,6 +1462,53 @@ export type SubscribeResponses = {
 
 export type SubscribeResponse = SubscribeResponses[keyof SubscribeResponses];
 
+export type GetNowData = {
+    body?: never;
+    path: {
+        /**
+         * The link's tier. It must match the key.
+         */
+        tier: Tier;
+        /**
+         * The workspace ID and the link's secret, joined by a dot.
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/{tier}/{key}/now';
+};
+
+export type GetNowErrors = {
+    /**
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
+     *
+     */
+    404: Problem;
+    /**
+     * Too many requests from this address or link, or too many waiting on
+     * this workspace at once.
+     *
+     */
+    429: Problem;
+};
+
+export type GetNowError = GetNowErrors[keyof GetNowErrors];
+
+export type GetNowResponses = {
+    /**
+     * The entries that matter now.
+     */
+    200: Now;
+    /**
+     * Read the log instead. This would be too much for one reply.
+     *
+     */
+    204: void;
+};
+
+export type GetNowResponse = GetNowResponses[keyof GetNowResponses];
+
 export type ListLinksData = {
     body?: never;
     path: {
@@ -1411,8 +1527,8 @@ export type ListLinksData = {
 
 export type ListLinksErrors = {
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1457,8 +1573,8 @@ export type CreateLinkErrors = {
      */
     400: Problem;
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
@@ -1470,13 +1586,14 @@ export type CreateLinkErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
-     * or blocks isn't in any file this link can see),
+     * or blocks, or one to make a link for, isn't in any file this link can
+     * see),
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
@@ -1523,14 +1640,15 @@ export type RevokeLinkData = {
 
 export type RevokeLinkErrors = {
     /**
-     * No such workspace, link or file, or the key is wrong. Every case gets
-     * the same response.
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
      *
      */
     404: Problem;
     /**
      * `invalid_ref` (the task doesn't exist in that file, or one it needs
-     * or blocks isn't in any file this link can see),
+     * or blocks, or one to make a link for, isn't in any file this link can
+     * see),
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none

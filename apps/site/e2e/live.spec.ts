@@ -1,4 +1,10 @@
-import { zAppendResult, zCreateLinkResult, zCreateWorkspaceResponse } from '@mdplane/contract'
+import {
+  zAppendResult,
+  zCreateLinkResult,
+  zCreateWorkspaceResponse,
+  zLogPage,
+  zWorkspace,
+} from '@mdplane/contract'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, expectAccessible, pickFile, reader, sideways, test } from './fixtures.ts'
 
@@ -7,6 +13,9 @@ type Links = { read: string; append: string; write: string }
 // Workspaces are limited to 10 a minute from one address, so the tests here share one per worker
 // and run in order. Each test uses files of its own, and its own links where it needs them.
 test.describe.configure({ mode: 'default' })
+
+// How many tests this worker has started.
+let started = 0
 
 const it = test.extend<
   { files: (contents: Record<string, string>) => Promise<Record<string, string>> },
@@ -21,6 +30,13 @@ const it = test.extend<
     },
     { scope: 'worker' },
   ],
+  // An address for each test. All of them from one come close to the 600 requests a minute that the
+  // Worker allows, and how close depends on how fast they run.
+  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, { workerIndex }) => {
+    started += 1
+    const address = `2001:db8:${workerIndex}:${started}::1`
+    await use({ ...extraHTTPHeaders, 'CF-Connecting-IP': address })
+  },
   // Makes files and returns each one's ETag, for later writes.
   files: async ({ request, shared }, use) => {
     await use(async (contents) => {
@@ -147,6 +163,100 @@ it('the board follows the order and labels that the lead sets', async ({
   ])
   await expect(open.locator('.card', { hasText: 'Two' })).toContainText('first, cloud, browser')
   await expectAccessible(page)
+})
+
+// Opens a workspace as a page does one with a long log: what matters now comes first, with the messages
+// after `from`, and the log itself once `arrive` is called.
+async function holdLog(page: Page, request: APIRequestContext, base: string, from = 0) {
+  const log = zLogPage.parse(await (await request.get(`${base}/log?limit=1500`)).json())
+  const entries = log.entries.flatMap((item) => ('redacted' in item ? [] : [item]))
+  // The page asks for this only when the workspace says that its log takes several pages.
+  await page.route(base, async (route) => {
+    if (route.request().isNavigationRequest()) return route.fallback()
+    const response = await route.fetch()
+    const workspace = zWorkspace.parse(await response.json())
+    const head = { ...workspace.head, seq: 2000 }
+    return route.fulfill({ response, json: { ...workspace, head } })
+  })
+  await page.route(`${base}/now`, (route) =>
+    route.fulfill({ json: { head: log.head, from, authors: [], entries, finished: [] } }),
+  )
+  const arrival = Promise.withResolvers<void>()
+  await page.route(`${base}/log?*`, async (route) => {
+    await arrival.promise
+    await route.continue()
+  })
+  return { log, arrive: arrival.resolve }
+}
+
+it('shows where the work stands before the log is here, and checks it once it is', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('opening')
+  await files({ [path]: '# Queue' })
+  await task(request, shared.append, path, 'Here at once')
+  const { log, arrive } = await holdLog(page, request, shared.read)
+  await page.goto(`${shared.read}#${path}`)
+  await expect(badge(page)).toHaveText('Live')
+  await expect(waiting(page)).toHaveText(['Here at once'])
+  await task(request, shared.append, path, 'Added since')
+  await expect(waiting(page)).toHaveText(['Here at once', 'Added since'])
+  await reader(page).show('Messages')
+  await expect(reader(page).messages).toContainText('Loading older messages')
+  await expect(reader(page).checked).toHaveText('Checking…')
+
+  arrive()
+  await expect(reader(page).checked).toHaveText(`${log.head.seq + 1} entries checked`)
+  await expect(reader(page).messages).not.toContainText('Loading older messages')
+  await expect(reader(page).messages).toContainText('Added since')
+})
+
+it('messages left for another view are where they were, though older and newer ones came', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('left')
+  await files({ [path]: '# Queue' })
+  const writer = await newLink(request, shared, 'a')
+  const say = async (body: string) => {
+    const data = { path, type: 'comment', author: 'claude@ci', body }
+    const reply = await request.post(`${writer.url}/appends`, { data })
+    return zAppendResult.parse(await reply.json()).entry.seq
+  }
+  const seqs: number[] = []
+  // Tall ones, so a few are enough to scroll.
+  for (let i = 1; i <= 14; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    seqs.push(await say(`Message ${i}${'\n\nMore of it'.repeat(5)}`))
+  }
+  const { arrive } = await holdLog(page, request, shared.read, seqs[2])
+  await page.goto(`${shared.read}#${path}`)
+  const { checked, messages, show } = reader(page)
+  await show('Messages')
+  await expect(messages).toContainText('Loading older messages')
+  const reading = messages.getByText('Message 10', { exact: true })
+  // The panel scrolls, or the page on a phone.
+  await messages.evaluate((el) => {
+    el.scrollTop -= 700
+    document.documentElement.scrollTop -= 700
+  })
+  // The place is kept once the scroll has been heard.
+  await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible()
+  const before = await reading.boundingBox()
+
+  await show('Board')
+  await say('Added since')
+  arrive()
+  await expect(checked).toContainText('entries checked')
+  await show('Messages')
+  await expect(messages).not.toContainText('Loading older messages')
+  await expect(page.getByRole('button', { name: '1 new message' })).toBeVisible()
+  expect((await reading.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, -1)
 })
 
 it('reconnects after the live socket drops and misses nothing', async ({
@@ -714,6 +824,44 @@ it('a task that needs another waits for it, and says so', async ({
   await thread.getByRole('button', { name: 'Fix the changelog' }).click()
   await expect(thread.locator('.aside')).toContainText('Blocks')
   await expect(thread.locator('.aside li')).toHaveText('Announce it Waiting')
+})
+
+it('the board marks claimed tasks that may change the same files, for as long as both are', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const [api, docs] = [named('changes-api'), named('changes-docs')]
+  await files({ [api]: '# API', [docs]: '# Docs' })
+  const post = async (path: string, type: string, more: object) => {
+    const data = { path, type, author: 'codex@ci', ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  // Paths of this run's own, since the tests share a workspace.
+  const folder = named('changes')
+  const add = async (path: string, title: string, changes: string) =>
+    (await post(path, 'task', { body: `${title}\nChanges: ${folder}/${changes}` })).entry.seq
+  const orders = await add(api, 'Page the orders', '*')
+  const guide = await add(docs, 'Write the guide', 'guide.md')
+  await post(api, 'claim', { ref: orders })
+  await page.goto(`${shared.read}#${api}`)
+  const card = reader(page).card(orders)
+  await expect(card).toContainText('codex')
+  await expect(card).not.toContainText('same files')
+
+  // The other one is in a file that isn't in view.
+  const { lease } = await post(docs, 'claim', { ref: guide, author: 'claude@laptop' })
+  await expect(card).toContainText(`May change the same files as #${guide}`)
+  await expectAccessible(page)
+
+  await pickFile(page, docs)
+  await expect(reader(page).card(guide)).toContainText(`May change the same files as #${orders}`)
+  await post(docs, 'response', { ref: guide, token: lease?.token, body: 'Written.' })
+  await pickFile(page, api)
+  await expect(card).not.toContainText('same files')
 })
 
 it('a claim is its holder’s for as long as the log has nothing else to say', async ({

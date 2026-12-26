@@ -56,6 +56,7 @@ class FilmScene extends Scene {
   paint(): void {
     const all = this.links
     this.links = new Map([...all].filter(([, { asks }]) => asks))
+    this.whole = true
     this.draw()
     this.links = all
   }

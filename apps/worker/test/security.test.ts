@@ -198,6 +198,33 @@ describe('folder links', () => {
     expect(await verifyChain(page.entries)).toEqual({ ok: true, head: page.head.hash })
   })
 
+  test('learn no more from markdown than from JSON', async () => {
+    const ws = await scoped()
+    const get = async (query: string) => {
+      const response = await call(`${ws.release}${query}`, { headers: { Accept: 'text/markdown' } })
+      return { status: response.status, text: await response.text() }
+    }
+    const { text } = await get('/log')
+    expect(text.replace(/\d\d:\d\d UTC ln_\w+/, '{when} {who}')).toBe(
+      [
+        'Cursor: 3 of 3',
+        '',
+        '- #1 outside your folder',
+        '- #2 {when} {who}, write in release/queue.md: version 1',
+        '- #3 outside your folder',
+        '',
+      ].join('\n'),
+    )
+    // Asking for a type or leaving out an author mustn't say what is behind a number.
+    expect((await get('/log?type=task')).text).toBe('No entries. Cursor: 3\n')
+    expect((await get('/log?after=2&except=lead@devbox')).text).toBe(
+      'Cursor: 3 of 3\n\n- #3 outside your folder\n',
+    )
+    expect((await get('/log?path=queue.md')).status).toBe(404)
+    expect((await get('/search?q=secret')).text).toBe('Nothing found.\n')
+    expect((await get('/search?q=top&path=queue.md')).status).toBe(404)
+  })
+
   test('can only create and revoke links inside their folder', async () => {
     const ws = await scoped()
     const outside = await createLink(ws.release, { tier: 'r', folder: 'other' })
@@ -413,43 +440,41 @@ describe('expiry', () => {
   })
 
   test('is not put off by reading, by renewing a claim or by a claim that runs out', async () => {
-    await withVars({ LEASE_SECONDS: '600' }, async () => {
-      const ws = await createWorkspace()
-      await writeFile(ws.write, 'queue.md', 'Brief\n')
-      const post = async (entry: Record<string, unknown>) =>
-        zAppendResult.parse(
-          await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
-        )
-      const task = (await post({ type: 'task', body: 'One.' })).entry.seq
-      const claimed = await post({ type: 'claim', ref: task })
-      const token = claimed.lease?.token
-      const end = Date.parse(claimed.entry.at) + LIFETIME
+    const ws = await createWorkspace()
+    await writeFile(ws.write, 'queue.md', 'Brief\n')
+    const post = async (entry: Record<string, unknown>) =>
+      zAppendResult.parse(
+        await json(await append(ws.append, { path: 'queue.md', author: 'a', ...entry })),
+      )
+    const task = (await post({ type: 'task', body: 'One.' })).entry.seq
+    const claimed = await post({ type: 'claim', ref: task })
+    const token = claimed.lease?.token
+    const end = Date.parse(claimed.entry.at) + LIFETIME
 
-      await age(ws.id, 5)
-      await post({ type: 'claim', ref: task, token })
-      await age(ws.id, 5)
-      await post({ type: 'claim', ref: task, token, body: 'Still on it.' })
-      expect(await endOf(ws)).toBe(end - 10 * 60_000)
+    await age(ws.id, 5)
+    await post({ type: 'claim', ref: task, token })
+    await age(ws.id, 5)
+    await post({ type: 'claim', ref: task, token, body: 'Still on it.' })
+    expect(await endOf(ws)).toBe(end - 10 * 60_000)
 
-      await age(ws.id, 11)
-      await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
-      const log = zLogPage.parse(await json(await call(`${ws.read}/log`)))
-      expect(log.entries.at(-1)).toMatchObject({ type: 'lapse' })
-      expect(await endOf(ws)).toBe(end - 21 * 60_000)
+    await age(ws.id, 11)
+    await runDurableObjectAlarm(env.WORKSPACES.getByName(ws.id))
+    const log = zLogPage.parse(await json(await call(`${ws.read}/log`)))
+    expect(log.entries.at(-1)).toMatchObject({ type: 'lapse' })
+    expect(await endOf(ws)).toBe(end - 21 * 60_000)
 
-      // Taking the task up again is work, whoever does it.
-      const again = await post({ type: 'claim', ref: task })
-      expect(await endOf(ws)).toBe(Date.parse(again.entry.at) + LIFETIME)
-      // So is taking it over with the token that its holder passed on.
-      await age(ws.id, 5)
-      const taken = await post({ type: 'claim', author: 'b', ref: task, token: again.lease?.token })
-      expect(await endOf(ws)).toBe(Date.parse(taken.entry.at) + LIFETIME)
-      // Someone who ends a claim has written something. The workspace itself hasn't.
-      await age(ws.id, 5)
-      const free = { path: 'queue.md', type: 'lapse', author: 'lead', ref: task, body: 'Stopped.' }
-      const freed = zAppendResult.parse(await json(await append(ws.write, free)))
-      expect(await endOf(ws)).toBe(Date.parse(freed.entry.at) + LIFETIME)
-    })
+    // Taking the task up again is work, whoever does it.
+    const again = await post({ type: 'claim', ref: task })
+    expect(await endOf(ws)).toBe(Date.parse(again.entry.at) + LIFETIME)
+    // So is taking it over with the token that its holder passed on.
+    await age(ws.id, 5)
+    const taken = await post({ type: 'claim', author: 'b', ref: task, token: again.lease?.token })
+    expect(await endOf(ws)).toBe(Date.parse(taken.entry.at) + LIFETIME)
+    // Someone who ends a claim has written something. The workspace itself hasn't.
+    await age(ws.id, 5)
+    const free = { path: 'queue.md', type: 'lapse', author: 'lead', ref: task, body: 'Stopped.' }
+    const freed = zAppendResult.parse(await json(await append(ws.write, free)))
+    expect(await endOf(ws)).toBe(Date.parse(freed.entry.at) + LIFETIME)
   })
 
   test('is put off for a workspace from before entries counted, once it is used', async () => {
@@ -477,24 +502,6 @@ describe('expiry', () => {
     await expire(kept.id)
     expect((await call(kept.read)).status).toBe(200)
     expect(await endOf(kept)).toBeNaN()
-  })
-})
-
-// One address for every request, so they share a limit.
-const createFromOneAddress = () =>
-  call('/workspaces', { method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1' } })
-
-describe('creating workspaces', () => {
-  test('is rate limited per address', async () => {
-    const statuses: number[] = []
-    for (let i = 0; i < 10; i++) {
-      // oxlint-disable-next-line no-await-in-loop -- the limit counts requests in order
-      statuses.push((await createFromOneAddress()).status)
-    }
-    expect(statuses.every((s) => s === 201)).toBe(true)
-    const limited = await createFromOneAddress()
-    expect(limited.status).toBe(429)
-    expect(limited.headers.get('Retry-After')).toBe('60')
   })
 })
 

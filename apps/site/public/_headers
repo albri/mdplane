@@ -2,6 +2,14 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# What a problem's `type` leads to. The files have no extension, so nothing else says what they are.
+/problems/*
+  Content-Type: text/plain; charset=utf-8
+
+# Cloudflare compresses plain text, and neither text/yaml nor application/yaml.
+/openapi.yaml
+  Content-Type: text/plain; charset=utf-8
+
 # Nothing loads from another origin, nothing may frame a page, and only lit-html may turn strings
 # into HTML. `service-worker` names the one script that isn't part of a page. Browsers never try plain HTTP, which a route would also match and which would carry a
 # link's secret in the clear. The Worker sends the same headers with the responses it makes itself.

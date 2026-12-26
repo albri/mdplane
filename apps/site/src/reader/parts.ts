@@ -84,8 +84,11 @@ export function tags(task: Task): TemplateResult | typeof nothing {
 
 const LIST = new Intl.ListFormat('en-GB')
 
-// The tasks that one is waiting for, by the numbers their cards show.
-export const awaited = ({ waitingFor }: Task): string => LIST.format(waitingFor.map((n) => `#${n}`))
+// Tasks by the numbers their cards show.
+export const listOf = (tasks: number[]): string => LIST.format(tasks.map((n) => `#${n}`))
+
+// The tasks that one is waiting for.
+export const awaited = ({ waitingFor }: Task): string => listOf(waitingFor)
 
 // A menu that reads as text, with its own arrow, since browsers each draw theirs differently.
 export const menu = (select: TemplateResult, className = ''): TemplateResult =>

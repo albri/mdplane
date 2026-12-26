@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { Entry } from '@mdplane/contract/core'
 import { Model } from '../src/model.ts'
 import { feed, type Filter, type Row, taskMatches, thread } from '../src/reader/feed.ts'
+import { Scroller } from '../src/reader/scroller.ts'
 import { CLAUDE, CODEX, entries, LEAD, LINK } from './entries.ts'
 
 const ALL: Filter = { scope: '', agent: null, query: '' }
@@ -173,4 +174,19 @@ test("a task's thread folds a run of renewals into the last one", () => {
   const rows = task ? thread(model, task) : []
   expect(shape(rows)).toEqual([['added', 1], ['message', 2], ['renewed'], ['message', 5]])
   expect(rows[2]).toMatchObject({ at: '2026-10-28T09:09:00.000Z' })
+})
+
+test('a panel stays on the rows it shows when older ones come in above them', () => {
+  const talk = Array.from({ length: 400 }, (_, i) => [i * 60, 'comment', LEAD] as const)
+  const rows = feed(new Model(entries(talk.map((row) => [...row]))), ALL, {
+    seen: null,
+    day: () => '',
+  })
+  const panel = new Scroller(() => undefined)
+  const shown = panel.visible(rows.slice(200))
+  // Someone is reading, so it doesn't follow what arrives.
+  panel.hold()
+  panel.grow(200)
+  expect(panel.visible(rows)).toEqual(shown)
+  expect(panel.missed).toBe(0)
 })

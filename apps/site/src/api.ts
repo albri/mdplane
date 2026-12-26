@@ -1,14 +1,16 @@
-import type {
-  AppendRequest,
-  AppendResult,
-  Entry,
-  FileView,
-  LiveClose,
-  LogItem,
-  LogPage,
-  Problem,
-  Tier,
-  Workspace,
+import {
+  type AppendRequest,
+  type AppendResult,
+  type Entry,
+  type FileView,
+  type LiveClose,
+  type LogItem,
+  type LogPage,
+  MORE_BACKLOG,
+  type Now,
+  type Problem,
+  type Tier,
+  type Workspace,
 } from '@mdplane/contract/core'
 import type { BodySource, LiveStatus } from './model.ts'
 
@@ -52,17 +54,19 @@ export const isRateLimited = (error: unknown) => error instanceof ApiError && er
 
 const JSON_ACCEPT = { Accept: 'application/json' }
 
-const MORE_BACKLOG = 4000
-
 export const getWorkspace = (base: string) => send<Workspace>(base, { headers: JSON_ACCEPT })
 
 // The most the server puts on a page. A busy job's entries come to about 320 bytes of text each, so
 // a page this long still fits the 512 KiB that one carries.
-const LOG_PAGE = 1500
+export const LOG_PAGE = 1500
 
 // Reads the log up to the head its first page reports. Later entries are the live stream's to
-// deliver, from the last one read.
-export async function readLog(base: string, after = 0): Promise<LogItem[]> {
+// deliver, from the last one read. After its first page it waits for `ready`.
+export async function readLog(
+  base: string,
+  after = 0,
+  ready?: Promise<unknown>,
+): Promise<LogItem[]> {
   const read = (from: number, limit = LOG_PAGE) =>
     send<LogPage>(`${base}/log?after=${from}&limit=${limit}`)
   // Reads up to `to`, carrying on from a page already fetched. A page can stop short of its
@@ -79,6 +83,7 @@ export async function readLog(base: string, after = 0): Promise<LogItem[]> {
     return items
   }
   const first = await read(after)
+  if (first.cursor < first.head.seq) await ready
   const head = first.head.seq
   // Sequence numbers run without gaps and a link sees every one of them, so the log splits into
   // spans that are all read at once. On a slow connection a long log then takes the time its bytes
@@ -97,6 +102,12 @@ export async function readLog(base: string, after = 0): Promise<LogItem[]> {
   if (items.every((item, i) => item.seq === after + i + 1)) return items
   // Should the spans not join up, the log is read again in order.
   return span(first, head)
+}
+
+// What a page can show before it has the log, or null when the server hasn't got that to give.
+export async function getNow(base: string): Promise<Now | null> {
+  const response = await fetch(`${base}/now`)
+  return response.status === 200 ? response.json() : null
 }
 
 export const readFile = (base: string, path: string, at?: number) =>

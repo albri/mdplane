@@ -2,7 +2,6 @@
 // button until something is wrong, and it opens on the details.
 import { LOG_LIMIT } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
 import type { LiveStatus, Session } from '../model.ts'
 import { notifications } from '../notify.ts'
 import type { Push } from '../push.ts'
@@ -65,7 +64,7 @@ export function standing(
   const live = session.mode === 'live'
   return html`<button
     type="button"
-    class=${classMap({ standing: true, 'is-bad': isBad(verdict), 'is-full': entries >= NEARLY })}
+    class="standing ${isBad(verdict) ? 'is-bad' : ''} ${entries >= NEARLY ? 'is-full' : ''}"
     aria-expanded=${String(open)}
     aria-controls=${open ? `${id}-details` : nothing}
     @click=${toggle}
@@ -130,7 +129,7 @@ export function details(
       <div>
         <dt>History</dt>
         <dd class=${isBad(verdict) ? 'is-bad' : nothing}>
-          ${last ? finding(verdict, session.log.length) : 'No entries yet.'}
+          ${last || session.opening ? finding(verdict, session.log.length) : 'No entries yet.'}
         </dd>
       </div>
       ${

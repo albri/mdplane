@@ -3,11 +3,13 @@
 // agree on every one.
 import {
   blocksOf,
+  changesOf,
   deriveTasks,
   type Entry,
   isTurn,
   type LogItem,
   needsOf,
+  overlap,
   questionOf,
   ranOut,
   stepsOf,
@@ -38,6 +40,8 @@ export type Session = {
   host: string
   // Everything the link can see, oldest first, so the whole chain can be checked.
   log: LogItem[]
+  // What to show until that has loaded. The log has only what arrives in the meantime.
+  opening?: Model | null
   // File bodies by content hash. A write entry carries only the hash.
   bodies: Map<string, string>
   source?: BodySource
@@ -66,8 +70,10 @@ export type Task = TaskView & {
   latest: Entry
 }
 
+// When someone last posted, and the task that was about.
+type Heard = Pick<Entry, 'author' | 'at' | 'ref'>
 // What an agent is doing: the task it holds, or the last one it needs an answer about.
-export type Agent = { name: string; latest: Entry; task: Task | null; asks: Task | null }
+export type Agent = { name: string; latest: Heard; task: Task | null; asks: Task | null }
 
 // Whether a task can't go on until someone answers: an agent is stuck on it, or it's a question that
 // nobody has taken up.
@@ -128,9 +134,11 @@ export class Model {
   private readonly finished = new Set<number>()
   // Files with a task that needs one in another file, so what happens there can change them.
   private readonly crossing = new Set<string>()
-  private readonly authors = new Map<string, { latest: Entry; order: number }>()
+  private readonly authors = new Map<string, { latest: Heard; order: number }>()
   // How many agents share each short name.
   private readonly shorts = new Map<string, number>()
+  // Whether older entries are still to come.
+  readonly partial: boolean = false
 
   constructor(log: LogItem[], { live = false } = {}) {
     this.live = live
@@ -147,14 +155,7 @@ export class Model {
   add(item: LogItem): void {
     if (!isEntry(item)) return
     this.entries.push(item)
-    if (byAgent(item)) {
-      const order = this.orderOf(item.author)
-      if (!this.authors.has(item.author)) {
-        const short = bare(item.author)
-        this.shorts.set(short, (this.shorts.get(short) ?? 0) + 1)
-      }
-      this.authors.set(item.author, { latest: item, order })
-    }
+    if (byAgent(item)) this.heard(item)
     if (item.type === 'delete') {
       this.files.delete(item.path)
       this.crossed()
@@ -183,6 +184,16 @@ export class Model {
     }
     file.entries.push(item)
     file.tasks = null
+  }
+
+  protected heard(latest: Heard): void {
+    const { author } = latest
+    const order = this.orderOf(author)
+    if (!this.authors.has(author)) {
+      const short = bare(author)
+      this.shorts.set(short, (this.shorts.get(short) ?? 0) + 1)
+    }
+    this.authors.set(author, { latest, order })
   }
 
   private wait(task: number, needs: number[]): void {
@@ -243,6 +254,16 @@ export class Model {
     const path = this.added.get(seq)?.path ?? ''
     const file = this.files.get(path)
     return (file && this.derive(path, file).find((task) => task.seq === seq)) ?? null
+  }
+
+  // The other claimed tasks, in any file, that may change the same files as this one.
+  overlaps({ seq, body }: Task): number[] {
+    const files = changesOf(body)
+    if (files.length === 0) return []
+    return this.tasks()
+      .filter((task) => task.status === 'claimed' && task.seq !== seq)
+      .filter((task) => overlap(files, changesOf(task.body)))
+      .map((task) => task.seq)
   }
 
   // Everyone who has posted, in the order they arrived, with the task each one holds.

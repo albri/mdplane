@@ -2,9 +2,6 @@
 // or refuse appends, and the reader uses it to draw the board, so both agree on every state.
 import type { Entry, Level, TaskView } from './generated/types.gen.ts'
 
-// How long a claim holds a task on mdplane.dev, unless it asks for longer or its holder renews it.
-export const LEASE_MS = 10 * 60 * 1000
-
 // The parts of an entry that statuses follow from.
 export type TaskSource = Pick<Entry, 'seq' | 'at' | 'type' | 'author' | 'ref' | 'body'> & {
   // How many steps a task has and which tasks it needs, from a server that hasn't read all of its
@@ -78,6 +75,39 @@ export const needsOf = (body: string | null) => named(body, 'needs')
 // The tasks already there that have to wait for this one, from a line such as "Blocks #7, #8". A
 // task's text can't change, so this is how work found later comes before them.
 export const blocksOf = (body: string | null) => named(body, 'blocks')
+
+// The most of a task's paths that are compared, so no text makes a claim slow, and the most tasks that
+// the reply to one names.
+export const CHANGES_LIMIT = 20
+
+// The files a task changes, from a line such as "Changes: api/orders.ts, docs/*". A line with other
+// words in it is prose, and so is a name without a `/`, a `.` or a `*`, such as "none".
+export const changesOf = (body: string | null): string[] =>
+  [...(body?.matchAll(/\nChanges:(.*)/gi) ?? [])]
+    .flatMap(([, line = '']) => {
+      const paths = line
+        .replaceAll('`', '')
+        .trim()
+        .replace(/\.$/, '')
+        .split(/, *(?:and )?| and /)
+      return paths.some((path) => /\s/.test(path)) ? [] : paths
+    })
+    .filter((path) => /[/.*]/.test(path))
+    .map((path) => path.replace(/^(\.?\/)+|\/$/g, ''))
+    .slice(0, CHANGES_LIMIT)
+
+// A path covers itself and everything under it. One with a `*` covers all that starts with what comes
+// before that.
+function covers(path: string, other: string): boolean {
+  const [start = '', ...more] = path.split('*')
+  const [its = ''] = other.split('*')
+  return more.length > 0 ? its.startsWith(start) : `${its}/`.startsWith(`${start}/`)
+}
+
+// Whether two tasks may change the same files. Nothing here sees the repository, so only the text of
+// their paths counts, and it would rather warn once too often than miss one.
+export const overlap = (some: string[], others: string[]): boolean =>
+  some.some((a) => others.some((b) => covers(a, b) || covers(b, a)))
 
 // A question names who it's for in its first line, as in "For Alex: can we merge?".
 export function questionOf(body: string | null): { who: string; what: string } | null {
@@ -208,6 +238,9 @@ export function deriveTasks(
 // The most entries a workspace's log holds. The server refuses the next one, and the reader says when
 // a log gets close.
 export const LOG_LIMIT = 50_000
+
+// The close code that tells a live connection there is more backlog than one connection sends.
+export const MORE_BACKLOG = 4000
 
 // A file view's tasks and its entries each stop at this many items. The unfinished tasks and the
 // entries also stop at this many bytes of their bodies, so a view stays small enough to send however

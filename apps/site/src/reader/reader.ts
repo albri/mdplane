@@ -3,7 +3,6 @@
 // escaped by construction.
 import type { Entry, LogItem } from '@mdplane/contract/core'
 import { html, nothing, render, type TemplateResult } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
 import { keyed } from 'lit-html/directives/keyed.js'
 import { $$, clock, dateTime, dayName, heading } from '../dom.ts'
 import {
@@ -22,7 +21,7 @@ import { Answers } from './answer.ts'
 import { Board } from './board.ts'
 import { brief } from './brief.ts'
 import { Looked } from './looked.ts'
-import { feed, type Filter, numberIn, type Row, taskMatches } from './feed.ts'
+import { feed, type Filter, numberIn, type Row, taskMatches, thread } from './feed.ts'
 import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
 import { messages } from './messages.ts'
@@ -172,7 +171,7 @@ export class Reader {
 
   load(session: Session, scope = ''): void {
     this.session = session
-    this.model = new Model(session.log, { live: session.mode === 'live' })
+    this.model = session.opening ?? new Model(session.log, { live: session.mode === 'live' })
     this.time = clock(session.timeZone)
     this.day = dayName(session.timeZone)
     this.date = dateTime(session.timeZone)
@@ -192,6 +191,30 @@ export class Reader {
     this.show(scope)
     this.draw()
     void this.check.run()
+  }
+
+  // The whole log is here, so what was shown until now gives way to it.
+  complete(log: LogItem[]): void {
+    const { session } = this
+    if (!session) return
+    const last = log.at(-1)?.seq ?? 0
+    session.log = [...log, ...session.log.filter(({ seq }) => seq > last)]
+    session.opening = null
+    this.count(-1)
+    this.model = new Model(session.log, { live: true })
+    this.rows.key = ''
+    this.count(1)
+    this.draw()
+    void this.check?.run()
+  }
+
+  // Takes the rows there are from what the panels go by, or adds them. So around a change, it tells
+  // each panel how many came in above, even one that isn't on screen and has missed some since.
+  private count(sign: 1 | -1): void {
+    const { filter, model, shown, task } = this
+    this.feed.grow(sign * this.rowsFor(filter, shown).length)
+    const open = task === null ? null : model.task(task)
+    if (open) this.talk.grow(sign * thread(model, open).length)
   }
 
   // The log's next item arrived.
@@ -369,8 +392,7 @@ export class Reader {
   }
 
   private paint(): void {
-    const { session, scope } = this
-    const shown = [this.showing(scope), scope, this.agent, this.query].join('\n')
+    const { session, scope, shown } = this
     const drawn = [shown, this.task, this.detailed].join('\n')
     const places = drawn === this.drawn ? placesIn(this.root, this.boxOf) : null
     this.drawn = drawn
@@ -435,10 +457,7 @@ export class Reader {
       ${this.side(heading(this.level, 'mdplane', { className: 'visually-hidden' }), nothing, nothing)}
       ${this.main(
         nothing,
-        html`<p
-          class=${classMap({ notice: true, 'is-loading': this.notice === null })}
-          role="status"
-        >
+        html`<p class="notice ${this.notice === null ? 'is-loading' : ''}" role="status">
           ${this.notice ?? 'Loading…'}
         </p>`,
       )}
@@ -491,7 +510,7 @@ export class Reader {
       open: this.detailed,
       toggle: () => this.toggleDetails(),
     })}`
-    return html`<div class=${classMap({ 'rd-frame': true, 'has-thread': task !== null })}>
+    return html`<div class="rd-frame ${task === null ? '' : 'has-thread'}">
         ${this.side(
           html`<div class="rd-title" title=${workspace}>${heading(level, workspace)}</div>
             ${filePicker(model.paths, scope, (next) => this.pick({ scope: next }))}`,
@@ -532,6 +551,12 @@ export class Reader {
       next: this.page?.next(task, this.filter, show),
       close: () => this.close(),
     })
+  }
+
+  // What's in view, apart from an open thread.
+  private get shown(): string {
+    const { scope } = this
+    return [this.showing(scope), scope, this.agent, this.query].join('\n')
   }
 
   private get filter(): Filter {

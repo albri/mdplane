@@ -1,6 +1,10 @@
 import {
+  deriveTasks,
   type Entry,
   FILE_VIEW_LIMITS,
+  isUnfinished,
+  type TaskSource,
+  titleOf,
   unsaid,
   zAppendResult,
   zCreateLinkResult,
@@ -82,7 +86,9 @@ describe('the limit per address', () => {
         // oxlint-disable-next-line no-await-in-loop -- the limit counts requests in order
         expect((await createFromSubnet(i)).status).toBe(201)
       }
-      expect((await createFromSubnet(11)).status).toBe(429)
+      const limited = await createFromSubnet(11)
+      expect(limited.status).toBe(429)
+      expect(limited.headers.get('Retry-After')).toBe('60')
     },
   )
 })
@@ -552,6 +558,113 @@ describe('reading a busy file', () => {
   })
 })
 
+// How many steps a finished task had done isn't sent, and neither is its mark, since nothing shows them.
+const tasksIn = (log: TaskSource[]) =>
+  deriveTasks(log).map(({ level, labels, ...task }) => ({
+    ...task,
+    ...(isUnfinished(task) && { level, labels }),
+    body: isUnfinished(task) ? task.body : titleOf(task.body),
+    steps: isUnfinished(task) ? task.steps : task.steps.total,
+  }))
+
+describe('what a page shows before it has the log', () => {
+  test('gives the same tasks and authors as the log, and only what its link can see', async () => {
+    const ws = await createWorkspace()
+    const { link } = zCreateLinkResult.parse(
+      await json(
+        await call(`${ws.write}/links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier: 'r', folder: 'notes' }),
+        }),
+      ),
+    )
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      type Request = Parameters<Workspace['append']>[1]
+      const add = (request: Request) => {
+        const result = workspace.append(auth, request, null)
+        if (!result.ok) throw new Error(result.problem.detail)
+        return result.value
+      }
+      const jobs = ['queue.md', 'notes/plan.md'].map((path) => {
+        workspace.writeFile(auth, path, 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
+        const task = (body: string) =>
+          add({ path, type: 'task', author: `lead-${path}`, body }).entry.seq
+        const [done, cancelled, stuck, claimed] = [
+          task('Done\nMore about it.\n- [ ] One\n- [ ] Two'),
+          task('Cancelled'),
+          task('Stuck'),
+          task('Claimed\n- [ ] One\n- [ ] Two'),
+        ] as const
+        task(`Waiting\n\nNeeds #${done}, #${claimed}`)
+        for (const ref of [done, stuck]) {
+          add({ path, type: 'mark', author: 'lead', ref, level: 'first', labels: ['ui'] })
+        }
+        const about = { path, author: `agent-${path}` } as const
+        // A lease in the tests is shorter than this one may take.
+        const claim = (ref: number) =>
+          add({ ...about, type: 'claim', ref, minutes: 60 }).lease?.token ?? ''
+        const token = claim(done)
+        for (const body of ['One', 'Two']) add({ ...about, type: 'step', ref: done, token, body })
+        add({ ...about, type: 'response', ref: done, token, body: 'It works.\n\nDetails.' })
+        add({ ...about, type: 'cancel', ref: cancelled })
+        add({ ...about, type: 'stuck', ref: stuck, token: claim(stuck), body: 'Which key?' })
+        return { ...about, claimed, token: claim(claimed) }
+      })
+      for (let i = 0; i < 1600; i++) {
+        add({ path: 'queue.md', type: 'comment', author: 'talker', body: 'Ok.' })
+      }
+      for (const { path, author, claimed } of jobs) {
+        add({ path, type: 'comment', author, ref: claimed, body: 'Halfway.' })
+      }
+
+      const all: Entry[] = state.storage.sql
+        .exec<Entry>(
+          `SELECT seq, at, path, type, author, ref, body, version, content_hash AS contentHash, prev,
+                  hash FROM entries ORDER BY seq`,
+        )
+        .toArray()
+      const secret = state.storage.sql
+        .exec<{ hash: string }>(`SELECT secret_hash AS hash FROM links WHERE id = ?`, link.id)
+        .one().hash
+      for (const [as, folder] of [
+        [auth, ''],
+        [{ tier: 'r', secretHash: secret } as const, 'notes/'],
+      ] as const) {
+        const result = workspace.now(as)
+        if (!result.ok || !result.value) throw new Error('there was nothing to show')
+        const { entries, finished, authors, from } = result.value
+        const seen = all.filter(({ path }) => path.startsWith(folder))
+        const both = [...entries, ...finished].toSorted((a, b) => a.seq - b.seq)
+        expect(both.every(({ path }) => path.startsWith(folder))).toBe(true)
+        expect(new Set(both.map(({ seq }) => seq)).size).toBe(both.length)
+        for (const path of new Set(seen.map((entry) => entry.path))) {
+          const shown = tasksIn(both.filter((entry) => entry.path === path))
+          expect(shown).toEqual(tasksIn(seen.filter((entry) => entry.path === path)))
+          expect(shown.map(({ status }) => status)).toEqual([
+            'done',
+            'cancelled',
+            'stuck',
+            'claimed',
+            'waiting',
+          ])
+        }
+        expect(entries.filter(({ seq }) => seq > from)).toEqual(
+          seen.filter(({ seq }) => seq > from),
+        )
+        const posted = seen.filter(({ type }) => type !== 'write')
+        expect(authors.map(({ author }) => author)).toEqual([
+          ...new Set(posted.map(({ author }) => author)),
+        ])
+        for (const { author, at, ref } of authors) {
+          expect(posted.findLast((entry) => entry.author === author)).toMatchObject({ at, ref })
+        }
+      }
+    })
+  })
+})
+
 describe('the overview', () => {
   // Each version of a file is a write entry, so the listing has to find each file's newest write
   // without a lookup per version.
@@ -601,7 +714,7 @@ describe('the overview', () => {
         overview: rowsRead(() => workspace.overview(auth)),
       })
       workspace.writeFile(auth, 'queue.md', 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
-      for (const body of ['One.', 'Two.']) {
+      for (const body of ['One.\nChanges: a.ts', 'Two.\nChanges: a.ts']) {
         workspace.append(auth, { ...about, type: 'task', body }, null)
       }
       workspace.append(auth, { ...about, type: 'claim', ref: 2 }, null)
@@ -610,6 +723,38 @@ describe('the overview', () => {
         workspace.append(auth, { ...about, type: 'comment', body: 'About nothing.' }, null)
       }
       for (const rows of Object.values(costs())) expect(rows).toBeLessThan(100)
+    })
+  })
+
+  // Most tasks in a long log are finished, and a view only counts all but the last few of those.
+  test('reads little more for each finished task', async () => {
+    const ws = await createWorkspace()
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    const about = { path: 'queue.md', author: 'codex@ci' } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      const rowsRead = countRows(workspace, state)
+      const finish = (times: number) => {
+        for (let i = 0; i < times; i++) {
+          const task = workspace.append(auth, { ...about, type: 'task', body: '- [ ] One' }, null)
+          if (!task.ok) throw new Error('append failed')
+          const ref = task.value.entry.seq
+          workspace.append(auth, { ...about, type: 'step', ref, body: 'One' }, null)
+          workspace.append(auth, { ...about, type: 'comment', ref, body: 'Nearly there.' }, null)
+          workspace.append(auth, { ...about, type: 'response', ref, body: 'Done.' }, null)
+        }
+      }
+      const costs = () => [
+        rowsRead(() => workspace.overview(auth)),
+        rowsRead(() => workspace.readFile(auth, 'queue.md')),
+      ]
+      workspace.writeFile(auth, 'queue.md', 'Brief', { ifMatch: undefined, ifNoneMatch: '*' })
+      finish(FILE_VIEW_LIMITS.finished)
+      const before = costs()
+      finish(100)
+      // A few rows of an index each. Its own entry, its step and how it ended would take over twice that.
+      for (const [i, rows] of costs().entries()) {
+        expect(rows - (before[i] ?? 0)).toBeLessThan(8 * 100)
+      }
     })
   })
 
@@ -673,6 +818,36 @@ describe('reading the log', () => {
 })
 
 describe('search', () => {
+  // Every other write in a long log would wait while the one before it read all of search.
+  test('reads no more rows to change or delete a file once the log is longer', async () => {
+    const ws = await createWorkspace()
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      const rowsRead = countRows(workspace, state)
+      const make = { ifMatch: undefined, ifNoneMatch: '*' }
+      const change = { ifMatch: '*', ifNoneMatch: undefined }
+      const talk = (path: string, times: number) => {
+        for (let i = 0; i < times; i++) {
+          workspace.append(auth, { path, type: 'comment', author: 'a', body: 'Ok.' }, null)
+        }
+      }
+      workspace.writeFile(auth, 'busy.md', 'Brief', make)
+      const costs = () => {
+        workspace.writeFile(auth, 'quiet.md', 'Brief', make)
+        talk('quiet.md', 3)
+        return {
+          change: rowsRead(() => workspace.writeFile(auth, 'quiet.md', 'Changed', change)),
+          delete: rowsRead(() => workspace.deleteFile(auth, 'quiet.md', '*')),
+        }
+      }
+      const before = costs()
+      talk('busy.md', 1000)
+      const after = costs()
+      expect(after.change - before.change).toBeLessThan(20)
+      expect(after.delete - before.delete).toBeLessThan(20)
+    })
+  })
+
   // FTS5's snippet() took over a second for each of these bodies, and the workspace answered
   // nothing else meanwhile. Ranking and cutting the snippet take a few milliseconds.
   test('stays quick over the longest bodies', async () => {

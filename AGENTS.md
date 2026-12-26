@@ -25,8 +25,10 @@ what keeps appends ordered and claims safe without locks.
   hashed URL of a built file. Styles are in `src/styles/`, one cascade layer
   per concern. `src/reader/` is the reader component, rendered with
   lit-html: an overview, a board, a feed of messages and each file's brief, all
-  drawn from the log by `src/model.ts`. On a phone, where the reader is the whole page, the page scrolls
-  instead of the panels: `styles/app.css` lays that out and `page.ts` keeps each view's place. The overview is a canvas: `stack.ts`
+  drawn from the log by `src/model.ts`, or by `src/opening.ts` until a long log has
+  loaded. On a phone, where the reader is the whole page, the page scrolls
+  instead of the panels: `styles/app.css` lays that out and `page.ts` keeps each view's place.
+  The overview is a canvas: `stack.ts`
   turns a task into a stack with a block for each step, `places.ts` decides
   where it stands and `scene.ts` draws it. The board draws the same stacks as
   SVG with `blocks.ts`. `src/crew.ts` plays the job in `src/job.ts` with made-up
@@ -39,7 +41,8 @@ what keeps appends ordered and claims safe without locks.
   time. `src/figures.ts` draws the
   site's isometric figures as SVG with `src/iso.ts`, and the build writes them into the pages as
   `{{> figure-name}}`. `sw/sw.ts` is the service worker, which only shows push
-  notifications. `pnpm build` bundles everything into `dist/`,
+  notifications. `src/problems.ts` says what to do about each error, for the text file that the
+  build writes at the path in its problem's `type`. `pnpm build` bundles everything into `dist/`,
   which the Worker serves as static assets, with `public/` copied as it is. A
   browser opening a link gets `reader.html`, which reads the key from its own
   URL, and `404.html` or `500.html` when the request fails.

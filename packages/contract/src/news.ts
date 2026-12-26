@@ -10,22 +10,14 @@ export type Turned = Pick<TaskView, 'seq' | 'status' | 'body' | 'level'> & {
 }
 export type News = { seq: number; text: string }
 
-// What a push message carries, encrypted, to the reader's service worker: the workspace's ID, what
-// to call it and its news. It can't carry a link, since the server keeps only the hash of one.
-// `greeting` marks the one someone gets for turning them on, which they're waiting to see.
-export type PushMessage = { id: string; name: string; text: string; greeting?: true }
-
-// What turning notifications on sends at once, to show that they arrive.
-export const GREETING =
-  "Notifications are on. You'll hear when the work is done, an agent is stuck or a claim runs out."
-
 // Whether no agent can take a task further. With only these left, the waiting ones wait for a stuck
 // one.
 const isHeldUp = ({ status }: Turned) => status === 'stuck' || status === 'waiting'
 
 // What has happened to the tasks since an earlier look, when the log ended at `seen`. The answer
-// carries the entry that brought it about.
-export function news(tasks: Turned[], seen: number): News | null {
+// carries the entry that brought it about. The tasks that were finished by then can be left out, and
+// `total` says how many there are with them.
+export function news(tasks: Turned[], seen: number, total = tasks.length): News | null {
   // First, because only the person watching may be able to help.
   const [stuck, ...others] = tasks.filter((t) => t.status === 'stuck' && t.turn.seq > seen)
   if (stuck) {
@@ -54,7 +46,8 @@ export function news(tasks: Turned[], seen: number): News | null {
       const behind = waiting > 0 ? `, and ${waiting} can't start until then` : ''
       return { seq, text: `The rest is done, but ${those} still stuck${behind}.` }
     }
-    const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
+    const all = total - (tasks.length - now.length)
+    const what = all === 1 ? 'The task' : `The last of ${all} tasks`
     return {
       seq,
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,

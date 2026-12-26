@@ -45,7 +45,9 @@ export class HistoryCheck {
   }
 
   private async check(): Promise<void> {
-    const { log } = this.session
+    const { log, opening } = this.session
+    // There's nothing to say about a history that isn't all here.
+    if (opening) return
     if (!globalThis.crypto?.subtle) return this.settle({ state: 'unsupported' })
     // Nothing after a break can be vouched for.
     if (this.verdict.state === 'broken') return

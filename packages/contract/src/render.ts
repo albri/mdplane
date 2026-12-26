@@ -1,9 +1,11 @@
 // Markdown views for agents. JSON clients get the contract's types; these are for reading.
-import { instructions, start } from './generated/instructions.gen.ts'
+import { instructions, start, task as taskInstructions } from './generated/instructions.gen.ts'
 import type {
   Entry,
   FileView,
   Link,
+  LogPage,
+  SearchResults,
   TaskThread,
   TaskView,
   Workspace,
@@ -42,7 +44,8 @@ function status(task: TaskView): string {
   return labels ? `${where} [${labels.join(', ')}]` : where
 }
 
-function entryLine(entry: Entry): string {
+// `where` names the entry's file, for a list that isn't about one.
+function entryLine(entry: Entry, where = ''): string {
   const about = entry.ref === null ? '' : ` on #${entry.ref}`
   const detail =
     entry.type === 'write'
@@ -50,7 +53,8 @@ function entryLine(entry: Entry): string {
       : entry.type === 'delete'
         ? 'deleted the file'
         : (entry.body ?? '')
-  return `- #${entry.seq} ${time(entry.at)} ${entry.author}, ${entry.type}${about}: ${indent(detail)}`
+  const said = detail === '' ? '' : `: ${indent(detail)}`
+  return `- #${entry.seq} ${time(entry.at)} ${entry.author}, ${entry.type}${about}${where}${said}`
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -157,14 +161,22 @@ export function renderFile(view: FileView, tier: Link['tier'], label?: string): 
       ? `Some of what the tasks above don’t say. **Older entries are left out**: \`GET $URL/tasks/{seq}\` has more about one task, and ${log} reads the whole log of this file.`
       : `What the tasks above don’t say. ${log} reads the whole log of this file.`,
     '',
-    view.entries.map(entryLine).join('\n'),
+    view.entries.map((entry) => entryLine(entry)).join('\n'),
     '',
     `Version ${view.version} of ${path}, as of entry ${view.at}. The workspace log is at entry ${view.head.seq}.`,
     '',
   ].join('\n')
 }
 
-export const renderTask = ({ path, head, task, entries, omitted }: TaskThread): string =>
+// The brief alone, for a link to one task: `GET $URL` has the task and what was said about it.
+export const renderBrief = ({ path, version, body }: FileView): string =>
+  `${body.trimEnd()}\n\n---\n\nVersion ${version} of ${path}.\n`
+
+// `alone` is for a link to one task, whose log has nothing else in it.
+export const renderTask = (
+  { path, head, task, entries, omitted }: TaskThread,
+  alone = false,
+): string =>
   [
     `## Task in ${path}`,
     '',
@@ -174,15 +186,46 @@ export const renderTask = ({ path, head, task, entries, omitted }: TaskThread): 
     '',
     ...(omitted.entries
       ? [
-          `**Older entries about it are left out.** \`GET $URL/log?path=${path}&after=${task.seq}\` has them, among the others of this file.`,
+          `**Older entries about it are left out.** ${
+            alone
+              ? '`GET $URL/log?after=0` has them all.'
+              : `\`GET $URL/log?path=${path}&after=${task.seq}\` has them, among the others of this file.`
+          }`,
           '',
         ]
       : []),
-    entries.length > 0 ? entries.map(entryLine).join('\n') : 'Nothing has been said about it yet.',
+    entries.length > 0
+      ? entries
+          .map((entry) => entryLine(entry, entry.path === path ? '' : ` in ${entry.path}`))
+          .join('\n')
+      : 'Nothing has been said about it yet.',
     '',
-    `The workspace log is at entry ${head.seq}.`,
+    alone
+      ? `The last entry this link can see is ${head.seq}.`
+      : `The workspace log is at entry ${head.seq}.`,
     '',
   ].join('\n')
+
+// The cursor comes before anything that someone wrote, so a script can trust the first line. An entry
+// outside the link's folder still has a line, or an agent woken by one would see no reason for it.
+export function renderLog({ entries, cursor, head }: LogPage, path?: string): string {
+  if (entries.length === 0) return `No entries. Cursor: ${cursor}\n`
+  const lines = entries.map((item) =>
+    'redacted' in item
+      ? `- #${item.seq} outside your folder`
+      : entryLine(item, path ? '' : ` in ${item.path}`),
+  )
+  return `Cursor: ${cursor} of ${head.seq}\n\n${lines.join('\n')}\n`
+}
+
+export function renderSearch({ results }: SearchResults): string {
+  if (results.length === 0) return 'Nothing found.\n'
+  const lines = results.map(
+    ({ path, seq, snippet }) =>
+      `- ${seq === null ? 'The body of' : `#${seq} in`} ${path}: ${indent(snippet)}`,
+  )
+  return `${lines.join('\n')}\n`
+}
 
 function scopeLine(link: Link): string {
   return link.folder === null ? '' : ` This link is limited to the \`${link.folder}\` folder.`
@@ -248,6 +291,14 @@ export function renderInstructions(
   label?: string,
 ): string {
   return `${instructions[workspace.link.tier].trimEnd()}\n\n${renderNow(workspace, tasks, counts, label)}`
+}
+
+// What `GET $URL` returns to an agent whose link is to one task, with its requests as it can send them.
+export function renderTaskInstructions(thread: TaskThread): string {
+  const how = taskInstructions
+    .replaceAll('{{path}}', () => thread.path)
+    .replaceAll('{{task}}', String(thread.task.seq))
+  return `${how.trimEnd()}\n\n${renderTask(thread, true)}`
 }
 
 // What `GET /` returns to an agent that has no link yet, with requests addressed to this server.
