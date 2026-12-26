@@ -46,6 +46,7 @@ import {
   type TaskView,
   type Tier,
   pickTasks,
+  questionOf,
   ranOut,
   resultOf,
   SELF,
@@ -791,6 +792,20 @@ export class Workspace extends DurableObject<Env> {
     return task?.path ?? null
   }
 
+  // Whether a task takes an answer: it's stuck, or it's an open question that has had none. All of its
+  // log counts, so one that was answered, claimed and lapsed isn't asking again.
+  private awaitsAnswer({ seq, status, body }: TaskView): boolean {
+    if (status !== 'open' || questionOf(body) === null) return status === 'stuck'
+    return (
+      this.sql
+        .exec(
+          `SELECT 1 FROM entries WHERE ref = ? AND type IN (${TURNS}) AND type = 'answer' LIMIT 1`,
+          seq,
+        )
+        .toArray().length === 0
+    )
+  }
+
   private unfinished(seq: number, upto = Number.MAX_SAFE_INTEGER): boolean {
     if (this.taskPath(seq, upto) === null) return false
     // Nothing but a comment can follow the entry that finishes a task.
@@ -1393,7 +1408,8 @@ export class Workspace extends DurableObject<Env> {
       const [task] = this.turned(request.path, {
         since: file.since,
         upto: Number.MAX_SAFE_INTEGER,
-        bodyChars: 0,
+        // Enough of its first line to tell a question.
+        bodyChars: SUMMARY_CHARS,
         only: [ref],
       })
       if (!task) {
@@ -1402,7 +1418,7 @@ export class Workspace extends DurableObject<Env> {
       if (!isUnfinished(task) && request.type !== 'comment') {
         return fail(409, 'task_closed', `Task ${ref} is ${task.status}.`)
       }
-      if (request.type === 'answer' && task.status !== 'stuck') {
+      if (request.type === 'answer' && !this.awaitsAnswer(task)) {
         const detail = `Task ${ref} is ${task.status}, so it has nothing to answer. Post a comment instead.`
         return fail(409, 'not_stuck', detail)
       }

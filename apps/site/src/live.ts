@@ -11,6 +11,7 @@ import {
   type LinkInfo,
   LOG_PAGE,
   readLog,
+  unansweredBecause,
 } from './api.ts'
 import type { LiveStatus, Task } from './model.ts'
 import { notifier } from './notifier.ts'
@@ -55,10 +56,13 @@ export async function watch(
   })
   const bodies = new Bodies(base, () => reader.refresh())
   const push = pushFor(base, workspace)
-  // A stuck task opens again. A question that's a task of its own is done once it's answered.
-  const answer = async ({ path, seq, status }: Task, author: string, body: string) => {
-    const type = status === 'stuck' ? 'answer' : 'response'
-    await append(base, { path, type, author, ref: seq, body })
+  // A stuck task opens again. A question that's a task of its own is done once it's answered, unless it
+  // has steps left, which its answer leaves to an agent.
+  const answer = async ({ path, seq, status, steps }: Task, author: string, body: string) => {
+    const type = status === 'stuck' || steps.done < steps.total ? 'answer' : 'response'
+    await append(base, { path, type, author, ref: seq, body }).catch((error: unknown) => {
+      throw new Error(unansweredBecause(error), { cause: error })
+    })
   }
   reader.connection('connecting')
   const opening = Array.isArray(start) ? null : new Opening(start)

@@ -580,12 +580,37 @@ it.describe('a question', () => {
     const send = form.getByRole('button', { name: 'Send answer' })
     await expect(send).toBeDisabled()
     await form.getByLabel('Your answer').fill('Only eu-west.')
-    await page.route('**/appends', (route) => route.fulfill({ status: 409, json: {} }))
+    await page.route('**/appends', (route) =>
+      route.fulfill({ status: 409, json: { code: 'not_stuck' } }),
+    )
     await send.click()
     await expect(form.getByRole('alert')).toHaveText('Someone else has answered this.')
     await page.unroute('**/appends')
     await send.click()
     await expect(thread.locator('.msg').last()).toContainText('Answered Only eu-west.')
+  })
+
+  it('a person answers a question with steps, which stay for the agents', async ({
+    page,
+    shared,
+    request,
+    files,
+  }) => {
+    const path = named('question-steps')
+    await files({ [path]: '# Brief' })
+    const body = 'For alex: which region?\n- [ ] Deploy'
+    expect((await task(request, shared.append, path, body)).status()).toBe(201)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const { column, thread } = reader(page)
+    await page.goto(`${shared.append}#${path}`)
+    await column('asks').locator('.card').click()
+    const form = thread.locator('.answer')
+    await form.getByLabel('Your answer').fill('eu-west.')
+    await form.getByRole('button', { name: 'Send answer' }).click()
+    await expect(form).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(column('asks').locator('.card')).toHaveCount(0)
+    await expect(column('open').locator('.card')).toHaveCount(1)
   })
 
   it("a link with someone's name on it is the only one that answers as them", async ({

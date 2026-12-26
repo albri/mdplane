@@ -52,6 +52,22 @@ async function send<T>(url: string, init: RequestInit = {}): Promise<T> {
 export const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 export const isRateLimited = (error: unknown) => error instanceof ApiError && error.status === 429
 
+// Why an answer didn't get through. Someone else can answer or take the task while it's being written,
+// or have a link with this name on it. Refusals share their statuses, so it goes by the code.
+export function unansweredBecause(error: unknown): string {
+  switch (error instanceof ApiError ? error.problem?.code : null) {
+    case 'task_closed':
+    case 'not_stuck':
+      return 'Someone else has answered this.'
+    case 'task_claimed':
+      return 'Someone else has taken this on.'
+    case 'wrong_author':
+      return 'That name has a link of its own. Open that link, or use another name.'
+    default:
+      return "Couldn't send it. Check your connection and try again."
+  }
+}
+
 const JSON_ACCEPT = { Accept: 'application/json' }
 
 export const getWorkspace = (base: string) => send<Workspace>(base, { headers: JSON_ACCEPT })
