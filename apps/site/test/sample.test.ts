@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { type Entry, LEASE_MS, verifyChain } from '@mdplane/contract/core'
-import { fileView } from '../src/agent-view.ts'
+import { type Entry, verifyChain } from '@mdplane/contract/core'
+import { fileView, LEASE_MS } from '../src/agent-view.ts'
 import { Model } from '../src/model.ts'
 import { sampleSession } from '../src/sample.ts'
 

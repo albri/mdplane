@@ -82,7 +82,9 @@ describe('the limit per address', () => {
         // oxlint-disable-next-line no-await-in-loop -- the limit counts requests in order
         expect((await createFromSubnet(i)).status).toBe(201)
       }
-      expect((await createFromSubnet(11)).status).toBe(429)
+      const limited = await createFromSubnet(11)
+      expect(limited.status).toBe(429)
+      expect(limited.headers.get('Retry-After')).toBe('60')
     },
   )
 })

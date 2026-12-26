@@ -138,10 +138,10 @@ const nowOf = async (link: string, query = '') => {
   return text.slice(text.indexOf('- `queue.md`'))
 }
 
-// Each ```http block in a markdown text, as an agent would send it.
+// Each ```http block in a markdown text, as an agent would send it. One in a list is indented.
 function httpBlocks(text: string) {
   return [...text.matchAll(/```http\n([\s\S]*?)```/g)].map(([, block = '']) => {
-    const [head = '', ...body] = block.split('\n\n')
+    const [head = '', ...body] = block.replace(/^ +/gm, '').split('\n\n')
     const [line = '', ...headers] = head.split('\n')
     const [method = '', url = ''] = line.split(' ')
     return {
@@ -186,21 +186,21 @@ describe('the root', () => {
   })
 
   test('its requests work as written', async () => {
-    const [create, brief, task, ...rest] = httpBlocks(await (await call('/')).text())
-    if (!create || !brief || !task) throw new Error('The start text has three requests')
+    const [create, task, ...rest] = httpBlocks(await (await call('/')).text())
+    if (!create || !task) throw new Error('The start text has two requests')
     expect(rest).toEqual([])
     const created = await call(create.url.slice(ORIGIN.length), create)
     expect(created.status).toBe(201)
     const write = zCreateWorkspaceResponse.parse(await json(created)).links.write
-    const send = ({ method, url, headers, body }: typeof brief) =>
-      call(url.replace('$WRITE', write).slice(ORIGIN.length), {
-        method,
-        headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
-        body,
-      })
-    expect((await send(brief)).status).toBe(201)
-    expect((await send(task)).status).toBe(201)
-    const overview = await (await call(write.slice(ORIGIN.length))).text()
+    const link = write.slice(ORIGIN.length)
+    await writeFile(link, 'queue.md', 'Brief\n')
+    const added = await call(task.url.replace('$WRITE', link), {
+      method: task.method,
+      headers: { ...task.headers, 'Idempotency-Key': crypto.randomUUID() },
+      body: task.body,
+    })
+    expect(added.status).toBe(201)
+    const overview = await (await call(link)).text()
     expect(overview).toContain('## Leading the job')
     expect(overview).toMatch(/#2 open: Draft the changelog/)
   })

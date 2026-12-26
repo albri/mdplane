@@ -884,7 +884,7 @@ export type DeleteFileErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
@@ -1023,7 +1023,7 @@ export type WriteFileErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
@@ -1153,7 +1153,7 @@ export type AppendErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;
@@ -1499,7 +1499,7 @@ export type CreateLinkErrors = {
      * to answer, perhaps because someone just did), `not_claimed` (there is
      * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
-     * links, subscriptions or text).
+     * links or text).
      *
      */
     409: Problem;

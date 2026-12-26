@@ -139,9 +139,13 @@ function render(tier: Tier): string {
   return body.replace('{{operations}}', operationLines(tier))
 }
 
-const start = startTemplate.replace(/\{\{requests: ([A-Za-z ]+)\}\}/, (_, ids: string) =>
-  namedLines(ids.split(' ')),
-)
+// How to lead a job, in the words a write link gets, so a lead that began at the root needn't read
+// those as well.
+const leading = /^## Leading the job\n[\s\S]*?(?=\n+<!-- end -->)/m.exec(template)?.[0]
+if (!leading) throw new Error('instructions.md has no section about leading the job')
+const start = startTemplate
+  .replace('{{lead}}', () => leading.replaceAll('$URL', () => '$WRITE'))
+  .replace(/\{\{requests: ([A-Za-z ]+)\}\}/, (_, ids: string) => namedLines(ids.split(' ')))
 
 const entries = TIERS.map((tier) => `  ${tier}: ${JSON.stringify(render(tier))},`).join('\n')
 writeFileSync(
