@@ -28,9 +28,9 @@ import {
   LOG_LIMIT,
   type LogItem,
   type LogPage,
-  type Mark,
   markBody,
   MORE_BACKLOG,
+  markOf,
   needsOf,
   news,
   overlap,
@@ -145,6 +145,10 @@ const TASK_TIER = 't'
 const LINK = `id, iif(task IS NULL, tier, 'a') AS tier, folder, name, task, created_at AS createdAt`
 // SQLite uses the index of these only for a query that names them all in the same words.
 const TURNS = `'claim', 'stuck', 'answer', 'response', 'cancel', 'lapse'`
+const CLOSES = `'response', 'cancel'`
+// Narrows a query to the tasks a range is among, by the column that has them.
+const isAmong = (task: 'seq' | 'ref', { among }: Range) =>
+  among ? `AND ${task} IN (SELECT value FROM json_each(?))` : ''
 // The entries that can say more than the list of tasks does, for the index of those. `unsaid` picks
 // the same ones for the landing page.
 const TELLING = `type <> 'task' AND (type <> 'claim' OR body IS NOT NULL)`
@@ -232,6 +236,9 @@ const MIGRATIONS = [
   `CREATE INDEX entries_that_mark ON entries (ref, seq) WHERE type = 'mark';`,
   // 15: the one task a link is limited to, if any.
   `ALTER TABLE links ADD COLUMN task INTEGER;`,
+  // 16: an index of the entries that finish a task, with all that a count of them or a search for the
+  // ones left needs, so that a view reads no more of a finished task than that it is.
+  `CREATE INDEX entries_that_end ON entries (path, seq, ref, type) WHERE type IN (${CLOSES});`,
 ]
 
 // How long a workspace lasts after the last entry someone writes, or null if it's kept.
@@ -243,9 +250,6 @@ export function lifetimeMs(env: Env): number | null {
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const newClaimToken = () => randomString(20)
 const utf8Bytes = (text: string) => Buffer.byteLength(text, 'utf8')
-
-const labelled = (label: string | undefined) => (task: Mark) =>
-  label === undefined || isLabelled(task, label)
 
 // A folder-limited link sees paths under its folder; a link without one sees everything.
 const inScope = (folder: string | null, path: string) =>
@@ -283,8 +287,12 @@ type TaskQuery = {
   upto: number
   bodyChars: number
   leases?: Map<number, number> | undefined
-  only?: number | undefined
+  // Leaves out every other task.
+  only?: number[] | undefined
 }
+
+// The entries to look at, and a JSON list of the only tasks that count, or null when all do.
+type Range = { since: number; upto: number; among?: string | null }
 
 // A task, or null for the file itself, the entry after which to look for what was said about it, and
 // whether the newest of that has a place before anything else.
@@ -635,7 +643,74 @@ export class Workspace extends DurableObject<Env> {
       .toArray()
   }
 
-  // The status of a file's tasks, or of `only` one, with at most `bodyChars` of each body, so a file
+  // A file's unfinished tasks, and how many ended each way. Two indexes alone say so, which is much less
+  // to read than what the status of every finished task would take.
+  private tally(path: string, range: Range) {
+    const { since, upto, among } = range
+    const only = among ? [among] : []
+    const left = this.sql
+      .exec<{ seq: number }>(
+        `SELECT seq FROM entries
+         WHERE path = ? AND seq > ? AND seq <= ? AND type = 'task' AND seq NOT IN (
+           SELECT ref FROM entries WHERE path = ? AND seq > ? AND seq <= ? AND type IN (${CLOSES}))
+         ${isAmong('seq', range)} ORDER BY seq`,
+        path,
+        since,
+        upto,
+        path,
+        since,
+        upto,
+        ...only,
+      )
+      .toArray()
+      .map(({ seq }) => seq)
+    const { done, cancelled } = this.sql
+      .exec<{ done: number; cancelled: number }>(
+        `SELECT COUNT(*) FILTER (WHERE type = 'response') AS done,
+                COUNT(*) FILTER (WHERE type = 'cancel') AS cancelled
+         FROM entries
+         WHERE path = ? AND seq > ? AND seq <= ? AND type IN (${CLOSES}) ${isAmong('ref', range)}`,
+        path,
+        since,
+        upto,
+        ...only,
+      )
+      .one()
+    return { left, done, cancelled }
+  }
+
+  // The tasks with a label, as a range takes them. An index leads to the newest mark on each task.
+  private labelled(label: string | undefined, upto: number): string | null {
+    if (label === undefined) return null
+    const marks = this.sql
+      .exec<{ ref: number; body: string }>(
+        `SELECT ref, body, MAX(seq) FROM entries WHERE type = 'mark' AND seq <= ? GROUP BY ref`,
+        upto,
+      )
+      .toArray()
+    return JSON.stringify(
+      marks.filter(({ body }) => isLabelled(markOf(body), label)).map(({ ref }) => ref),
+    )
+  }
+
+  // A file's tasks that ended, the last to end first.
+  private ended(path: string, range: Range, limit = -1): number[] {
+    return this.sql
+      .exec<{ ref: number }>(
+        `SELECT ref FROM entries
+         WHERE path = ? AND seq > ? AND seq <= ? AND type IN (${CLOSES}) ${isAmong('ref', range)}
+         ORDER BY seq DESC LIMIT ?`,
+        path,
+        range.since,
+        range.upto,
+        ...(range.among ? [range.among] : []),
+        limit,
+      )
+      .toArray()
+      .map(({ ref }) => ref)
+  }
+
+  // The status of a file's tasks, or of `only` some, with at most `bodyChars` of each body, so a file
   // with thousands of long tasks can't fill the object's memory or a response.
   private tasks(path: string, query: TaskQuery): TaskView[] {
     return this.derive(this.taskRows(path, query), query)
@@ -700,7 +775,8 @@ export class Workspace extends DurableObject<Env> {
       .exec<Omit<TaskSource, 'needs'> & { needs: string | null }>(
         `WITH task AS (
            SELECT seq FROM entries
-           WHERE path = ? AND seq > ? AND seq <= ? AND type = 'task' ${only === undefined ? '' : 'AND seq = ?'}
+           WHERE path = ? AND seq > ? AND seq <= ? AND type = 'task'
+           ${only ? 'AND seq IN (SELECT value FROM json_each(?))' : ''}
          )
          SELECT seq, at, type, author, ref,
                 COALESCE((SELECT total FROM steps WHERE task = seq), 0) AS steps,
@@ -723,7 +799,7 @@ export class Workspace extends DurableObject<Env> {
         path,
         since,
         upto,
-        ...(only === undefined ? [] : [only]),
+        ...(only ? [JSON.stringify(only)] : []),
         ...(bodyChars > 0 ? [bodyChars] : []),
         upto,
         upto,
@@ -733,7 +809,7 @@ export class Workspace extends DurableObject<Env> {
       .map((row) => ({ ...row, needs: row.needs === null ? [] : JSON.parse(row.needs) }))
   }
 
-  // Deriving every task's status reads them all, so a format that shows no tasks asks for none.
+  // A format that shows no tasks asks for none.
   overview(
     auth: Auth,
     options: { tasks: boolean; label?: string | undefined } = { tasks: true },
@@ -754,17 +830,24 @@ export class Workspace extends DurableObject<Env> {
     const tasks: Record<string, TaskView[]> = {}
     const counts: Record<string, TaskCounts> = {}
     const leases = this.leases()
+    const among = this.labelled(options.label, head.seq)
     for (const file of files) {
       const state = this.fileState(file.path, head.seq)
       if (!state) continue
-      const all = this.tasks(file.path, {
+      const { left, done, cancelled } = this.tally(file.path, {
+        since: state.since,
+        upto: head.seq,
+        among,
+      })
+      const unfinished = this.tasks(file.path, {
         since: state.since,
         upto: head.seq,
         bodyChars: SUMMARY_CHARS,
         leases,
-      }).filter(labelled(options.label))
-      counts[file.path] = tallyTasks(all)
-      tasks[file.path] = all.filter(isUnfinished).toSorted(inOrder)
+        only: left,
+      })
+      counts[file.path] = { ...tallyTasks(unfinished), done, cancelled }
+      tasks[file.path] = unfinished.toSorted(inOrder)
     }
     return ok({ workspace, tasks, counts })
   }
@@ -818,15 +901,16 @@ export class Workspace extends DurableObject<Env> {
     // octet_length() reads a body's size without reading the body. The log doesn't say when a claim
     // was due to end, so only a view of now does.
     const leases = at === undefined ? this.leases() : undefined
-    const all = this.turned(path, { since, upto, bodyChars: 0, leases }).filter(labelled(label))
+    const range = { since, upto, among: this.labelled(label, upto) }
+    const { left, done, cancelled } = this.tally(path, range)
+    const only = [...left, ...this.ended(path, range, FILE_VIEW_LIMITS.finished)]
+    const all = this.turned(path, { since, upto, bodyChars: 0, leases, only })
     const sizes = new Map(
       this.sql
         .exec<{ seq: number; bytes: number }>(
           `SELECT seq, octet_length(body) AS bytes FROM entries
-           WHERE path = ? AND seq > ? AND seq <= ? AND type = 'task'`,
-          path,
-          since,
-          upto,
+           WHERE seq IN (SELECT value FROM json_each(?))`,
+          JSON.stringify(left),
         )
         .toArray()
         .map((row) => [row.seq, row.bytes]),
@@ -852,11 +936,8 @@ export class Workspace extends DurableObject<Env> {
     const listed = new Set(tasks.map(({ seq }) => seq))
     const { entries, cut } = this.said(path, upto, [
       [null, since, false],
-      ...all.map((task): About => [
-        task.seq,
-        isUnfinished(task) ? task.seq : task.turn.seq,
-        listed.has(task.seq),
-      ]),
+      ...left.map((seq): About => [seq, seq, listed.has(seq)]),
+      ...this.saidSince(path, range).map(({ ref, seq }): About => [ref, seq, listed.has(ref)]),
     ])
     return ok({
       path,
@@ -868,8 +949,27 @@ export class Workspace extends DurableObject<Env> {
       since,
       tasks,
       entries,
-      omitted: { tasks: all.length - tasks.length, entries: cut },
+      omitted: { tasks: left.length + done + cancelled - tasks.length, entries: cut },
     })
+  }
+
+  // The finished tasks that something was said about after their end, and the entry that ended each.
+  // Most have nothing, so finding the others first leaves less to look through for the newest of it.
+  private saidSince(path: string, range: Range) {
+    return this.sql
+      .exec<{ ref: number; seq: number }>(
+        `SELECT ref, seq FROM entries AS ended
+         WHERE path = ? AND seq > ? AND seq <= ? AND type IN (${CLOSES}) AND EXISTS (
+           SELECT 1 FROM entries
+           WHERE path = ended.path AND ref = ended.ref AND seq > ended.seq AND seq <= ? AND ${TELLING})
+         ${isAmong('ref', range)}`,
+        path,
+        range.since,
+        range.upto,
+        range.upto,
+        ...(range.among ? [range.among] : []),
+      )
+      .toArray()
   }
 
   // The newest entries about any of these that a view has room for, oldest first, and whether there
@@ -937,7 +1037,7 @@ export class Workspace extends DurableObject<Env> {
       upto,
       bodyChars: LIMITS.pageBytes,
       leases: this.leases(),
-      only: seq,
+      only: [seq],
     })
     if (!task) return null
     const ended = scope.task === null ? [] : this.endings(scope)
@@ -1109,7 +1209,7 @@ export class Workspace extends DurableObject<Env> {
         since: file.since,
         upto: Number.MAX_SAFE_INTEGER,
         bodyChars: 0,
-        only: ref,
+        only: [ref],
       })
       if (!task) {
         return fail(422, 'invalid_ref', `Entry ${ref} is not a task in ${request.path}.`)
@@ -1204,14 +1304,12 @@ export class Workspace extends DurableObject<Env> {
         const detail = `A task can't ${verb} #${missing}, which is not a task this link can see.`
         return fail(422, 'invalid_ref', detail)
       }
-      const waits = new Map(
-        this.sql
-          .exec<{ task: number; tasks: string }>(`SELECT task, tasks FROM needs`)
-          .toArray()
-          .map((row): [number, number[]] => [row.task, JSON.parse(row.tasks)]),
-      )
       const waitingFor = (seq: number) =>
-        (waits.get(seq) ?? []).filter((next) => this.unfinished(next))
+        this.sql
+          .exec<{ tasks: string }>(`SELECT tasks FROM needs WHERE task = ?`, seq)
+          .toArray()
+          .flatMap(({ tasks }): number[] => JSON.parse(tasks))
+          .filter((next) => this.unfinished(next))
       // Everything unfinished that this task would wait for, however far back.
       const before = new Set(needs.filter((seq) => this.unfinished(seq)))
       // A set hands over what is added to it on the way, so this follows every need to its end.
@@ -1450,11 +1548,10 @@ export class Workspace extends DurableObject<Env> {
   }
 
   // A page stops at `limit` entries or LIMITS.pageBytes of their bodies, whichever comes first.
-  // Sizes are read first, so no body past the budget is read. Entries outside the folder are sent
-  // as their hashes alone, so their bodies neither count nor leave the database. A page of some
-  // types has only the ones from `endsOutside`, whatever their type: among entries of one type, even a
-  // hash would say that there is one. A missing hash would say who wrote it, so `except` leaves out
-  // none of them.
+  // Entries outside the folder are sent as their hashes alone, so their bodies neither count nor leave
+  // the database. A page of some types has only the ones from `endsOutside`, whatever their type: among
+  // entries of one type, even a hash would say that there is one. A missing hash would say who wrote
+  // it, so `except` leaves out none of them.
   private page(link: Scope, { path, type, except, after, limit }: LogQuery) {
     const scope = link.folder === null ? '' : `${link.folder}/`
     const about = link.task ? this.about(link.task, link) : null
@@ -1472,42 +1569,34 @@ export class Workspace extends DurableObject<Env> {
         : []),
       ...(except ? [except, scope.length, scope] : []),
     ]
-    const sizes = this.sql
-      .exec<{ seq: number; bytes: number }>(
-        `SELECT seq, CASE WHEN substr(path, 1, ?) = ? THEN COALESCE(octet_length(body), 0) ELSE 0 END
-                AS bytes
-         FROM entries WHERE seq > ? ${only} ORDER BY seq LIMIT ?`,
-        scope.length,
-        scope,
-        after,
-        ...asked,
-        limit,
-      )
-      .toArray()
-    const fit = fitting(
-      sizes.map((row) => row.bytes),
+    // Rows are read one by one, so only the first that doesn't fit is read for nothing.
+    const rows = this.sql.exec<Entry>(
+      `SELECT seq, at, path, type, author, ref,
+              CASE WHEN substr(path, 1, ?) = ? THEN body END AS body,
+              version, content_hash AS contentHash, prev, hash
+       FROM entries WHERE seq > ? ${only} ORDER BY seq LIMIT ?`,
+      scope.length,
+      scope,
+      after,
+      ...asked,
       limit,
-      LIMITS.pageBytes,
     )
-    const last = sizes[fit - 1]?.seq ?? after
-    const rows = this.sql
-      .exec<Entry>(
-        `SELECT seq, at, path, type, author, ref,
-                CASE WHEN substr(path, 1, ?) = ? THEN body END AS body,
-                version, content_hash AS contentHash, prev, hash
-         FROM entries WHERE seq > ? AND seq <= ? ${only} ORDER BY seq`,
-        scope.length,
-        scope,
-        after,
-        last,
-        ...asked,
-      )
-      .toArray()
+    const entries: LogItem[] = []
+    let last = after
+    let bytes = 0
+    let cut = false
+    for (const row of rows) {
+      bytes += utf8Bytes(row.body ?? '')
+      cut = entries.length > 0 && bytes > LIMITS.pageBytes
+      if (cut) break
+      entries.push(visible(row, link))
+      last = row.seq
+    }
     const head = this.headFor(link)
     // A page that ended before its limit and budget has seen everything up to the head, even
     // entries the filters skipped.
-    const cursor = fit === sizes.length && fit < limit ? Math.max(after, head.seq) : last
-    return { entries: rows.map((row) => visible(row, link)), cursor, head }
+    const cursor = cut || entries.length === limit ? last : Math.max(after, head.seq)
+    return { entries, cursor, head }
   }
 
   readLog(auth: Auth, query: LogQuery): Result<LogPage> {
@@ -1719,10 +1808,13 @@ export class Workspace extends DurableObject<Env> {
       return
     }
     const head = this.head().seq
-    const tasks = this.liveFiles().flatMap(({ path }) => {
+    // A task that was finished by the last look has no news, so it's only counted.
+    const files = this.liveFiles().map(({ path }) => {
       const { since } = this.fileState(path, head) ?? { since: 0 }
-      const all = this.turned(path, { since, upto: head, bodyChars: SUMMARY_CHARS })
-      return all.map((task) => ({ ...task, path }))
+      const { left, done, cancelled } = this.tally(path, { since, upto: head })
+      const only = [...left, ...this.ended(path, { since: Math.max(since, look.seen), upto: head })]
+      const tasks = this.turned(path, { since, upto: head, bodyChars: SUMMARY_CHARS, only })
+      return { path, tasks, total: left.length + done + cancelled }
     })
     // Nothing here reads `at` since the log alone says where a task stands. The code from before that
     // does, should a deploy be taken back.
@@ -1731,9 +1823,11 @@ export class Workspace extends DurableObject<Env> {
 
     await Promise.all(
       subscriptions.map(async ({ endpoint, p256dh, auth, folder }) => {
+        const seen = files.filter(({ path }) => inScope(folder, path))
         const found = news(
-          tasks.filter(({ path }) => inScope(folder, path)),
+          seen.flatMap(({ tasks }) => tasks),
           look.seen,
+          seen.reduce((sum, { total }) => sum + total, 0),
         )
         if (!found) return
         const outcome = await this.push({ endpoint, keys: { p256dh, auth } }, { text: found.text })

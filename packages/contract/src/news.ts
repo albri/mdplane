@@ -15,8 +15,9 @@ export type News = { seq: number; text: string }
 const isHeldUp = ({ status }: Turned) => status === 'stuck' || status === 'waiting'
 
 // What has happened to the tasks since an earlier look, when the log ended at `seen`. The answer
-// carries the entry that brought it about.
-export function news(tasks: Turned[], seen: number): News | null {
+// carries the entry that brought it about. The tasks that were finished by then can be left out, and
+// `total` says how many there are with them.
+export function news(tasks: Turned[], seen: number, total = tasks.length): News | null {
   // First, because only the person watching may be able to help.
   const [stuck, ...others] = tasks.filter((t) => t.status === 'stuck' && t.turn.seq > seen)
   if (stuck) {
@@ -45,7 +46,8 @@ export function news(tasks: Turned[], seen: number): News | null {
       const behind = waiting > 0 ? `, and ${waiting} can't start until then` : ''
       return { seq, text: `The rest is done, but ${those} still stuck${behind}.` }
     }
-    const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
+    const all = total - (tasks.length - now.length)
+    const what = all === 1 ? 'The task' : `The last of ${all} tasks`
     return {
       seq,
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,
