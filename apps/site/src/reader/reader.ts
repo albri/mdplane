@@ -3,7 +3,6 @@
 // escaped by construction.
 import type { Entry, LogItem } from '@mdplane/contract/core'
 import { html, nothing, render, type TemplateResult } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
 import { keyed } from 'lit-html/directives/keyed.js'
 import { clock, dateTime, dayName, heading } from '../dom.ts'
 import {
@@ -418,10 +417,7 @@ export class Reader {
       ${this.side(heading(this.level, 'mdplane', { className: 'visually-hidden' }), nothing, nothing)}
       ${this.main(
         nothing,
-        html`<p
-          class=${classMap({ notice: true, 'is-loading': this.notice === null })}
-          role="status"
-        >
+        html`<p class="notice ${this.notice === null ? 'is-loading' : ''}" role="status">
           ${this.notice ?? 'Loading…'}
         </p>`,
       )}
@@ -474,7 +470,7 @@ export class Reader {
       open: this.detailed,
       toggle: () => this.toggleDetails(),
     })}`
-    return html`<div class=${classMap({ 'rd-frame': true, 'has-thread': task !== null })}>
+    return html`<div class="rd-frame ${task === null ? '' : 'has-thread'}">
         ${this.side(
           html`<div class="rd-title" title=${workspace}>${heading(level, workspace)}</div>
             ${filePicker(model.paths, scope, (next) => this.pick({ scope: next }))}`,

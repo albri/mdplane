@@ -8,6 +8,18 @@ const WIDE = Math.sqrt(1.5)
 const DEEP = Math.SQRT1_2
 const TALL = 1
 
+// Part of the picture, by its sides.
+export type Box = readonly [left: number, top: number, right: number, bottom: number]
+
+export const touches = (a: Box, b: Box): boolean =>
+  a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+export const union = (a: Box, b: Box): Box => [
+  Math.min(a[0], b[0]),
+  Math.min(a[1], b[1]),
+  Math.max(a[2], b[2]),
+  Math.max(a[3], b[3]),
+]
+
 export const REST = Math.PI / 4
 export const QUARTER = Math.PI / 2
 
@@ -26,6 +38,19 @@ export class Camera {
   at(point: Point): Spot {
     const [x, y] = this.flat(point)
     return [x * this.scale + this.x, y * this.scale + this.y]
+  }
+
+  // The part of the picture that holds whatever stands within `far` of a spot, from `low` to `high`,
+  // however the camera has turned. Lines run a little past what they go round.
+  around([x, y]: Spot, far: number, low: number, high: number): Box {
+    const [middle, foot] = this.at([x, y, 0])
+    const [wide, deep] = [far * WIDE * this.scale + 2, far * DEEP * this.scale + 2]
+    return [
+      middle - wide,
+      foot - high * this.scale - deep,
+      middle + wide,
+      foot - low * this.scale + deep,
+    ]
   }
 
   // How near something is to the camera. What's nearer is drawn later.

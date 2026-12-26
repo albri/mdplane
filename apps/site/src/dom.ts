@@ -1,4 +1,4 @@
-import { nothing, type TemplateResult } from 'lit-html'
+import { html, nothing, type TemplateResult } from 'lit-html'
 import {
   Directive,
   directive,
@@ -6,7 +6,6 @@ import {
   PartType,
   type PartInfo,
 } from 'lit-html/directive.js'
-import { html as staticHtml, literal } from 'lit-html/static.js'
 
 // Element lookups check the element's type at runtime instead of asserting it.
 export function $as<T extends Element>(
@@ -61,7 +60,15 @@ export function dayName(timeZone?: string) {
   }
 }
 
-const HEADINGS = [literal`h1`, literal`h2`, literal`h3`, literal`h4`, literal`h5`, literal`h6`]
+type Heading = (content: unknown, id: unknown, name: unknown) => TemplateResult
+const HEADINGS: Heading[] = [
+  (content, id, name) => html`<h1 id=${id} class=${name}>${content}</h1>`,
+  (content, id, name) => html`<h2 id=${id} class=${name}>${content}</h2>`,
+  (content, id, name) => html`<h3 id=${id} class=${name}>${content}</h3>`,
+  (content, id, name) => html`<h4 id=${id} class=${name}>${content}</h4>`,
+  (content, id, name) => html`<h5 id=${id} class=${name}>${content}</h5>`,
+]
+const lowest: Heading = (content, id, name) => html`<h6 id=${id} class=${name}>${content}</h6>`
 
 // A heading at a level chosen at runtime, so a component's outline can nest inside any page's.
 export function heading(
@@ -69,8 +76,7 @@ export function heading(
   content: unknown,
   { id, className }: { id?: string; className?: string } = {},
 ): TemplateResult {
-  const tag = HEADINGS[Math.min(Math.max(level, 1), 6) - 1] ?? literal`h6`
-  return staticHtml`<${tag} id=${id ?? nothing} class=${className ?? nothing}>${content}</${tag}>`
+  return (HEADINGS[Math.max(level, 1) - 1] ?? lowest)(content, id ?? nothing, className ?? nothing)
 }
 
 class CssProps extends Directive {
