@@ -312,7 +312,6 @@ it('a notification calls someone back when the work is done', async ({
   await expect(page.locator('html')).toHaveAttribute('data-notified', /: The task is done\.$/)
 })
 
-// A socket can die without a word, as when a laptop sleeps, and the page then misses what follows.
 it('a stuck task leaves the columns to say what it needs, until someone takes it up', async ({
   page,
   request,

@@ -84,13 +84,13 @@ export const maskedLink = (host: string, tier: string, workspaceId: string): Tem
     ><span class="visually-hidden">, key hidden</span></span
   >`
 
-// Whether the page may call someone back to it, which only a live workspace has reason to.
 // Whoever turned them on is waiting for the first one, and only their device knows if it hid it.
 const firstOne = (push: Push | null | undefined) =>
   push?.state === 'starting'
     ? 'Turning on, which can take half a minute.'
     : "One comes when you turn them on. If you didn't see it, check that this device lets your browser show them."
 
+// Whether the page may call someone back to it, which only a live workspace has reason to.
 function notificationsRow(
   push: Push | null | undefined,
   change: () => void,
