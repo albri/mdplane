@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
 // The tasks as a keyboard and a screen reader find them.
 const listed = (page: Page) => page.getByRole('list', { name: 'Tasks' }).getByRole('button')
 const counts = (page: Page) =>
-  page.getByRole('group', { name: 'Go to the next task that is' }).getByRole('button')
+  page.getByRole('group', { name: 'Show on the board' }).getByRole('button')
 
 test('shows every task, and how many there are of each kind', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Overview' })).toHaveAttribute(
@@ -84,14 +84,33 @@ test('pressing a task in the drawing opens it', async ({ page, isMobile }) => {
   await expect(thread.getByRole('heading')).toHaveText(/Update the API reference/)
 })
 
-test('a count opens the next task of its kind', async ({ page }) => {
-  const { thread } = reader(page)
-  const done = counts(page).filter({ hasText: 'done' })
-  await done.click()
-  const first = await thread.getByRole('heading').textContent()
+test('a count leads to its tasks on the board, and each of those to the next', async ({ page }) => {
+  const { column, show, thread } = reader(page)
+  await counts(page).filter({ hasText: 'done' }).click()
+  const cards = column('done').locator('.card')
+  await expect(cards.first()).toBeFocused()
+  await expect(column('done').getByRole('heading')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: 'Overview' })).toBeInViewport({ ratio: 1 })
+
+  // All of them can be read without going back in between.
+  const tasks = await cards.evaluateAll((els) => els.map((el) => `#${el.dataset.task}`))
+  await page.keyboard.press('Enter')
+  for (const [i, task] of tasks.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await expect(thread.locator('.thread-path')).toContainText(task)
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await expect(thread.locator('.thread-next')).toContainText(`${i + 1} of ${tasks.length}`)
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await thread.getByRole('button', { name: /next task$/ }).click()
+  }
+  await expect(thread.locator('.thread-path')).toContainText(tasks[0] ?? '')
+  await expect(thread).toBeFocused()
+
+  // It was a look at the board, not a choice to open on it next time.
   await page.keyboard.press('Escape')
-  await done.click()
-  await expect(thread.getByRole('heading')).not.toHaveText(first ?? '')
+  await show('Overview')
+  await page.reload()
+  await expect(counts(page).first()).toBeVisible()
 })
 
 test('the drawing turns, and the view is kept for next time', async ({ page }) => {

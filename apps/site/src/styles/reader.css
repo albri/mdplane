@@ -1,6 +1,7 @@
 /* The reader: a sidebar, the board or messages or a brief, and a thread beside them. It lays itself
    out by its own width, not the screen's, so it works as a whole page and inside the landing page.
-   Nothing here scrolls as one: each list has its own scroll, and the frame stays put. */
+   Nothing here scrolls as one: each list has its own scroll, and the frame stays put. Only a reader
+   that is the whole page differs, on a phone (app.css). */
 @layer components {
   .reader {
     container: reader / inline-size;
@@ -1492,6 +1493,7 @@
 
   /* ---------- a task's thread ---------- */
   .thread {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -1508,9 +1510,40 @@
       translate: 24px 0;
     }
   }
+  /* Its title again, for when a phone has scrolled the head away. */
+  .thread-name {
+    display: none;
+  }
+  .thread-tools {
+    position: absolute;
+    z-index: 1;
+    top: 18px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    background: var(--sheet);
+  }
+  /* Which of the tasks in its column this is, and the way to the next. */
+  .thread-next {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 34px;
+    padding: 0 6px 0 10px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .thread-next:hover {
+    background: var(--sunk);
+  }
   .thread-head {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
+    grid-template-columns: 56px minmax(0, 1fr);
     gap: 4px 14px;
     max-height: 40%;
     padding: 18px 14px 18px 24px;
@@ -1521,6 +1554,9 @@
     overflow-wrap: anywhere;
   }
   .thread-head :is(h2, h3, h4) {
+    /* Room for the button beside it. */
+    min-height: 34px;
+    margin-right: 48px;
     padding-bottom: 2px;
     font-size: var(--text-heading);
     font-weight: 650;
@@ -1541,6 +1577,9 @@
   }
   .thread-path {
     color: var(--ink-3);
+  }
+  .thread:has(.thread-next) :is(h2, h3, h4) {
+    margin-right: 120px;
   }
   .thread .feed {
     padding: 0 24px 28px;

@@ -560,6 +560,8 @@ it.describe('a question', () => {
 
     await page.goto(`${shared.append}#${path}`)
     await asks.click()
+    // A phone shows who it's from once someone starts to answer.
+    await form.getByLabel('Your answer').focus()
     await form.getByLabel('From').fill(person)
     await form.getByRole('button', { name: 'Yes' }).click()
     await expect(form.getByRole('alert')).toContainText('That name has a link of its own.')
@@ -1102,13 +1104,26 @@ it('a long log draws only what is near the screen', async ({
   expect(await messages.locator('.rows > li').count()).toBeLessThan(100)
   // Reading back isn't interrupted: what arrives waits behind a button.
   await expect(async () => {
-    await messages.evaluate((el) => el.scrollTo({ top: 0 }))
+    // On a phone it's the page that scrolls.
+    await messages.evaluate((el) => {
+      el.scrollTop = 0
+      document.documentElement.scrollTop = 0
+    })
     await expect(messages.getByRole('button', { name: 'task 1', exact: true })).toBeInViewport({
       timeout: 500,
     })
   }).toPass()
+  const first = messages.getByRole('button', { name: 'task 1', exact: true })
+  const before = await first.boundingBox()
   await post('comment', 101)
-  await expect(page.getByRole('button', { name: '1 new message' })).toBeVisible({ timeout: 3_000 })
+  await expect(page.getByRole('button', { name: '1 new message' })).toBeInViewport({
+    timeout: 3_000,
+  })
+  expect((await first.boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0)
+  // Nor is it lost by looking at something else.
+  await show('Board')
+  await show('Messages')
+  await expect(first).toBeInViewport()
   await page.getByRole('button', { name: '1 new message' }).click()
   await expect(messages.getByText('comment 101', { exact: true })).toBeInViewport()
 })

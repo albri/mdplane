@@ -2,6 +2,7 @@
 // around what's on screen. More are drawn as you scroll towards either end of those, so a log of
 // 10,000 entries costs no more than a short one.
 import { type Row, showsEntry } from './feed.ts'
+import type { Box } from './page.ts'
 
 const PAGE = 80
 const MOST = 240
@@ -13,7 +14,7 @@ const AT_END = 40
 export class Scroller {
   // Whether the panel stays at the newest row as more arrive.
   following = true
-  private box: HTMLElement | null = null
+  private box: Box | undefined
   private from = 0
   private to = 0
   private count = 0
@@ -85,8 +86,8 @@ export class Scroller {
     if (row) this.anchor = { row, top: row.getBoundingClientRect().top }
   }
 
-  // Call after drawing, with the panel if it's there.
-  settle(box: HTMLElement | null): void {
+  // Call after drawing, with what scrolls the panel if it's there.
+  settle(box: Box | undefined): void {
     this.box = box
     if (!box) return
     const row = this.sought === null ? null : box.querySelector(`[data-seq="${this.sought}"]`)

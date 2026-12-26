@@ -3,6 +3,198 @@
   .app .reader {
     height: 100dvh;
   }
+  /* Safari shows this past either end of the page. */
+  :root:has(> .app) {
+    background: var(--ground);
+  }
+
+  /* A phone, where the page itself scrolls. So a swipe that starts anywhere moves what's being read,
+     and the browser can fold its own bars away. What's needed all the way down sticks to an edge. */
+  @media (width < 760px) {
+    :root:has(> .app) {
+      /* The reader puts each view back where it was, which isn't a movement to watch, and keeps the
+         place itself, since Safari didn't before 27. */
+      scroll-behavior: auto;
+      overflow-anchor: none;
+    }
+    .app .reader {
+      height: auto;
+      /* Not hidden, which would make this what things stick to. */
+      overflow: clip;
+    }
+    .app .rd-frame {
+      display: flex;
+      flex-direction: column;
+      height: auto;
+      min-height: 100dvh;
+    }
+    .app .rd-main,
+    .app .rd-view,
+    .app .overview,
+    .app .board,
+    .app .feed,
+    .app .brief {
+      flex: 1 0 auto;
+    }
+    .app .board,
+    .app .feed,
+    .app .brief {
+      overflow: visible;
+      mask-image: none;
+    }
+    .app .rd-side {
+      z-index: 3;
+    }
+    .app .rd-bar {
+      position: sticky;
+      z-index: 2;
+      top: 0;
+      background: var(--ground);
+    }
+    .app .col-head {
+      top: 48px;
+    }
+    .app .col {
+      scroll-margin-top: 48px;
+    }
+    /* Messages open at the newest, too far down to scroll back up for the file and the status. */
+    .app .rd-frame:not(.has-thread):has(.rd-view[data-view='messages']) .rd-side {
+      position: sticky;
+      top: 0;
+      background: var(--ground);
+    }
+    .app .rd-bar:has(+ [data-view='messages']) {
+      top: 50px;
+    }
+    .app .pill {
+      position: sticky;
+      left: auto;
+      align-self: center;
+      /* It takes no room, so nothing moves when it comes and goes. */
+      margin-top: -36px;
+      translate: none;
+    }
+    /* Wherever the page is, since nothing is as urgent. */
+    .app .alarm {
+      position: sticky;
+      z-index: 2;
+      bottom: 10px;
+      order: 1;
+      margin-bottom: 10px;
+    }
+    .app .alarm ~ .rd-view .pill {
+      bottom: 120px;
+    }
+
+    /* An open thread is the page. Its head scrolls away with the text, off the line under it that
+       stays: the title and the buttons. A screen reader still finds the workspace's name and the
+       landmarks. */
+    .app .has-thread .rd-side > :not(.rd-name),
+    .app .has-thread .rd-name > :not(.rd-title),
+    .app .has-thread .rd-main > * {
+      display: none;
+    }
+    .app .has-thread .rd-side {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .app .has-thread .rd-main {
+      flex: none;
+    }
+    .app .thread {
+      position: relative;
+      flex: 1 0 auto;
+      overflow: visible;
+    }
+    .app .thread-name {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      display: block;
+      flex: none;
+      height: 48px;
+      padding: 0 120px 0 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--sheet);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+      line-height: 48px;
+    }
+    .app .thread-tools {
+      position: sticky;
+      z-index: 3;
+      top: 0;
+      right: auto;
+      align-self: flex-end;
+      height: 47px;
+      margin: -48px 8px 1px 0;
+      padding-left: 20px;
+      background: linear-gradient(to right, transparent, var(--sheet) 20px);
+    }
+    .app .thread-head {
+      position: relative;
+      z-index: 2;
+      flex: none;
+      grid-template-columns: 44px minmax(0, 1fr);
+      max-height: none;
+      margin-top: -48px;
+      padding: 12px 16px;
+      background: var(--sheet);
+    }
+    .app .thread-head :is(h2, h3, h4) {
+      grid-column: 1 / -1;
+    }
+    .app .thread-head .task-stack {
+      grid-row-start: 2;
+      width: 44px;
+    }
+
+    /* One line until it's touched or has words in it. It says who the answer is from once there's
+       something to send, which "Yes" is from the start. The button is beside the field, so whatever
+       brings the field above the keyboard brings both. */
+    .app .answer {
+      position: sticky;
+      z-index: 2;
+      bottom: 0;
+      align-items: flex-end;
+      padding: 10px 16px;
+    }
+    .app .answer textarea {
+      flex: 1;
+      min-width: 0;
+      max-height: 25vh;
+      padding-block: 8px;
+      resize: none;
+    }
+    .app .answer .btn {
+      height: 42px;
+      min-width: 72px;
+    }
+    .app .answer label,
+    .app .answer .signed {
+      order: -1;
+      flex: 1 0 100%;
+    }
+    .app .answer:not(:focus-within, :has(textarea:not(:placeholder-shown), :invalid)) {
+      & textarea {
+        height: 42px;
+        min-height: 0;
+      }
+      & label,
+      & .signed {
+        flex: 0 0 114px;
+        align-self: center;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      &:not(:has(.btn:enabled)) label,
+      &:not(:has(.btn:enabled)) .signed {
+        display: none;
+      }
+    }
+  }
 
   .note h1 {
     font-size: var(--text-title);
