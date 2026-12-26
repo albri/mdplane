@@ -38,14 +38,6 @@ const YES_OR_NO =
 const WANTS_MORE = /\b(?:or|how|what|when|where|which|who|whose|why)\b/i
 export const takesYes = (question: string) => YES_OR_NO.test(question) && !WANTS_MORE.test(question)
 
-// Someone else can answer while this one is still being written, or have a link with this name on it.
-const problemOf = (error: unknown) => {
-  const status = error instanceof Error && 'status' in error ? error.status : null
-  if (status === 409) return 'Someone else has answered this.'
-  if (status === 422) return 'That name has a link of its own. Open that link, or use another name.'
-  return "Couldn't send it. Check your connection and try again."
-}
-
 // `asked` is the entry it answers, since a task can ask more than once.
 type Draft = { asked: number; text: string; sending: boolean; problem: string }
 
@@ -93,7 +85,7 @@ export class Answers {
         sent()
       } catch (error) {
         draft.sending = false
-        draft.problem = problemOf(error)
+        draft.problem = error instanceof Error ? error.message : String(error)
       }
       this.draw()
     }

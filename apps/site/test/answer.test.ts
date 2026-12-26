@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'vitest'
+import { ApiError, unansweredBecause } from '../src/api.ts'
 import { takesYes } from '../src/reader/answer.ts'
+
+const said = (code: 'not_stuck' | 'task_closed' | 'task_claimed' | 'steps_left') =>
+  unansweredBecause(new ApiError(409, { type: '', title: '', status: 409, code }))
+
+test('only an answer that came too late is put down to someone else', () => {
+  expect(said('not_stuck')).toBe('Someone else has answered this.')
+  expect(said('task_closed')).toBe('Someone else has answered this.')
+  expect(said('task_claimed')).toBe('Someone else has taken this on.')
+  expect(said('steps_left')).toBe("Couldn't send it. Check your connection and try again.")
+})
 
 describe('a question offers Yes', () => {
   test('when yes is an answer to it', () => {

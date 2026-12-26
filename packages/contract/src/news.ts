@@ -4,7 +4,7 @@ import type { Entry, TaskView } from './generated/types.gen.ts'
 import { isPutOff, isUnfinished, questionOf, ranOut, titleOf } from './tasks.ts'
 
 // A task with the entry that put it where it is: the one that added it, the claim that took it, the
-// stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
+// stuck, response, cancel or lapse that ended that claim, or an answer.
 export type Turned = Pick<TaskView, 'seq' | 'status' | 'body' | 'level'> & {
   turn: Pick<Entry, 'seq' | 'type' | 'author' | 'body'>
 }

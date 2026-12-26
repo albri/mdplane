@@ -1325,6 +1325,31 @@ describe('claims and leases', () => {
     await claimed(ws.append, ws.task, 'claude@laptop')
   })
 
+  test('an open question with steps takes one answer, and stays open', async () => {
+    const ws = await withQueue()
+    const post = (type: string, more: object) =>
+      append(ws.append, { path: 'queue.md', type, author: 'Alex', ...more })
+    const body = 'For alex: which region?\n- [ ] Deploy'
+    const { entry } = zAppendResult.parse(await json(await post('task', { body })))
+    const answer = () => post('answer', { ref: entry.seq, body: 'eu-west.' })
+    expect((await answer()).status).toBe(201)
+    expect(await (await call(ws.read)).text()).toContain(`#${entry.seq} open`)
+    expect(await problemCode(await answer())).toBe('not_stuck')
+    await claimed(ws.append, entry.seq, 'codex@ci')
+    const lapse = {
+      path: 'queue.md',
+      type: 'lapse',
+      author: 'lead',
+      ref: entry.seq,
+      body: 'Quiet.',
+    }
+    expect((await append(ws.write, lapse)).status).toBe(201)
+    // The newest turn is the lapse now, but the question has had its answer.
+    expect(await problemCode(await answer())).toBe('not_stuck')
+    await claimed(ws.append, entry.seq, 'claude@laptop')
+    expect(await (await call(`${ws.read}/files/queue.md`)).text()).toContain('eu-west.')
+  })
+
   test('a task with steps is finished only once each one is', async () => {
     const ws = await withQueue()
     const post = (type: string, more: object) =>
