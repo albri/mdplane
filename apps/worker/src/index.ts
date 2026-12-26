@@ -2,12 +2,14 @@ import {
   type Health,
   type HealthCheck,
   type LogPage,
+  renderBrief,
   renderFile,
   renderInstructions,
   renderLog,
   renderSearch,
   renderStart,
   renderTask,
+  renderTaskInstructions,
   type Tier,
   zAppendRequest,
   zCreateLinkRequest,
@@ -343,12 +345,19 @@ app.get(
     ])
     // Only the markdown overview shows tasks.
     const result = await stub.overview(auth, { tasks: type === 'text/markdown', label })
-    return respond(result, ({ workspace, tasks, counts }) => {
+    return respond(result, ({ workspace, tasks, counts, thread }) => {
       const headers = { ETag: `"${workspace.head.hash}"`, Vary: 'Accept' }
       if (type === 'application/json') return c.json(workspace, 200, headers)
-      // The reader is the same page for every link; it reads the key from its own URL.
-      if (type === 'text/html') return htmlPage(c, '/reader', 200)
-      const text = renderInstructions(workspace, tasks, counts, label)
+      // The reader is the same page for every link; it reads the key from its own URL. It draws the
+      // whole log, which a link to one task doesn't get, so a browser shows that one's text.
+      if (type === 'text/html') {
+        return thread
+          ? c.text(renderTaskInstructions(thread), 200, headers)
+          : htmlPage(c, '/reader', 200)
+      }
+      const text = thread
+        ? renderTaskInstructions(thread)
+        : renderInstructions(workspace, tasks, counts, label)
       return c.body(text, 200, { ...headers, 'Content-Type': 'text/markdown; charset=utf-8' })
     })
   }),
@@ -362,11 +371,12 @@ app.get(
     const q = zReadFileQuery.safeParse(query(c))
     if (!q.success) return invalidFrom(q.error)
     const result = await stub.readFile(auth, path.data, q.data)
+    const alone = result.ok && result.alone
     return respond(result, (view) => {
       const headers = { ETag: `"${view.contentHash}"`, Vary: 'Accept' }
       const type = negotiate(c.req.header('Accept'), ['text/markdown', 'application/json'])
       if (type === 'application/json') return c.json(view, 200, headers)
-      return c.body(renderFile(view, auth.tier, q.data.label), 200, {
+      return c.body(alone ? renderBrief(view) : renderFile(view, auth.tier, q.data.label), 200, {
         ...headers,
         'Content-Type': 'text/markdown; charset=utf-8',
       })
@@ -411,11 +421,12 @@ app.get(
     const seq = zSeq.safeParse(integer(c.req.param('seq') ?? ''))
     if (!seq.success) return invalidFrom(seq.error)
     const result = await stub.readTask(auth, seq.data)
+    const alone = result.ok && result.alone
     return respond(result, (thread) => {
       const headers = { ETag: `"${thread.head.hash}"`, Vary: 'Accept' }
       const type = negotiate(c.req.header('Accept'), ['text/markdown', 'application/json'])
       if (type === 'application/json') return c.json(thread, 200, headers)
-      return c.body(renderTask(thread), 200, {
+      return c.body(renderTask(thread, alone), 200, {
         ...headers,
         'Content-Type': 'text/markdown; charset=utf-8',
       })
@@ -613,14 +624,13 @@ app.post(
     if (body instanceof Response) return body
     const parsed = zCreateLinkRequest.safeParse(body.value)
     if (!parsed.success) return invalidFrom(parsed.error)
+    const { tier, folder = null, name = null, task } = parsed.data
     const secret = newSecret()
-    const result = await stub.createLink(auth, {
-      id: newLinkId(),
-      tier: parsed.data.tier,
-      folder: parsed.data.folder ?? null,
-      name: parsed.data.name ?? null,
-      secretHash: await hashSecret(secret),
-    })
+    const request = { id: newLinkId(), tier, folder, name, secretHash: await hashSecret(secret) }
+    const result =
+      task === undefined
+        ? await stub.createLink(auth, request)
+        : await stub.createTaskLink(auth, { ...request, task })
     const { origin } = new URL(c.req.url)
     return respond(result, (link) =>
       c.json({ link, url: linkUrl(origin, link.tier, workspaceId, secret) }, 201),

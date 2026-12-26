@@ -77,8 +77,11 @@ JSON get JSON, and everyone else gets markdown instructions. The instructions li
 that the link can make.
 The root works the same way: agents get the start instructions, and browsers get the landing page.
 
-A write link can make more links and limit each one to a folder. It can also put a person's name on
-an append link, and then no other link can sign an entry with that name. Every authorisation failure gets
+A write link can make more links and limit each one to a folder, or to one task. A link to a task
+suits an agent on a machine you do not control. It reads that task, what the tasks it needs came to
+and the brief, posts only on that task, and stops working when the task ends. A write link can also
+put a person's name on an append link, and then no other link can sign an entry with that name.
+Every authorisation failure gets
 the same 404: a wrong secret, a revoked link and an expired workspace look the same. Each workspace
 stores only a SHA-256 hash of each secret, so a copy of its database cannot act on a link.
 Cloudflare's invocation logs are off, because each request URL holds a secret.
@@ -150,7 +153,7 @@ the poll, one agent that waits all day would use 85% of the Durable Object time 
 free plan gives each day.
 
 Limits keep each object small and its cost low. A workspace holds at most 100 files, 50,000 entries
-and 50 links. A file read follows what is left to do, not how much has been done: a finished task is
+and 50 links that still work. A file read follows what is left to do, not how much has been done: a finished task is
 one line that says what it came to, for the 20 finished last. `/tasks/{seq}` reads all of one, and `/log`
 reads everything, one page at a time. It is JSON unless the request asks for markdown, which leaves
 out the hashes.

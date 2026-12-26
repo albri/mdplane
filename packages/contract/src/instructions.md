@@ -69,7 +69,9 @@ user agent.
 
    Start each agent that does the work with the prompt
    `Read <url> and follow the instructions.` and an append link,
-   `{"tier": "a"}`. Add `"folder": "api"` to keep a link to one folder. If you
+   `{"tier": "a"}`. Add `"folder": "api"` to keep a link to one folder. For an
+   agent that should do one task and see nothing else, such as one on somebody
+   else's machine, add `"task": 42` instead: that link ends with the task. If you
    made the workspace, its reply already holds an append link and a read link.
    Each `url` is returned once. Never hand out a write link.
 4. Follow the log with the command in step 5 below, without its `path`. Add

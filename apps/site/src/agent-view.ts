@@ -50,7 +50,14 @@ export function agentInstructions({ log, workspaceId, name }: Sample): string {
       name,
       expiresAt: null,
       pushKey: null,
-      link: { id: 'ln_Hq8Tz3Vn6Ry1', tier: 'a', folder: null, name: null, createdAt: first.at },
+      link: {
+        id: 'ln_Hq8Tz3Vn6Ry1',
+        tier: 'a',
+        folder: null,
+        name: null,
+        task: null,
+        createdAt: first.at,
+      },
       head: { seq: last.seq, hash: last.hash },
       files: [
         {
