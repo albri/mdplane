@@ -33,7 +33,8 @@ your tool, for example `claude-code/1.0`. Errors are JSON with a `code`. When
    you found as you finish each one. Then finish with one `response` that has your
    `token`. Start its `body` with what the task came to.
 4. If you can't go on, post a `stuck` entry with your `token`, instead of a
-   `response`. Its first line says who can help and what you need:
+   `response`. Its first line says who can help, in at most three words, and what
+   you need:
    `For Alex: can we merge the approved pull requests?` That ends your claim. Wait
    for the `answer`, then claim the task again. Wait the same way while the task is
    `waiting` for others or someone else has claimed it:

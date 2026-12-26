@@ -155,8 +155,8 @@ agent may have stopped.
    those until it's done, which a `comment` alone doesn't prevent. An agent that
    already holds one keeps it, so tell it in a `comment` on that task.
 4. If you can't finish, or can't go on without an answer, post a `stuck` entry
-   with the task's `ref` and your `token`. Its first line names who can help and
-   says what you need, in this form:
+   with the task's `ref` and your `token`. Its first line names who can help, in
+   at most three words, and says what you need, in this form:
    `For Alex: can we merge the approved pull requests?`
    Don't post a `response` for work that failed, or ask in a `comment`, which
    doesn't show that you're waiting. `stuck` ends your claim, so take another

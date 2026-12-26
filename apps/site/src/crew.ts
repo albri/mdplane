@@ -1,7 +1,7 @@
 // Made-up agents doing a made-up job, one entry at a time, for the landing page and /demo. They follow
 // the rules in the instructions agents get: claim, do each step, ask a person and wait, then finish.
 // Nothing leaves the page, and an answer given here goes to them alone.
-import type { Entry } from '@mdplane/contract/core'
+import { type Entry, questionOf } from '@mdplane/contract/core'
 import { type Brief, jobOf, type Work } from './job.ts'
 import { Log } from './log.ts'
 import type { Session, Task } from './model.ts'
@@ -30,8 +30,6 @@ type Job = Work & {
   step: number
   answer: string | null
 }
-
-const personIn = (name: string) => /^For ([^:]+):/.exec(name)?.[1] ?? null
 
 export class Crew {
   private readonly log = new Log('2026-12-01T10:00:00Z')
@@ -91,7 +89,7 @@ export class Crew {
       const job = this.jobs.find(({ seq }) => seq === task.seq)
       if (!job || job.state === 'done') return null
       // A question that's a task of its own is done once it's answered.
-      const own = personIn(job.title) !== null
+      const own = questionOf(job.title) !== null
       job.state = own ? 'done' : 'open'
       job.answer = `${author} said: ${body}`
       return this.post(job, own ? 'response' : 'answer', author, body)
@@ -127,7 +125,7 @@ export class Crew {
     const ready = this.jobs.filter(
       ({ state, needs, title }) =>
         state === 'open' &&
-        personIn(title) === null &&
+        questionOf(title) === null &&
         needs.every((name) => this.byName.get(name)?.state === 'done'),
     )
     const crowd = (path: string) =>
@@ -147,7 +145,7 @@ export class Crew {
       job.state = 'done'
       return this.post(job, 'response', agent, job.result)
     }
-    const person = personIn(step.name)
+    const person = questionOf(step.name)?.who
     if (person && job.answer === null) {
       job.state = 'asking'
       return this.post(job, 'stuck', agent, `For ${person}: ${step.found}`)
