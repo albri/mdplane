@@ -24,13 +24,24 @@ const spec = parse(readFileSync(new URL('../openapi.yaml', import.meta.url), 'ut
 
 type Example = { at: string; schema: string; value: unknown }
 
-// Every `example` sitting next to a `$ref` schema, wherever it is in the spec.
+// Every `example`, or one of several `examples`, sitting next to a `$ref` schema, wherever it is in the spec.
 function examples(node: unknown, at = '#'): Example[] {
   if (!node || typeof node !== 'object') return []
   const found: Example[] = []
-  const { schema, example } = node as { schema?: { $ref?: string }; example?: unknown }
-  if (example !== undefined && schema?.$ref) {
-    found.push({ at, schema: schema.$ref.replace('#/components/schemas/', ''), value: example })
+  const {
+    schema,
+    example,
+    examples: named,
+  } = node as {
+    schema?: { $ref?: string }
+    example?: unknown
+    examples?: Record<string, { value?: unknown }>
+  }
+  if (schema?.$ref) {
+    const values = [example, ...Object.values(named ?? {}).map(({ value }) => value)]
+    for (const value of values.filter((v) => v !== undefined)) {
+      found.push({ at, schema: schema.$ref.replace('#/components/schemas/', ''), value })
+    }
   }
   for (const [key, child] of Object.entries(node)) found.push(...examples(child, `${at}/${key}`))
   return found

@@ -1,5 +1,5 @@
 // Markdown views for agents. JSON clients get the contract's types; these are for reading.
-import { instructions, start } from './generated/instructions.gen.ts'
+import { instructions, start, task as taskInstructions } from './generated/instructions.gen.ts'
 import type {
   Entry,
   FileView,
@@ -38,7 +38,7 @@ function entryLine(entry: Entry): string {
     entry.type === 'write'
       ? `version ${entry.version}`
       : entry.type === 'delete'
-        ? 'deleted the file'
+        ? `deleted ${entry.path}`
         : (entry.body ?? '')
   return `- #${entry.seq} ${time(entry.at)} ${entry.author}, ${entry.type}${about}: ${indent(detail)}`
 }
@@ -129,7 +129,15 @@ export function renderFile(view: FileView, tier: Link['tier']): string {
   ].join('\n')
 }
 
-export const renderTask = ({ path, head, task, entries, omitted }: TaskThread): string =>
+// The brief alone, for a link to one task: `GET $URL` has the task and what was said about it.
+export const renderBrief = ({ path, version, body }: FileView): string =>
+  `${body.trimEnd()}\n\n---\n\nVersion ${version} of ${path}.\n`
+
+// `alone` is for a link to one task, whose log has nothing else in it.
+export const renderTask = (
+  { path, head, task, entries, omitted }: TaskThread,
+  alone = false,
+): string =>
   [
     `## Task in ${path}`,
     '',
@@ -139,13 +147,19 @@ export const renderTask = ({ path, head, task, entries, omitted }: TaskThread): 
     '',
     ...(omitted.entries
       ? [
-          `**Older entries about it are left out.** \`GET $URL/log?path=${path}&after=${task.seq}\` has them, among the others of this file.`,
+          `**Older entries about it are left out.** ${
+            alone
+              ? '`GET $URL/log?after=0` has them all.'
+              : `\`GET $URL/log?path=${path}&after=${task.seq}\` has them, among the others of this file.`
+          }`,
           '',
         ]
       : []),
     entries.length > 0 ? entries.map(entryLine).join('\n') : 'Nothing has been said about it yet.',
     '',
-    `The workspace log is at entry ${head.seq}.`,
+    alone
+      ? `The last entry this link can see is ${head.seq}.`
+      : `The workspace log is at entry ${head.seq}.`,
     '',
   ].join('\n')
 
@@ -205,6 +219,14 @@ export function renderInstructions(
   counts: Record<string, TaskCounts> = {},
 ): string {
   return `${instructions[workspace.link.tier].trimEnd()}\n\n${renderNow(workspace, tasks, counts)}`
+}
+
+// What `GET $URL` returns to an agent whose link is to one task, with its requests as it can send them.
+export function renderTaskInstructions(thread: TaskThread): string {
+  const how = taskInstructions
+    .replaceAll('{{path}}', () => thread.path)
+    .replaceAll('{{task}}', String(thread.task.seq))
+  return `${how.trimEnd()}\n\n${renderTask(thread, true)}`
 }
 
 // What `GET /` returns to an agent that has no link yet, with requests addressed to this server.

@@ -330,6 +330,7 @@ export const zLink = z.strictObject({
     tier: zTier,
     folder: zFolder.nullable(),
     name: zAuthor.nullable(),
+    task: zSeq.nullable(),
     createdAt: z.iso.datetime()
 });
 
@@ -350,7 +351,8 @@ export const zLinkList = z.strictObject({
 export const zCreateLinkRequest = z.strictObject({
     tier: zTier,
     folder: zFolder.optional(),
-    name: zAuthor.optional()
+    name: zAuthor.optional(),
+    task: zSeq.optional()
 });
 
 export const zCreateLinkResult = z.strictObject({

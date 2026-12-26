@@ -52,8 +52,9 @@ import { finder, snippet } from './snippet.ts'
 export type AppendInput = output<typeof zAppendRequest>
 export type Auth = { tier: Tier; secretHash: string }
 export type Failure = Pick<Problem, 'code' | 'status' | 'detail' | 'holder' | 'retryAfterMs'>
+// `alone` marks what a link to one task gets, which is written out differently.
 export type Result<T> =
-  | { ok: true; value: T; created?: boolean; replayed?: boolean }
+  | { ok: true; value: T; created?: boolean; replayed?: boolean; alone?: boolean }
   | { ok: false; problem: Failure }
 
 export type NewLink = {
@@ -61,6 +62,7 @@ export type NewLink = {
   tier: Tier
   folder: string | null
   name: string | null
+  task?: number
   secretHash: string
 }
 export type LogQuery = {
@@ -72,11 +74,12 @@ export type LogQuery = {
 }
 // `tasks` holds each file's unfinished tasks, with only as much of each body as the summary
 // shows, and `counts` tallies all of them. Both are empty when the overview is asked for without
-// tasks.
+// tasks. A link to one task gets that one's `thread` in place of both.
 export type Overview = {
   workspace: WorkspaceView
   tasks: Record<string, TaskView[]>
   counts: Record<string, TaskCounts>
+  thread?: TaskThread
 }
 
 // `polls` is how many long polls may wait at once, and `sockets` how many live connections.
@@ -114,7 +117,7 @@ const fail = <T>(status: number, code: Failure['code'], detail?: string): Result
   ok: false,
   problem: detail ? { status, code, detail } : { status, code },
 })
-const ok = <T>(value: T, extra: { created?: boolean } = {}): Result<T> => ({
+const ok = <T>(value: T, extra: { created?: boolean; alone?: boolean } = {}): Result<T> => ({
   ok: true,
   value,
   ...extra,
@@ -126,7 +129,11 @@ const SUMMARY_CHARS = 240
 // How much of a search result's text its snippet is cut from. A match further into a long body
 // gets a snippet of the body's opening.
 const SNIPPET_SCAN = 32_768
-const LINK = `id, tier, folder, name, created_at AS createdAt`
+// A link to one task is an append link, kept under a tier of its own. Code from before there were any
+// would take an `a` for a link to everything, should a deploy be taken back. No key it accepts has this
+// one, so there it's a link that doesn't work.
+const TASK_TIER = 't'
+const LINK = `id, iif(task IS NULL, tier, 'a') AS tier, folder, name, task, created_at AS createdAt`
 // SQLite uses the index of these only for a query that names them all in the same words.
 const TURNS = `'claim', 'stuck', 'answer', 'response', 'cancel', 'lapse'`
 // The entries that can say more than the list of tasks does, for the index of those. `unsaid` picks
@@ -212,6 +219,8 @@ const MIGRATIONS = [
   // 13: an index that leads to what was said about a file or about one of its tasks, so that a view
   // reads no more than it shows, however much there is.
   `CREATE INDEX entries_that_tell ON entries (path, ref, seq) WHERE ${TELLING};`,
+  // 14: the one task a link is limited to, if any.
+  `ALTER TABLE links ADD COLUMN task INTEGER;`,
 ]
 
 // How long a workspace lasts after the last entry someone writes, or null if it's kept.
@@ -230,7 +239,15 @@ const inScope = (folder: string | null, path: string) =>
 const within = (outer: string | null, inner: string | null) =>
   outer === null || (inner !== null && (inner === outer || inner.startsWith(`${outer}/`)))
 
-const visible = (entry: Entry, folder: string | null): LogItem =>
+// How far a link reaches: a folder or everything, and one task or all of them.
+type Scope = Pick<Link, 'folder' | 'task'>
+
+// All that a link to one task may post.
+const TASK_LINK_TYPES: readonly Entry['type'][] = ['claim', 'comment', 'step', 'stuck', 'response']
+// The entries that can end a task, or take it away with its file.
+const ENDS: readonly Entry['type'][] = ['response', 'cancel', 'delete']
+
+const visible = (entry: Entry, { folder }: Scope): LogItem =>
   inScope(folder, entry.path)
     ? entry
     : { seq: entry.seq, prev: entry.prev, hash: entry.hash, redacted: true }
@@ -259,9 +276,9 @@ type TaskQuery = {
 // whether the newest of that has a place before anything else.
 type About = [ref: number | null, after: number, first: boolean]
 
-type SocketState = { linkId: string; folder: string | null; poll?: Poll }
+type SocketState = Scope & { linkId: string; poll?: Poll }
 type SocketKind = 'live' | 'poll'
-type Waiting = { socket: WebSocket; folder: string | null; poll: Poll }
+type Waiting = { socket: WebSocket; scope: Scope; poll: Poll }
 
 // Time for the Worker to close a poll's socket after its wait is up.
 const POLL_GRACE_MS = 2000
@@ -389,18 +406,34 @@ export class Workspace extends DurableObject<Env> {
     return last?.at ?? null
   }
 
-  // Every way a link can fail to authorise ends in the same NOT_FOUND. A request that comes before
-  // the alarm of a claim that has run out finds the log saying so all the same.
-  private authorize(auth: Auth, tiers: readonly Tier[] = ALL): Link | null {
-    if (!this.created()) return null
+  private alive(): boolean {
+    if (!this.created()) return false
     const { expiresAt } = this.meta()
-    if (expiresAt && Date.now() >= Date.parse(expiresAt)) return null
+    return !expiresAt || Date.now() < Date.parse(expiresAt)
+  }
+
+  // Every way a link can fail to authorise ends in the same NOT_FOUND. A link to one task fails
+  // unless the method says that it serves those, and once the log says that its task is over. A
+  // request that comes before the alarm of a claim that has run out finds the log saying so all the
+  // same.
+  private authorize(
+    auth: Auth,
+    tiers: readonly Tier[] = ALL,
+    servesTaskLinks = false,
+  ): Link | null {
+    if (!this.alive()) return null
     const [link] = this.sql
       .exec<Link>(`SELECT ${LINK} FROM links WHERE secret_hash = ?`, auth.secretHash)
       .toArray()
     if (!link || link.tier !== auth.tier || !tiers.includes(link.tier)) return null
+    if ((link.task !== null && !servesTaskLinks) || !this.works(link)) return null
     this.lapse(Date.now())
     return link
+  }
+
+  // Whether a file is in a link's scope. A link to one task has only the file it's in.
+  private reaches({ folder, task }: Scope, path: string): boolean {
+    return inScope(folder, path) && (task === null || path === this.taskPath(task))
   }
 
   private head(): Head {
@@ -408,6 +441,16 @@ export class Workspace extends DurableObject<Env> {
       .exec<Head>(`SELECT seq, hash FROM entries ORDER BY seq DESC LIMIT 1`)
       .toArray()
     return row ?? { seq: 0, hash: GENESIS }
+  }
+
+  // The newest entry a link can see. For a link to one task that's not the newest there is, which
+  // would say how much goes on elsewhere.
+  private headFor(scope: Scope): Head {
+    if (!scope.task) return this.head()
+    const { sql, args } = this.about(scope.task, scope)
+    return this.sql
+      .exec<Head>(`SELECT seq, hash FROM entries WHERE ${sql} ORDER BY seq DESC LIMIT 1`, ...args)
+      .one()
   }
 
   private seal(content: Omit<EntryContent, 'seq' | 'at'>, text: string | null): Entry {
@@ -449,13 +492,14 @@ export class Workspace extends DurableObject<Env> {
     }
   }
 
-  // Live sockets with the same folder get the same message, so each folder's is serialised once.
+  // Live sockets with the same folder get the same message, so each folder's is serialised once. A
+  // link to one task has none.
   private broadcast(entry: Entry): void {
     const messages = new Map<string | null, string>()
     for (const socket of this.open('live')) {
-      const { folder }: SocketState = socket.deserializeAttachment()
-      const message = messages.get(folder) ?? JSON.stringify(visible(entry, folder))
-      messages.set(folder, message)
+      const scope: SocketState = socket.deserializeAttachment()
+      const message = messages.get(scope.folder) ?? JSON.stringify(visible(entry, scope))
+      messages.set(scope.folder, message)
       socket.send(message)
     }
     for (const waiting of this.waiting()) this.answer(waiting, entry)
@@ -463,29 +507,38 @@ export class Workspace extends DurableObject<Env> {
 
   // Each poll gets the page it would read now: the entry if it is one the poll waits for, or else
   // no entries and the new head. The Worker answers with the first page that has an entry, or
-  // the last one when the wait is up.
-  private answer({ socket, folder, poll }: Waiting, entry: Entry): void {
-    const wanted = this.wants(folder, poll, entry)
-    const page: LogPage = {
-      entries: wanted ? [visible(entry, folder)] : [],
-      cursor: Math.max(poll.after, entry.seq),
-      head: { seq: entry.seq, hash: entry.hash },
+  // the last one when the wait is up. A link to one task isn't told of the entries it can't see. If
+  // its task is over and the poll has no answer, the Worker finds that the link has gone too.
+  private answer({ socket, scope, poll }: Waiting, entry: Entry): void {
+    const seen =
+      !scope.task ||
+      entry.ref === scope.task ||
+      (ENDS.includes(entry.type) && this.endings(scope).some(({ seq }) => seq === entry.seq))
+    const wanted = seen && this.wants(scope, poll, entry)
+    if (seen) {
+      const page: LogPage = {
+        entries: wanted ? [visible(entry, scope)] : [],
+        cursor: Math.max(poll.after, entry.seq),
+        head: { seq: entry.seq, hash: entry.hash },
+      }
+      socket.send(JSON.stringify(page))
     }
-    socket.send(JSON.stringify(page))
     if (wanted) socket.close(1000, 'Answered')
+    else if (scope.task && ENDS.includes(entry.type) && !this.unfinished(scope.task)) {
+      this.end(socket, 1008, 'Task is over')
+    }
   }
 
   // Whether `page` would have a new entry for this poll.
-  private wants(folder: string | null, poll: Poll, entry: Entry): boolean {
+  private wants(scope: Scope, poll: Poll, entry: Entry): boolean {
     const { after, path, type, except } = poll
     if (entry.seq <= after || (path && entry.path !== path)) return false
-    if (inScope(folder, entry.path)) {
+    if (!('redacted' in visible(entry, scope))) {
       return entry.author !== except && (!type || type.includes(entry.type))
     }
     if (!type) return true
     // Nothing else ends a task, so most entries don't have to be looked up.
-    const ends = ['response', 'cancel', 'delete'].includes(entry.type)
-    return ends && this.endsOutside(folder).includes(entry.seq)
+    return ENDS.includes(entry.type) && this.endsOutside(scope).includes(entry.seq)
   }
 
   // A socket closed here, after its backlog, a revoke or an answer, stays listed until the other
@@ -500,8 +553,8 @@ export class Workspace extends DurableObject<Env> {
     const now = Date.now()
     const polls: Waiting[] = []
     for (const socket of this.open('poll')) {
-      const { folder, poll }: SocketState = socket.deserializeAttachment()
-      if (poll && now < poll.until) polls.push({ socket, folder, poll })
+      const { poll, ...scope }: SocketState = socket.deserializeAttachment()
+      if (poll && now < poll.until) polls.push({ socket, scope, poll })
       else socket.close(1000, 'Wait is up')
     }
     return polls
@@ -662,9 +715,15 @@ export class Workspace extends DurableObject<Env> {
 
   // Deriving every task's status reads them all, so a format that shows no tasks asks for none.
   overview(auth: Auth, options = { tasks: true }): Result<Overview> {
-    const link = this.authorize(auth)
+    const link = this.authorize(auth, ALL, true)
     if (!link) return { ok: false, problem: NOT_FOUND }
     const meta = this.meta()
+    if (link.task !== null) {
+      const thread = this.thread(link, link.task)
+      if (!thread) return { ok: false, problem: NOT_FOUND }
+      const workspace = { ...meta, link, head: thread.head, files: [], pushKey: null }
+      return ok({ workspace, tasks: {}, counts: {}, thread })
+    }
     const head = this.head()
     const files = this.liveFiles().filter((file) => inScope(link.folder, file.path))
     const workspace = { ...meta, link, head, files, pushKey: pushKey(this.env) }
@@ -687,18 +746,51 @@ export class Workspace extends DurableObject<Env> {
     return ok({ workspace, tasks, counts })
   }
 
+  private bodyOf(contentHash: string): string {
+    return this.sql
+      .exec<{ body: string }>(`SELECT body FROM bodies WHERE content_hash = ?`, contentHash)
+      .one().body
+  }
+
+  // The file of a link's one task, without what it says about others.
+  private readBrief(link: Link, task: number, path: string): Result<FileView> {
+    const thread = this.thread(link, task)
+    const state = this.fileState(path, this.head().seq)
+    if (!thread || !state) return { ok: false, problem: NOT_FOUND }
+    const contentHash = state.write.contentHash ?? ''
+    return ok(
+      {
+        path,
+        at: thread.head.seq,
+        head: thread.head,
+        version: state.write.version ?? 1,
+        contentHash,
+        body: this.bodyOf(contentHash),
+        since: state.since,
+        tasks: [thread.task],
+        entries: thread.entries,
+        omitted: { tasks: 0, entries: thread.omitted.entries },
+      },
+      { alone: true },
+    )
+  }
+
   readFile(auth: Auth, path: string, at?: number): Result<FileView> {
-    const link = this.authorize(auth)
-    if (!link || !inScope(link.folder, path)) return { ok: false, problem: NOT_FOUND }
+    const link = this.authorize(auth, ALL, true)
+    if (!link || !this.reaches(link, path)) return { ok: false, problem: NOT_FOUND }
+    if (link.task !== null) {
+      // An earlier version isn't the brief.
+      return at === undefined
+        ? this.readBrief(link, link.task, path)
+        : { ok: false, problem: NOT_FOUND }
+    }
     const head = this.head()
     const upto = Math.min(at ?? head.seq, head.seq)
     const state = this.fileState(path, upto)
     if (!state) return { ok: false, problem: NOT_FOUND }
     const { write, since } = state
     const contentHash = write.contentHash ?? ''
-    const { body } = this.sql
-      .exec<{ body: string }>(`SELECT body FROM bodies WHERE content_hash = ?`, contentHash)
-      .one()
+    const body = this.bodyOf(contentHash)
     // Statuses and sizes first, then the bodies of only the tasks and entries the view shows.
     // octet_length() reads a body's size without reading the body. The log doesn't say when a claim
     // was due to end, so only a view of now does.
@@ -759,10 +851,23 @@ export class Workspace extends DurableObject<Env> {
 
   // The newest entries about any of these that a view has room for, oldest first, and whether there
   // are more. An index leads to them, and for each one it reads at most one more than a view shows:
-  // that's enough to know that something is left out, and a count would read the whole log.
-  private said(path: string, upto: number, about: About[]): { entries: Entry[]; cut: boolean } {
+  // that's enough to know that something is left out, and a count would read the whole log. `also` are
+  // entries that have a place before any of those.
+  private said(
+    path: string,
+    upto: number,
+    about: About[],
+    also: number[] = [],
+  ): { entries: Entry[]; cut: boolean } {
     const enough = FILE_VIEW_LIMITS.entries + 1
-    const newest = this.sql
+    const first = this.sql
+      .exec<{ seq: number; bytes: number }>(
+        `SELECT seq, COALESCE(octet_length(body), 0) AS bytes FROM entries
+         WHERE seq IN (SELECT value FROM json_each(?)) ORDER BY seq DESC`,
+        JSON.stringify(also),
+      )
+      .toArray()
+    const rest = this.sql
       .exec<{ seq: number; bytes: number }>(
         `SELECT seq, COALESCE(octet_length(body), 0) AS bytes
          FROM json_each(?) AS about CROSS JOIN entries AS said
@@ -782,6 +887,7 @@ export class Workspace extends DurableObject<Env> {
         enough,
       )
       .toArray()
+    const newest = [...first, ...rest]
     const fit = fitting(
       newest.map((row) => row.bytes),
       FILE_VIEW_LIMITS.entries,
@@ -796,22 +902,36 @@ export class Workspace extends DurableObject<Env> {
     return { entries, cut: fit < newest.length }
   }
 
-  readTask(auth: Auth, seq: number): Result<TaskThread> {
-    const link = this.authorize(auth)
-    if (!link) return { ok: false, problem: NOT_FOUND }
+  // A task that a link can see, and what was said about it. A link to that task alone can't read the
+  // ones it needs, so what those came to is here too.
+  private thread(scope: Scope, seq: number): TaskThread | null {
     const path = this.taskPath(seq)
-    if (path === null || !inScope(link.folder, path)) return { ok: false, problem: NOT_FOUND }
-    const head = this.head()
+    if (path === null || !inScope(scope.folder, path)) return null
+    if (scope.task !== null && scope.task !== seq) return null
+    const upto = this.head().seq
     const [task] = this.tasks(path, {
       since: seq - 1,
-      upto: head.seq,
+      upto,
       bodyChars: LIMITS.pageBytes,
       leases: this.leases(),
       only: seq,
     })
-    if (!task) return { ok: false, problem: NOT_FOUND }
-    const { entries, cut } = this.said(path, head.seq, [[seq, seq, true]])
-    return ok({ path, head, task, entries, omitted: { entries: cut } })
+    if (!task) return null
+    const ended = scope.task === null ? [] : this.endings(scope)
+    const { entries, cut } = this.said(
+      path,
+      upto,
+      [[seq, seq, true]],
+      ended.filter((end) => inScope(scope.folder, end.path)).map((end) => end.seq),
+    )
+    return { path, head: this.headFor(scope), task, entries, omitted: { entries: cut } }
+  }
+
+  readTask(auth: Auth, seq: number): Result<TaskThread> {
+    const link = this.authorize(auth, ALL, true)
+    const thread = link && this.thread(link, seq)
+    if (!thread) return { ok: false, problem: NOT_FOUND }
+    return ok(thread, { alone: link.task !== null })
   }
 
   writeFile(
@@ -894,21 +1014,51 @@ export class Workspace extends DurableObject<Env> {
     return ok({ entry })
   }
 
-  append(auth: Auth, request: AppendInput, idempotencyKey: string | null): Result<AppendResult> {
-    const link = this.authorize(auth, ['a', 'w'])
-    if (!link || !inScope(link.folder, request.path)) return { ok: false, problem: NOT_FOUND }
+  private savedAnswer(key: string, now: number) {
+    const [row] = this.sql
+      .exec<{ requestHash: string; response: string }>(
+        `SELECT request_hash AS requestHash, response FROM idempotency
+         WHERE key = ? AND created_at >= ?`,
+        key,
+        now - IDEMPOTENCY_MS,
+      )
+      .toArray()
+    if (!row) return null
+    const answer: SavedAnswer = JSON.parse(row.response)
+    return { requestHash: row.requestHash, answer }
+  }
 
+  private replay({ seq, lease }: SavedAnswer): Result<AppendResult> {
+    const entry = this.sql.exec<Entry>(`SELECT ${ENTRY} FROM entries WHERE seq = ?`, seq).one()
+    return { ok: true, value: { entry, lease }, created: true, replayed: true }
+  }
+
+  append(auth: Auth, request: AppendInput, idempotencyKey: string | null): Result<AppendResult> {
     const now = Date.now()
-    const key = idempotencyKey === null ? null : `${link.id}:${idempotencyKey}`
     const requestHash = sha256(JSON.stringify(request))
+    const link = this.authorize(auth, ['a', 'w'], true)
+    if (!link) {
+      // The response that finishes a link's one task ends the link. An agent that lost the reply sends
+      // it again, and has to hear that it arrived. Only a link to one task keeps answers under its
+      // secret, so one that's there proves the link.
+      const last =
+        idempotencyKey !== null && request.type === 'response' && this.alive()
+          ? this.savedAnswer(`${auth.secretHash}:${idempotencyKey}`, now)
+          : null
+      return auth.tier === 'a' && last?.requestHash === requestHash
+        ? this.replay(last.answer)
+        : { ok: false, problem: NOT_FOUND }
+    }
+    const allowed =
+      link.task === null ||
+      (TASK_LINK_TYPES.includes(request.type) && 'ref' in request && request.ref === link.task)
+    if (!allowed || !this.reaches(link, request.path)) return { ok: false, problem: NOT_FOUND }
+
+    const owner = link.task === null ? link.id : auth.secretHash
+    const key = idempotencyKey === null ? null : `${owner}:${idempotencyKey}`
     if (key) {
       this.sql.exec(`DELETE FROM idempotency WHERE created_at < ?`, now - IDEMPOTENCY_MS)
-      const [prior] = this.sql
-        .exec<{ requestHash: string; response: string }>(
-          `SELECT request_hash AS requestHash, response FROM idempotency WHERE key = ?`,
-          key,
-        )
-        .toArray()
+      const prior = this.savedAnswer(key, now)
       if (prior) {
         if (prior.requestHash !== requestHash) {
           return fail(
@@ -917,11 +1067,7 @@ export class Workspace extends DurableObject<Env> {
             'This Idempotency-Key was used for a different request.',
           )
         }
-        const saved: SavedAnswer = JSON.parse(prior.response)
-        const entry = this.sql
-          .exec<Entry>(`SELECT ${ENTRY} FROM entries WHERE seq = ?`, saved.seq)
-          .one()
-        return { ok: true, value: { entry, lease: saved.lease }, created: true, replayed: true }
+        return this.replay(prior.answer)
       }
     }
     const notTheirs = this.wrongAuthor(link, request.author)
@@ -1173,15 +1319,13 @@ export class Workspace extends DurableObject<Env> {
     return stepsOf(body)[index] ?? ''
   }
 
-  // The entries outside a folder that ended a task which one inside it needs: the response or cancel
-  // that finished it, or the delete that took its file away. Any of them can open the task that
-  // waits, and a link to the folder sees that one stop waiting, so these tell it nothing more.
-  private endsOutside(folder: string | null): number[] {
-    if (folder === null) return []
+  // The entries that ended the tasks which the ones in a link's scope need: the response or cancel
+  // that finished each, or the delete that took its file away.
+  private endings({ folder, task }: Scope): { seq: number; path: string }[] {
     const needed = this.sql
       .exec<{ task: number; tasks: string }>(`SELECT task, tasks FROM needs`)
       .toArray()
-      .filter(({ task }) => inScope(folder, this.taskPath(task) ?? ''))
+      .filter((row) => (task ? row.task === task : inScope(folder, this.taskPath(row.task) ?? '')))
       .flatMap(({ tasks }): number[] => JSON.parse(tasks))
     return this.sql
       .exec<{ seq: number; path: string }>(
@@ -1195,8 +1339,34 @@ export class Workspace extends DurableObject<Env> {
         JSON.stringify(needed),
       )
       .toArray()
-      .filter(({ path }) => !inScope(folder, path))
+  }
+
+  // The ones outside a link's folder. Any of them can open the task that waits, and the link sees that
+  // one stop waiting, so their hashes tell it nothing more.
+  private endsOutside(scope: Scope): number[] {
+    if (scope.folder === null) return []
+    return this.endings(scope)
+      .filter(({ path }) => !inScope(scope.folder, path))
       .map(({ seq }) => seq)
+  }
+
+  // The condition that leaves a link to one task only its own part of the log: the task, what refers
+  // to it and what ended the tasks it needs. Indexes lead to them all.
+  private about(task: number, scope: Scope): { sql: string; args: (string | number | null)[] } {
+    return {
+      sql: `seq IN (
+        SELECT value FROM json_each(?)
+        UNION ALL
+        SELECT seq FROM entries WHERE ref = ? AND type IN (${TURNS})
+        UNION ALL
+        SELECT seq FROM entries WHERE path = ? AND ref = ? AND ${TELLING})`,
+      args: [
+        JSON.stringify([task, ...this.endings(scope).map(({ seq }) => seq)]),
+        task,
+        this.taskPath(task),
+        task,
+      ],
+    }
   }
 
   // A page stops at `limit` entries or LIMITS.pageBytes of their bodies, whichever comes first.
@@ -1205,18 +1375,20 @@ export class Workspace extends DurableObject<Env> {
   // types has only the ones from `endsOutside`, whatever their type: among entries of one type, even a
   // hash would say that there is one. A missing hash would say who wrote it, so `except` leaves out
   // none of them.
-  private page(folder: string | null, { path, type, except, after, limit }: LogQuery) {
-    const scope = folder === null ? '' : `${folder}/`
-    const only = `${path ? 'AND path = ?' : ''} ${
+  private page(link: Scope, { path, type, except, after, limit }: LogQuery) {
+    const scope = link.folder === null ? '' : `${link.folder}/`
+    const about = link.task ? this.about(link.task, link) : null
+    const only = `${about ? `AND ${about.sql}` : ''} ${path ? 'AND path = ?' : ''} ${
       type
         ? `AND (seq IN (SELECT value FROM json_each(?))
              OR (type IN (SELECT value FROM json_each(?)) AND substr(path, 1, ?) = ?))`
         : ''
     } ${except ? 'AND NOT (author = ? AND substr(path, 1, ?) = ?)' : ''}`
     const asked = [
+      ...(about?.args ?? []),
       ...(path ? [path] : []),
       ...(type
-        ? [JSON.stringify(this.endsOutside(folder)), JSON.stringify(type), scope.length, scope]
+        ? [JSON.stringify(this.endsOutside(link)), JSON.stringify(type), scope.length, scope]
         : []),
       ...(except ? [except, scope.length, scope] : []),
     ]
@@ -1251,19 +1423,18 @@ export class Workspace extends DurableObject<Env> {
         ...asked,
       )
       .toArray()
-    const head = this.head()
+    const head = this.headFor(link)
     // A page that ended before its limit and budget has seen everything up to the head, even
     // entries the filters skipped.
     const cursor = fit === sizes.length && fit < limit ? Math.max(after, head.seq) : last
-    return { entries: rows.map((row) => visible(row, folder)), cursor, head }
+    return { entries: rows.map((row) => visible(row, link)), cursor, head }
   }
 
   readLog(auth: Auth, query: LogQuery): Result<LogPage> {
-    const link = this.authorize(auth)
-    if (!link || (query.path && !inScope(link.folder, query.path))) {
+    const link = this.authorize(auth, ALL, true)
+    if (!link || (query.path && !this.reaches(link, query.path)))
       return { ok: false, problem: NOT_FOUND }
-    }
-    return ok(this.page(link.folder, query))
+    return ok(this.page(link, query))
   }
 
   search(
@@ -1301,14 +1472,28 @@ export class Workspace extends DurableObject<Env> {
     })
   }
 
+  private links(): Link[] {
+    return this.sql.exec<Link>(`SELECT ${LINK} FROM links ORDER BY created_at, id`).toArray()
+  }
+
+  // A link to one task works until the log says that the task is over.
+  private works({ task }: Link): boolean {
+    return task === null || this.unfinished(task)
+  }
+
   listLinks(auth: Auth): Result<{ links: Link[] }> {
     const link = this.authorize(auth, ['w'])
     if (!link) return { ok: false, problem: NOT_FOUND }
-    const links = this.sql
-      .exec<Link>(`SELECT ${LINK} FROM links ORDER BY created_at, id`)
-      .toArray()
-      .filter((other) => within(link.folder, other.folder))
+    const links = this.links().filter(
+      (other) => within(link.folder, other.folder) && this.works(other),
+    )
     return ok({ links })
+  }
+
+  // The Worker asks for a link to one task under this name. During a deploy it can be ahead of an
+  // object, and one from before those would ignore `task` and make a link to everything.
+  createTaskLink(auth: Auth, request: NewLink): Result<Link> {
+    return this.createLink(auth, request)
   }
 
   createLink(auth: Auth, request: NewLink): Result<Link> {
@@ -1330,22 +1515,39 @@ export class Workspace extends DurableObject<Env> {
     if (owner) {
       return fail(422, 'invalid_request', `${owner} already has a link. Revoke it to make another.`)
     }
-    const { count } = this.sql.exec<{ count: number }>(`SELECT COUNT(*) AS count FROM links`).one()
-    if (count >= LIMITS.links) {
+    const { id, tier, name, task = null } = request
+    if (task !== null) {
+      // Only an append link can do a task. A person's opens the reader, which needs the whole log.
+      if (tier !== 'a' || name !== null) {
+        return fail(422, 'invalid_request', 'Only an append link without a name can have a task.')
+      }
+      const path = this.taskPath(task)
+      if (path === null || !inScope(folder, path)) {
+        return fail(422, 'invalid_ref', `Entry ${task} is not a task this link can see.`)
+      }
+      if (!this.unfinished(task)) return fail(409, 'task_closed', `Task ${task} is finished.`)
+    }
+    // A link to a task that's over no longer works, so it doesn't count. Dropping those here is enough,
+    // since `authorize` goes by the log.
+    for (const old of this.links().filter((other) => !this.works(other))) {
+      this.sql.exec(`DELETE FROM links WHERE id = ?`, old.id)
+    }
+    if (this.links().length >= LIMITS.links) {
       return fail(409, 'workspace_full', `A workspace has at most ${LIMITS.links} links.`)
     }
     const createdAt = new Date().toISOString()
     this.insertLink({ ...request, folder }, createdAt)
-    const { id, tier, name } = request
-    return ok({ id, tier, folder, name, createdAt }, { created: true })
+    return ok({ id, tier, folder, name, task, createdAt }, { created: true })
   }
 
   revokeLink(auth: Auth, linkId: string): Result<null> {
     const link = this.authorize(auth, ['w'])
     if (!link) return { ok: false, problem: NOT_FOUND }
     if (linkId === link.id) return fail(422, 'invalid_request', 'A link can’t revoke itself.')
-    const [target] = this.sql.exec<Link>(`SELECT ${LINK} FROM links WHERE id = ?`, linkId).toArray()
-    if (!target || !within(link.folder, target.folder)) return { ok: false, problem: NOT_FOUND }
+    const target = this.links().find((other) => other.id === linkId)
+    if (!target || !within(link.folder, target.folder) || !this.works(target)) {
+      return { ok: false, problem: NOT_FOUND }
+    }
     this.sql.exec(`DELETE FROM links WHERE id = ?`, linkId)
     this.sql.exec(`DELETE FROM push WHERE link = ?`, linkId)
     for (const socket of this.ctx.getWebSockets()) {
@@ -1465,11 +1667,13 @@ export class Workspace extends DurableObject<Env> {
   override fetch(request: Request): Response {
     const tier = ALL.find((t) => t === request.headers.get('x-mdplane-tier'))
     const secretHash = request.headers.get('x-mdplane-secret-hash')
-    const link = tier && secretHash ? this.authorize({ tier, secretHash }) : null
-    if (!link) return new Response(null, { status: 404 })
     const url = new URL(request.url)
+    // /live is for the reader. A link to one task can only wait.
+    const waits = url.pathname === '/wait'
+    const link = tier && secretHash ? this.authorize({ tier, secretHash }, ALL, waits) : null
+    if (!link) return new Response(null, { status: 404 })
     const after = Number(url.searchParams.get('after') ?? 0)
-    if (url.pathname === '/wait') {
+    if (waits) {
       return this.wait(link, {
         after,
         path: url.searchParams.get('path') ?? undefined,
@@ -1481,11 +1685,12 @@ export class Workspace extends DurableObject<Env> {
     }
 
     if (this.open('live').length >= LIMITS.sockets) return new Response(null, { status: 429 })
-    const { client, server } = this.accept('live', { linkId: link.id, folder: link.folder })
+    const { id: linkId, folder, task } = link
+    const { client, server } = this.accept('live', { linkId, folder, task })
     // Sent before any new entry can be sealed, so the backlog and the live stream don't overlap.
     // A connection gets at most one page of the log. When there is more, it closes after that
     // page, and the client reconnects from the last entry it has, as after any drop.
-    const backlog = this.page(link.folder, { after, limit: LIMITS.backlog })
+    const backlog = this.page(link, { after, limit: LIMITS.backlog })
     for (const item of backlog.entries) server.send(JSON.stringify(item))
     if (backlog.cursor < backlog.head.seq) {
       this.end(server, MORE_BACKLOG, 'More to send: reconnect with after set to the last entry')
@@ -1497,14 +1702,13 @@ export class Workspace extends DurableObject<Env> {
   // socket while the Worker holds the request, so the object can sleep until an entry arrives.
   // An object that held the request itself would be billed for every second of the wait.
   private wait(link: Link, { limit, ...poll }: Poll & { limit: number }): Response {
-    if (poll.path && !inScope(link.folder, poll.path)) {
-      return new Response(null, { status: 404 })
-    }
-    const page = this.page(link.folder, { ...poll, limit })
+    if (poll.path && !this.reaches(link, poll.path)) return new Response(null, { status: 404 })
+    const page = this.page(link, { ...poll, limit })
     if (page.entries.length > 0) return Response.json(page)
     // Each waiting poll is a socket, and a socket to /live serves any number of readers for less.
     if (this.waiting().length >= LIMITS.polls) return new Response(null, { status: 429 })
-    const { client, server } = this.accept('poll', { linkId: link.id, folder: link.folder, poll })
+    const { id: linkId, folder, task } = link
+    const { client, server } = this.accept('poll', { linkId, folder, task, poll })
     // The page as it stands, which is the answer if nothing arrives.
     server.send(JSON.stringify(page))
     return new Response(null, { status: 101, webSocket: client })
@@ -1539,11 +1743,13 @@ export class Workspace extends DurableObject<Env> {
 
   private insertLink(link: NewLink, createdAt: string): void {
     this.sql.exec(
-      `INSERT INTO links (id, tier, folder, name, secret_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO links (id, tier, folder, name, task, secret_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       link.id,
-      link.tier,
+      link.task === undefined ? link.tier : TASK_TIER,
       link.folder,
       link.name,
+      link.task ?? null,
       link.secretHash,
       createdAt,
     )

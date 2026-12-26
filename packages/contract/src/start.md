@@ -103,6 +103,9 @@ few random characters.
   how.
 - To keep an agent to one folder, give it its own link: `POST $WRITE/links`
   with `{"tier": "a", "folder": "api"}`.
+- For an agent that should do one task and see nothing else, such as one on
+  somebody else's machine, make that `{"tier": "a", "task": 42}`. The link ends
+  with the task.
 
 ## Follow the work
 

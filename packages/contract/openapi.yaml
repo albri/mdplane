@@ -19,6 +19,12 @@ info:
     key, an expired workspace and a missing workspace all return the same
     404.
 
+    An append link can be limited to one task. It reads that task, what was
+    said about it, the entry that finished each task it needs, and the brief
+    of its file. It adds `claim`, `comment`, `step`, `stuck` and `response`
+    entries for that task. Anything else gets the same 404, and so does every
+    request once the task is done or cancelled or its file is deleted.
+
     Errors are `application/problem+json` with a machine-readable `code`.
 
     On mdplane.dev a workspace holds at most 100 files, 50,000 log entries,
@@ -167,6 +173,11 @@ paths:
         this link, ending with what is happening right now. Browsers get the
         reader. `application/json` gets the workspace and its files. Anything
         else gets markdown.
+
+        A link to one task gets instructions for that task, ending with the
+        task and what was said about it. A browser gets the same text, since
+        the reader needs the whole log. As JSON, `files` is empty and
+        `pushKey` is null: `GET $URL/tasks/{seq}` says which file it's in.
       tags: [Workspaces]
       responses:
         '200':
@@ -193,6 +204,7 @@ paths:
                   tier: a
                   folder: null
                   name: null
+                  task: null
                   createdAt: '2026-11-01T09:00:00.000Z'
                 head:
                   seq: 21
@@ -233,6 +245,9 @@ paths:
         fit.
         `GET $URL/tasks/{seq}` reads any task, and
         `GET $URL/log?path={path}&after={since}` reads every entry.
+
+        A link to one task reads only its own file, as it is now, with that
+        task and what was said about it. The markdown is the body alone.
       tags: [Files]
       parameters:
         - $ref: '#/components/parameters/At'
@@ -389,6 +404,10 @@ paths:
         It holds the newest 100, up to 128 KiB of their bodies, and `omitted`
         says whether there are more.
         `Accept: application/json` gets JSON; anything else gets markdown.
+
+        A link to one task also gets the `response` or `cancel` that finished
+        each task it needs, because it can't read those tasks. They have
+        their places first.
       tags: [Files]
       responses:
         '200':
@@ -461,6 +480,11 @@ paths:
         Send `Idempotency-Key` so a retried request is applied once; a replay
         returns the original response with `Idempotent-Replayed: true`. A
         claim that only renews one isn't kept, so a retry renews it again.
+
+        A link to one task adds only a `claim`, `comment`, `step`, `stuck` or
+        `response` with that task's `path` and `ref`. Its `response` ends it.
+        A retry of that `response` with the same `Idempotency-Key` still gets
+        the original reply, and any other request gets the 404.
       tags: [Log]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -547,6 +571,11 @@ paths:
         `except` leaves out what one author wrote. An agent that waits gives
         its own, so that what it posts doesn't end its wait. An entry outside
         the link's folder is there whoever wrote it.
+
+        For a link to one task, the log is the entries about that task and
+        the one that finished each task it needs, and `head` is the newest of
+        those. It gets nothing for the others, not even a hash. When a needed
+        task was outside the link's folder, only that entry's hash is there.
       tags: [Log]
       parameters:
         - $ref: '#/components/parameters/LogPath'
@@ -735,12 +764,18 @@ paths:
       description: |
         A new link for any tier, optionally limited to a folder inside this
         link's own folder. The URL is returned once; only its hash is stored.
-        A workspace has at most 50 links that haven't been revoked.
+        A workspace has at most 50 links that still work.
 
         Give a person an append link with their `name` on it. They can answer
         agents from the reader, and no other link can sign as them while it
         works. Names are matched in any case, and each can be on one link.
         `mdplane` is the workspace's own.
+
+        Give an agent that should see nothing else an append link with a
+        `task`, the `seq` of one that isn't finished. It ends with the task,
+        and then no longer counts towards the 50. It can't have a `name`. A
+        task it needs is outside its reach if it's outside its `folder`,
+        which is this link's own unless you name one inside it.
       tags: [Links]
       requestBody:
         required: true
@@ -759,6 +794,11 @@ paths:
                 value:
                   tier: a
                   folder: release
+              task:
+                summary: For an agent that does one task and sees nothing else
+                value:
+                  tier: a
+                  task: 42
       responses:
         '201':
           description: The link and its URL.
@@ -766,14 +806,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreateLinkResult'
-              example:
-                link:
-                  id: ln_Ty7Kc3Wq9Mz1
-                  tier: a
-                  folder: null
-                  name: Alex
-                  createdAt: '2026-11-01T09:30:00.000Z'
-                url: https://mdplane.dev/a/wk_7Qm2x9Lp4Rt8.Xc5Vb8Nm1Qw4Er7Ty0Ui3Op6As9Df2Gh
+              examples:
+                person:
+                  summary: For the person who follows the work
+                  value:
+                    link:
+                      id: ln_Ty7Kc3Wq9Mz1
+                      tier: a
+                      folder: null
+                      name: Alex
+                      task: null
+                      createdAt: '2026-11-01T09:30:00.000Z'
+                    url: https://mdplane.dev/a/wk_7Qm2x9Lp4Rt8.Xc5Vb8Nm1Qw4Er7Ty0Ui3Op6As9Df2Gh
+                task:
+                  summary: For an agent that does one task and sees nothing else
+                  value:
+                    link:
+                      id: ln_Jd5Rx8Fv2Hn6
+                      tier: a
+                      folder: null
+                      name: null
+                      task: 42
+                      createdAt: '2026-11-01T09:31:00.000Z'
+                    url: https://mdplane.dev/a/wk_7Qm2x9Lp4Rt8.Lm2Kj9Hg4Fd7Sa1Zx6Cv3Bn8Qw5Er0Ty
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':
@@ -950,8 +1005,8 @@ components:
             $ref: '#/components/schemas/Problem'
     NotFound:
       description: |
-        No such workspace, link or file, or the key is wrong. Every case gets
-        the same response.
+        No such workspace, link or file, the key is wrong, or the link doesn't
+        reach that far. Every case gets the same response.
       content:
         application/problem+json:
           schema:
@@ -998,7 +1053,8 @@ components:
     Unprocessable:
       description: |
         `invalid_ref` (the task doesn't exist in that file, or one it needs
-        or blocks isn't in any file this link can see),
+        or blocks, or one to make a link for, isn't in any file this link can
+        see),
         `wrong_author` (the author is the name on another link, or isn't the
         name on this one), `idempotency_key_reused` (the key was used for a different request)
         or `invalid_request` (for example, a step on a task that has none
@@ -1199,13 +1255,13 @@ components:
           $ref: '#/components/schemas/Head'
         files:
           type: array
-          description: Files in the link's folder.
+          description: Files in the link's folder. A link to one task gets none.
           items:
             $ref: '#/components/schemas/FileSummary'
         pushKey:
           description: |
             The key a browser subscribes to push notifications with, or null
-            if this server doesn't send them.
+            if this server doesn't send them or the link is to one task.
           oneOf:
             - $ref: '#/components/schemas/PushKey'
             - type: 'null'
@@ -1702,7 +1758,7 @@ components:
     Link:
       type: object
       additionalProperties: false
-      required: [id, tier, folder, name, createdAt]
+      required: [id, tier, folder, name, task, createdAt]
       properties:
         id:
           $ref: '#/components/schemas/LinkId'
@@ -1717,6 +1773,11 @@ components:
           description: The person the link is for, who signs every entry made with it, or null.
           oneOf:
             - $ref: '#/components/schemas/Author'
+            - type: 'null'
+        task:
+          description: The one task the link is limited to, or null.
+          oneOf:
+            - $ref: '#/components/schemas/Seq'
             - type: 'null'
         createdAt:
           type: string
@@ -1742,6 +1803,11 @@ components:
         name:
           $ref: '#/components/schemas/Author'
           description: Who the link is for. Only an append link can have one.
+        task:
+          $ref: '#/components/schemas/Seq'
+          description: |
+            The one task the link is limited to. Only an append link without
+            a `name` can have one.
     CreateLinkResult:
       type: object
       additionalProperties: false
