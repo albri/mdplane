@@ -33,9 +33,10 @@ jobs:
       - run: pnpm test
 
   # The site in real browsers against `wrangler dev`, on desktops and phones, with axe. One job per
-  # engine, side by side, so each installs only its own browser.
+  # engine, side by side, so each installs only its own browser. WebKit takes the longest, so its
+  # desktop and its phone have a job each.
   browsers:
-    name: e2e (${{ matrix.browser }})
+    name: e2e (${{ matrix.name || matrix.browser }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -44,8 +45,12 @@ jobs:
         include:
           - browser: chromium
             projects: --project=desktop --project=phone
-          - browser: webkit
-            projects: --project=desktop-webkit --project=phone-webkit
+          - name: webkit desktop
+            browser: webkit
+            projects: --project=desktop-webkit
+          - name: webkit phone
+            browser: webkit
+            projects: --project=phone-webkit
           - browser: firefox
             projects: --project=desktop-firefox
     steps:

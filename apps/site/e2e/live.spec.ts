@@ -114,6 +114,41 @@ it('a fragment that does not decode still opens the workspace', async ({ page, s
   await expect(badge(page)).toHaveText('Live')
 })
 
+it('the board follows the order and labels that the lead sets', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  // A card that slides past another covers it for a moment, which axe would find fault with.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const path = named('marked')
+  await files({ [path]: '# Queue' })
+  const [one, two] = [
+    zAppendResult.parse(await (await task(request, shared.append, path, 'One')).json()).entry.seq,
+    zAppendResult.parse(await (await task(request, shared.append, path, 'Two')).json()).entry.seq,
+  ]
+  await task(request, shared.append, path, 'Three')
+  await page.goto(`${shared.read}#${path}`)
+  await expect(waiting(page)).toHaveText(['One', 'Two', 'Three'])
+
+  const mark = (ref: number, data: Record<string, unknown>) =>
+    request.post(`${shared.write}/appends`, {
+      data: { path, type: 'mark', author: 'lead@devbox', ref, ...data },
+    })
+  await mark(one, { level: 'later' })
+  await mark(two, { level: 'first', labels: ['cloud', 'browser'] })
+  const open = reader(page).column('open')
+  await expect(open.locator('.card-title, .cards-part')).toHaveText([
+    'Two',
+    'Three',
+    /For later 1/,
+    'One',
+  ])
+  await expect(open.locator('.card', { hasText: 'Two' })).toContainText('first, cloud, browser')
+  await expectAccessible(page)
+})
+
 it('reconnects after the live socket drops and misses nothing', async ({
   page,
   request,
@@ -312,7 +347,6 @@ it('a notification calls someone back when the work is done', async ({
   await expect(page.locator('html')).toHaveAttribute('data-notified', /: The task is done\.$/)
 })
 
-// A socket can die without a word, as when a laptop sleeps, and the page then misses what follows.
 it('a stuck task leaves the columns to say what it needs, until someone takes it up', async ({
   page,
   request,
@@ -709,6 +743,33 @@ it('a claim is its holder’s for as long as the log has nothing else to say', a
   await page.clock.runFor(60 * 60_000)
   await expect(reader(page).card(entry.seq)).toHaveAttribute('data-status', 'claimed')
   await expect(page.locator('html')).not.toHaveAttribute('data-notified')
+})
+
+it('a claim that someone ends says who did it and why', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('freed')
+  await files({ [path]: '# Queue' })
+  const { entry } = zAppendResult.parse(
+    await (await task(request, shared.append, path, 'Draft the changelog.')).json(),
+  )
+  const about = { path, ref: entry.seq }
+  const claim = { ...about, type: 'claim', author: 'codex@ci', minutes: 120 }
+  expect((await request.post(`${shared.append}/appends`, { data: claim })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const card = reader(page).card(entry.seq)
+  await expect(card).toHaveAttribute('data-status', 'claimed')
+
+  const body = 'Its machine is down.'
+  const lapse = { ...about, type: 'lapse', author: 'lead@devbox', body }
+  expect((await request.post(`${shared.write}/appends`, { data: lapse })).status()).toBe(201)
+  await expect(card).toHaveAttribute('data-status', 'open')
+  await expect(card).toContainText(`lead@devbox: ${body}`)
+  await card.click()
+  await expect(page.locator('.thread-head')).toContainText('freed by lead@devbox at')
 })
 
 it('the menu names the file in view when another arrives before it', async ({

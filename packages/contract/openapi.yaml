@@ -67,6 +67,10 @@ paths:
               description: '`Accept, User-Agent`, since both pick the format.'
               schema:
                 type: string
+            Link:
+              description: Where this contract is, as `service-desc` (RFC 8631).
+              schema:
+                type: string
           content:
             text/markdown:
               schema:
@@ -174,11 +178,19 @@ paths:
         reader. `application/json` gets the workspace and its files. Anything
         else gets markdown.
 
+        The markdown lists each file's unfinished tasks: those at level
+        `first`, then the others, oldest first in each. Those for `later` come
+        after them, apart. With `label` it lists and counts only the tasks that
+        have that label. The other formats list no tasks, so it changes nothing
+        there.
+
         A link to one task gets instructions for that task, ending with the
         task and what was said about it. A browser gets the same text, since
         the reader needs the whole log. As JSON, `files` is empty and
         `pushKey` is null: `GET $URL/tasks/{seq}` says which file it's in.
       tags: [Workspaces]
+      parameters:
+        - $ref: '#/components/parameters/TaskLabel'
       responses:
         '200':
           description: Instructions, the reader, or the workspace as JSON.
@@ -238,7 +250,10 @@ paths:
         where a finished task is one line that says what it came to.
 
         A view holds at most 100 tasks: the 20 that were finished last, and
-        the unfinished ones, oldest first, up to 128 KiB of their bodies. It
+        the unfinished ones, up to 128 KiB of their bodies. Those at level
+        `first` come first and those for `later` last, oldest first in each.
+        Markdown gives one for `later` that nobody holds a line of its own,
+        apart from the rest. The view
         holds at most 100 entries, up to 128 KiB of their bodies, and the
         newest about each of those tasks comes first. So it follows what's
         left to do, not how much has been done. `omitted` says what didn't
@@ -246,11 +261,16 @@ paths:
         `GET $URL/tasks/{seq}` reads any task, and
         `GET $URL/log?path={path}&after={since}` reads every entry.
 
+        With `label`, the view is of the tasks that have that label, and leaves
+        out what was said about the others.
+
         A link to one task reads only its own file, as it is now, with that
-        task and what was said about it. The markdown is the body alone.
+        task and what was said about it, whatever its labels. The markdown is
+        the body alone.
       tags: [Files]
       parameters:
         - $ref: '#/components/parameters/At'
+        - $ref: '#/components/parameters/TaskLabel'
       responses:
         '200':
           description: The file at the requested point in the log.
@@ -287,6 +307,8 @@ paths:
                       done: 0
                       total: 0
                     result: null
+                    level: first
+                    labels: [cloud]
                 entries:
                   - seq: 7
                     at: '2026-11-01T09:06:00.000Z'
@@ -400,7 +422,8 @@ paths:
       description: |
         The task with its current status, and the entries that refer to it,
         whichever file it's in and however long ago it was finished. A claim
-        that says nothing is left out, since the status says who holds it.
+        that says nothing is left out, since the status says who holds it, and
+        so is a `mark`, since the task has its level and labels.
         It holds the newest 100, up to 128 KiB of their bodies, and `omitted`
         says whether there are more.
         `Accept: application/json` gets JSON; anything else gets markdown.
@@ -437,12 +460,20 @@ paths:
       operationId: append
       summary: Add an entry to a file's log
       description: |
-        `task` adds work. `claim` takes a lease on a task (10 minutes on
-        mdplane.dev) and returns a `token`. `comment` posts progress.
+        `task` adds work. `claim` takes a lease on a task and returns a
+        `token`. The lease lasts 10 minutes on mdplane.dev, or as many
+        `minutes` as the claim asks for. `comment` posts progress.
         `step` finishes the next step of a task that has them.
         `stuck` says what an agent needs before it can go on, and ends its
         claim. `answer` gives a stuck task what it needs and opens it again.
-        `response` completes a task. `cancel` withdraws one.
+        `response` completes a task. `cancel` withdraws one. `lapse` ends
+        someone's claim, so that another agent can take the task. `mark` puts a
+        task first or off until later, and labels it. Only a write link can add
+        a `lapse` or a `mark`, and an append link gets a 404.
+
+        A `mark` changes what it names and leaves the other as it was. It can
+        come at any time until the task is finished, whoever holds it, and needs
+        no token. A task for `later` can still be claimed.
 
         An `author` is a label, except for the name on a link. Only that link
         can sign as its name, and it can't sign as anyone else. Any other entry
@@ -472,10 +503,16 @@ paths:
         run out and claims again. When a lease runs out, a `lapse` entry for
         the task says so.
 
-        Each `step` renews the lease for its full length, and so does each
-        `comment` on the task that its holder signs. A claim with the `token`
-        renews it too. Without a `body` that adds nothing to the log, and
-        `entry` in the reply is the claim it renews.
+        Each `step` renews the lease, and so does each `comment` on the task
+        that its holder signs. Then it lasts at least another 10 minutes, and
+        one that already ends later stays as it is. A claim with the `token`
+        does the same, or with `minutes` makes the lease end that long from
+        now. Without a `body` it adds nothing to the log, and `entry` in the
+        reply is the claim it renews.
+
+        After a write link's `lapse`, the token of the claim it ended gets 409
+        `not_claimed`, so a script that still renews that claim can't take the
+        task back. Its agent can claim the task again without the token.
 
         Send `Idempotency-Key` so a retried request is applied once; a replay
         returns the original response with `Idempotent-Replayed: true`. A
@@ -494,12 +531,41 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AppendRequest'
-            example:
-              path: queue.md
-              type: claim
-              author: codex@ci
-              ref: 2
-              body: Taking this. Running the test matrix on Node 22.
+            examples:
+              claim:
+                summary: Take a task for the usual time
+                value:
+                  path: queue.md
+                  type: claim
+                  author: codex@ci
+                  ref: 2
+                  body: Taking this. Running the test matrix on Node 22.
+              longer:
+                summary: Keep a claim for an hour, before a long command
+                value:
+                  path: queue.md
+                  type: claim
+                  author: codex@ci
+                  ref: 2
+                  token: Vq3Lm8Xc1Rt6Nb4Kd9Pw
+                  minutes: 60
+              free:
+                summary: End someone's claim, with a write link
+                value:
+                  path: queue.md
+                  type: lapse
+                  author: lead@devbox
+                  ref: 2
+                  body: The CI machine is down, so anyone can take this.
+              mark:
+                summary: Put a task first and say who it suits
+                value:
+                  path: queue.md
+                  type: mark
+                  author: lead@devbox
+                  ref: 2
+                  level: first
+                  labels: [cloud]
       responses:
         '201':
           description: The new entry, or the claim that this one renews, and the lease for a claim.
@@ -562,15 +628,20 @@ paths:
         a workspace at once; another one gets 429 straight away.
 
         `type` narrows it to some types of entry, and then only those end a
-        wait. With `type=task,stuck,answer,response,cancel,lapse,delete` it
-        answers when a task may have opened, or when only stuck ones may be
-        left, not each time someone comments or claims. Of the entries
+        wait. With `type=task,mark,stuck,answer,response,cancel,lapse,delete`
+        it answers when there may be a task to take, or when only stuck ones or
+        ones for later may be left, not each time someone comments or claims. Of the entries
         outside the link's folder, only those that ended a task which one in
         the folder needs are there, whatever types it asks for.
 
         `except` leaves out what one author wrote. An agent that waits gives
         its own, so that what it posts doesn't end its wait. An entry outside
         the link's folder is there whoever wrote it.
+
+        `Accept: text/markdown` gets markdown; anything else gets JSON, also
+        when it takes both equally, as `*/*` does. The markdown has the lines
+        of a file read, without the hashes. Its first line is the cursor and
+        `head.seq`, `Cursor: 15 of 21`, or else `No entries. Cursor: 21`.
 
         For a link to one task, the log is the entries about that task and
         the one that finished each task it needs, and `head` is the newest of
@@ -598,6 +669,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LogPage'
+              example:
+                entries:
+                  - seq: 14
+                    prev: 9e1c5a7d3b2f8c4e6a0d9b1f7c3e5a2d8b4f6c0e1a9d7b3f5c2e8a4d6b0f1c9e
+                    hash: 4b7a2d9e6c1f8b3a5d0e7c4f9b2a6d1e8c3f5b0a7d4e9c2f6b1a8d3e5c0f7b4a
+                    redacted: true
+                  - seq: 15
+                    at: '2026-11-01T09:20:00.000Z'
+                    path: queue.md
+                    type: response
+                    author: codex@ci
+                    ref: 4
+                    body: |-
+                      CI is green on Node 22.
+                      Two workflow files changed.
+                    version: null
+                    contentHash: null
+                    prev: 4b7a2d9e6c1f8b3a5d0e7c4f9b2a6d1e8c3f5b0a7d4e9c2f6b1a8d3e5c0f7b4a
+                    hash: d20f8b4c6e1a9d3f7b5c0e2a8d6f4b1c9e3a7d5f0b2c8e6a4d1f9b7c3e5a0d2f
+                cursor: 15
+                head:
+                  seq: 21
+                  hash: 1769989f3a4b8c2d0e6f7a1b5c9d3e8f2a6b0c4d8e1f5a9b3c7d2e6f0a4b8c1d
+            text/markdown:
+              schema:
+                type: string
+              example: |
+                Cursor: 15 of 21
+
+                - #14 outside your folder
+                - #15 09:20 UTC codex@ci, response on #4 in queue.md: CI is green on Node 22.
+                  Two workflow files changed.
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':
@@ -612,7 +715,10 @@ paths:
     get:
       operationId: search
       summary: Search bodies and entries
-      description: Full-text search within the link's folder. Matches are marked with `**` in each snippet.
+      description: |
+        Full-text search within the link's folder. Matches are marked with
+        `**` in each snippet. `Accept: text/markdown` gets markdown; anything
+        else gets JSON, also when it takes both equally, as `*/*` does.
       tags: [Files]
       parameters:
         - name: q
@@ -644,6 +750,11 @@ paths:
                   - path: queue.md
                     seq: 15
                     snippet: CI is green on **Node** 22. Two workflow files changed.
+            text/markdown:
+              schema:
+                type: string
+              example: |
+                - #15 in queue.md: CI is green on **Node** 22. Two workflow files changed.
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':
@@ -934,6 +1045,12 @@ components:
       description: Leave out the entries of this author.
       schema:
         $ref: '#/components/schemas/Author'
+    TaskLabel:
+      name: label
+      in: query
+      description: Only the tasks with this label, in any case.
+      schema:
+        $ref: '#/components/schemas/Label'
     At:
       name: at
       in: query
@@ -1017,7 +1134,8 @@ components:
         `holder`), `task_closed` (the task is done or cancelled),
         `task_waiting` (the tasks it needs aren't done), `steps_left` (the
         task has steps that aren't done), `not_stuck` (the task has nothing
-        to answer, perhaps because someone just did) or
+        to answer, perhaps because someone just did), `not_claimed` (there is
+        no claim to end, or the `token` is from one that a write link ended) or
         `workspace_full` (the workspace is at its limit of files, entries,
         links, subscriptions or text).
       content:
@@ -1058,7 +1176,7 @@ components:
         `wrong_author` (the author is the name on another link, or isn't the
         name on this one), `idempotency_key_reused` (the key was used for a different request)
         or `invalid_request` (for example, a step on a task that has none
-        left, a folder outside this link's own,
+        left, a mark that names neither a level nor labels, a folder outside this link's own,
         or a subscription on a server that doesn't send push notifications).
       content:
         application/problem+json:
@@ -1150,6 +1268,22 @@ components:
       type: string
       pattern: '^[A-Za-z0-9]{20}$'
       description: Proves a claim is yours. Only the lease's holder gets it.
+    Level:
+      type: string
+      enum: [first, normal, later]
+      description: |
+        When to take a task: before the others, in its turn, or not until it's
+        moved up. A task is `normal` unless a write link says otherwise.
+    Label:
+      type: string
+      maxLength: 40
+      pattern: '^[^\s,\x00-\x1F\x7F]+$'
+      description: A word without spaces or commas. It means what the lead says it does.
+    Labels:
+      type: array
+      maxItems: 8
+      items:
+        $ref: '#/components/schemas/Label'
     EntryBody:
       type: string
       minLength: 1
@@ -1313,9 +1447,11 @@ components:
           type: array
           maxItems: 100
           description: |
-            The file's tasks, oldest first: the 20 that were done or cancelled
-            last, and the unfinished ones. When those don't all fit in 100
-            tasks and 128 KiB of their bodies, the oldest are here.
+            The file's tasks: the 20 that were done or cancelled last, and the
+            unfinished ones. Those at level `first` come first and those for
+            `later` last, oldest first in each. When the unfinished ones don't
+            all fit in 100 tasks and 128 KiB of their bodies, the first of them
+            are here.
           items:
             $ref: '#/components/schemas/TaskView'
         entries:
@@ -1325,7 +1461,7 @@ components:
             The newest entries of the file's log up to `at` that say what
             `tasks` doesn't, oldest first: at most 100, and at most 128 KiB of
             their bodies. The newest one about each of `tasks` has a place
-            before the others. A `task`, a `claim` without a `body` and
+            before the others. A `task`, a `mark`, a `claim` without a `body` and
             whatever led to a finished task's `result` are never here. What was
             said about it since can be.
           items:
@@ -1361,8 +1497,8 @@ components:
           maxItems: 100
           description: |
             The newest entries that refer to the task, oldest first: at most
-            100, and at most 128 KiB of their bodies. A `claim` without a `body`
-            is never here.
+            100, and at most 128 KiB of their bodies. A `mark` or a `claim`
+            without a `body` is never here.
           items:
             $ref: '#/components/schemas/Entry'
         omitted:
@@ -1437,6 +1573,12 @@ components:
             What a finished task came to: the first line of the `response` or
             `cancel` that ended it, up to 240 characters. When that's a heading
             or a single word, the line after it is here too.
+        level:
+          $ref: '#/components/schemas/Level'
+          description: Left out when it's `normal`.
+        labels:
+          $ref: '#/components/schemas/Labels'
+          description: Left out when there are none.
     WriteResult:
       type: object
       additionalProperties: false
@@ -1455,6 +1597,8 @@ components:
         - $ref: '#/components/schemas/AnswerAppend'
         - $ref: '#/components/schemas/ResponseAppend'
         - $ref: '#/components/schemas/CancelAppend'
+        - $ref: '#/components/schemas/LapseAppend'
+        - $ref: '#/components/schemas/MarkAppend'
       discriminator:
         propertyName: type
         mapping:
@@ -1466,6 +1610,8 @@ components:
           answer: '#/components/schemas/AnswerAppend'
           response: '#/components/schemas/ResponseAppend'
           cancel: '#/components/schemas/CancelAppend'
+          lapse: '#/components/schemas/LapseAppend'
+          mark: '#/components/schemas/MarkAppend'
     TaskAppend:
       type: object
       additionalProperties: false
@@ -1499,6 +1645,13 @@ components:
         token:
           $ref: '#/components/schemas/ClaimToken'
           description: The token from your claim, to renew the lease you hold.
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 180
+          description: |
+            How long the lease lasts from now, if the usual 10 minutes don't
+            fit. Nobody else can take the task until then, even if you stop.
     CommentAppend:
       type: object
       additionalProperties: false
@@ -1604,6 +1757,43 @@ components:
           $ref: '#/components/schemas/Seq'
         body:
           $ref: '#/components/schemas/EntryBody'
+    LapseAppend:
+      type: object
+      additionalProperties: false
+      required: [path, type, author, ref, body]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        type:
+          type: string
+          const: lapse
+        author:
+          $ref: '#/components/schemas/Author'
+        ref:
+          $ref: '#/components/schemas/Seq'
+        body:
+          $ref: '#/components/schemas/EntryBody'
+          description: Why the claim ends, for its holder and whoever takes the task next.
+    MarkAppend:
+      type: object
+      additionalProperties: false
+      required: [path, type, author, ref]
+      description: Names a `level`, `labels` or both. What it leaves out stays as it was.
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        type:
+          type: string
+          const: mark
+        author:
+          $ref: '#/components/schemas/Author'
+        ref:
+          $ref: '#/components/schemas/Seq'
+        level:
+          $ref: '#/components/schemas/Level'
+        labels:
+          $ref: '#/components/schemas/Labels'
+          description: Take the place of the ones it had. An empty list removes them.
     AppendResult:
       type: object
       additionalProperties: false
@@ -1631,7 +1821,8 @@ components:
 
     EntryType:
       type: string
-      enum: [write, delete, task, claim, comment, step, stuck, answer, response, cancel, lapse]
+      enum:
+        [write, delete, task, claim, comment, step, stuck, answer, response, cancel, lapse, mark]
     Entry:
       type: object
       additionalProperties: false
@@ -1641,8 +1832,13 @@ components:
         `version` and `contentHash` instead of a body. `write` and `delete`
         entries are authored by the ID of the link that made them.
 
-        The workspace adds a `lapse` entry itself when a claim runs out, signed
-        `mdplane`. It opens the task again.
+        A `lapse` entry ends a claim and opens its task again. The workspace adds
+        one itself when a claim runs out, signed `mdplane`. Any other is from
+        whoever ended the claim early.
+
+        The `body` of a `mark` entry is written by the workspace, and says all
+        that holds for the task from then on: a line such as `Level: first`, and
+        one such as `Labels: cloud, browser` if it has any.
 
         `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
         JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -1898,6 +2094,7 @@ components:
             - task_waiting
             - steps_left
             - not_stuck
+            - not_claimed
             - invalid_ref
             - wrong_author
             - idempotency_key_reused

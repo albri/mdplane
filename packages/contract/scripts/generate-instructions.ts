@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parse } from 'yaml'
 
-type Schema = { $ref?: string; enum?: string[] }
+type Schema = { $ref?: string; enum?: string[]; default?: unknown; maximum?: number }
 type Parameter = { $ref?: string; name?: string; in?: string; schema?: Schema }
 type Operation = {
   operationId: string
@@ -76,15 +76,24 @@ function parametersOf(item: PathItem, op: Operation): Parameter[] {
 
 const KEYED = '/{tier}/{key}'
 
+// What a request gets for a parameter it leaves out, and the most it may ask for.
+function limits({ name, schema }: Parameter): string[] {
+  const said = [
+    ...(schema?.default === undefined ? [] : [`${JSON.stringify(schema.default)} by default`]),
+    ...(schema?.maximum === undefined ? [] : [`at most ${schema.maximum}`]),
+  ]
+  return said.length ? [`\`${name}\`: ${said.join(', ')}`] : []
+}
+
 // One request as a list item. `link` stands in for the link in keyed paths, and `origin` for the
 // server elsewhere.
 function requestLine(path: string, method: Method, op: Operation, link: string, origin = '') {
-  const query = parametersOf(spec.paths[path] ?? {}, op)
-    .filter((p) => p.in === 'query')
-    .map((p) => `${p.name}={${p.name}}`)
+  const params = parametersOf(spec.paths[path] ?? {}, op).filter((p) => p.in === 'query')
+  const query = params.map((p) => `${p.name}={${p.name}}`)
+  const said = params.flatMap(limits)
   const base = path.startsWith(KEYED) ? `${link}${path.slice(KEYED.length)}` : `${origin}${path}`
   const url = `${base}${query.length ? `?${query.join('&')}` : ''}`
-  return `- \`${method.toUpperCase()} ${url}\`: ${op.summary}.`
+  return `- \`${method.toUpperCase()} ${url}\`: ${op.summary}.${said.length ? ` ${said.join('; ')}.` : ''}`
 }
 
 function operationLines(tier: Tier): string {

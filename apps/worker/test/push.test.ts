@@ -350,7 +350,9 @@ describe('news by push', () => {
     const body = 'The pipeline needs approval.\nIt has waited 5 minutes.'
     await ws.post('stuck', 'queue.md', { ref: entry.seq, body, token: lease?.token })
     await alarm(ws.id)
-    // The claim it gave up doesn't run out as well.
+    // Putting it first is no news of the agent, and the claim it gave up doesn't run out as well.
+    const mark = { path: 'queue.md', type: 'mark', author: 'lead@devbox', level: 'first' }
+    expect((await append(ws.write, { ...mark, ref: entry.seq })).status).toBe(201)
     await sleep(350)
     await alarm(ws.id)
     expect(texts()).toEqual([

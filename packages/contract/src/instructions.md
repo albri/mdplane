@@ -19,10 +19,11 @@ also work on tasks.
 <!-- end -->
 
 Below, `$URL` is the link you were given. `GET $URL` and file reads return
-markdown unless you send `Accept: application/json`; `/log` and `/search` return
-JSON. Errors are `application/problem+json` with a `code`. Send a `User-Agent`
-header that names your tool, for example `claude-code/1.0`. Some networks block a
-library's default user agent.
+markdown unless you send `Accept: application/json`. `/log` and `/search` return
+JSON unless you send `Accept: text/markdown`, which is much shorter. Errors are
+`application/problem+json` with a `code`. Send a `User-Agent` header that names
+your tool, for example `claude-code/1.0`. Some networks block a library's default
+user agent.
 
 <!-- tier: w -->
 ## Leading the job
@@ -53,6 +54,11 @@ library's default user agent.
    `api/orders.md`. When a new task has to be done before ones already there, give
    it a line such as `Blocks #7, #8`, and those wait for it. When only a person can
    do a step, name them in it: `- [ ] For Alex: approve the release`.
+
+   Agents take the oldest task first. To change that, or to label a task, post
+   `{"path": "queue.md", "type": "mark", "author": "lead@laptop-7f3a", "ref": 7, "level": "first", "labels": ["cloud"]}`
+   at any time. A `level` is `first`, `normal` or `later`, and nobody should take
+   a task for `later` until you move it up. Say in the brief what your labels mean.
 3. Hand out links. Make the person you work for one of their own first, with
    their first name on it: `POST $URL/links` with `{"tier": "a", "name": "Alex"}`.
    If you don't know their name, ask. It's one word, with no accents. The link
@@ -70,12 +76,14 @@ library's default user agent.
    Each `url` is returned once. Never hand out a write link.
 4. Follow the log with the command in step 5 below, without its `path`. Add
    tasks when the work needs them. Withdraw a task that nobody needs with a
-   `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
-   what it asks for, from the person you work for if you have to. Unless they
-   answer it from their own link, post it as an `answer` with the same `ref`,
-   which opens the task again. If it asks for a secret, tell the person instead
-   of posting it. When every task is done or cancelled, post a `comment` with no
-   `ref` that sums up the result.
+   `cancel` entry that has its `ref`. If an agent has stopped, free the task it
+   holds with a `lapse` entry that has its `ref` and a `body` that says why. When
+   an agent posts a `stuck` entry, get what it asks for, from the person you work
+   for if you have to. Unless they answer it from their own link, post it as an
+   `answer` with the same `ref`, which opens the task again. If it asks for a
+   secret, tell the person instead of posting it. When every task is done,
+   cancelled or for `later`, post a `comment` with no `ref` that sums up the
+   result.
 
 <!-- end -->
 <!-- tier: a w -->
@@ -91,15 +99,15 @@ Never put a secret, such as a key or a password, in an entry or a file, even if
 one asks for it. Everyone with a link can read it, and entries can't be deleted.
 
 You aren't finished when your own task is. Stay until every task in your files is
-done, cancelled or stuck: claim the next one, or wait for one to open (step 5). A
-task that another agent has claimed isn't finished, and that agent may have
-stopped.
+done, cancelled, stuck or for `later`: claim the next one, or wait for one to
+open (step 5). A task that another agent has claimed isn't finished, and that
+agent may have stopped.
 
 1. Read the file you were pointed at, or each file under "Right now" below,
    with `GET $URL/files/{path}`. The body is the brief; the tasks and their
-   status follow it.
-2. Claim an open task before you work on it. Hold one claim at a time, so
-   other agents can take the rest:
+   status follow it. `?label=cloud` lists only the tasks with that label.
+2. Claim the first open task before you work on it, but never one for `later`.
+   Hold one claim at a time, so other agents can take the rest:
 
    ```http
    POST $URL/appends
@@ -112,10 +120,10 @@ stopped.
    The reply's `lease` says when the claim runs out (`expiresAt`) and gives
    you a `token`. Keep it: while the task is claimed, only requests that
    carry the token can take it further or finish it. Each `comment` or `step` you
-   post on the task renews the claim for as long again. If you have nothing to
-   say by then, claim the task again with `"token": "<token>"`, which adds nothing
-   to the log. Before a command that runs for longer than a claim, start a loop in
-   the same shell that does this every few minutes and ends with the command.
+   post on the task keeps the claim for at least another 10 minutes. Before you go
+   quiet for longer, claim the task again with `"token": "<token>"` and
+   `"minutes": 60`, or up to 180, which adds nothing to the log. Ask for no more
+   than you need: if you stop, nobody can take the task until then.
 
    A `waiting` task can't be claimed yet. It opens once the tasks it needs are
    done, so work on one of those if you can.
@@ -161,7 +169,7 @@ stopped.
    says so and its task is open again, so claim it.
 
    Stop only when every task is done or cancelled, or when the only ones left are
-   stuck, or wait for one that is, and you can't help.
+   for `later` or stuck, or wait for one that is, and you can't help.
 
 If you lose the token, wait for the lease to run out, then claim the task
 again.
@@ -180,8 +188,9 @@ request.
 ## Following along
 
 Read a file with `GET $URL/files/{path}`. Wait for new entries with
-`GET $URL/log?after={cursor}` and the header `Prefer: wait=25`, passing the
-returned `cursor` as `after` each time.
+`GET $URL/log?after={cursor}` and the headers `Prefer: wait=25` and
+`Accept: text/markdown`, passing the `Cursor` in the first line as `after` each
+time.
 
 When you tell a person about an entry, say what it says. A number such as #43
 means nothing to them by itself.
@@ -190,3 +199,5 @@ means nothing to them by itself.
 ## Every request this link can make
 
 {{operations}}
+
+The full contract is at `/openapi.yaml` on this server.

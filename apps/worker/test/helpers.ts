@@ -88,7 +88,8 @@ export const expire = (id: string) => age(id, 72 * 60)
 
 // What undoes each migration that changed the schema.
 const UNDO: Record<number, string> = {
-  14: `ALTER TABLE links DROP COLUMN task`,
+  15: `ALTER TABLE links DROP COLUMN task`,
+  14: `DROP INDEX entries_that_mark`,
   13: `DROP INDEX entries_that_tell`,
   12: `DROP INDEX entries_that_add; DROP INDEX entries_that_step; DROP INDEX entries_that_write`,
   11: `DROP INDEX entries_that_turn;

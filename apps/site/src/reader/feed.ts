@@ -1,6 +1,6 @@
 // What the messages view and a task's thread list: the log's entries as rows, with renewals left
 // out or folded together, and runs from one author joined.
-import type { Entry } from '@mdplane/contract/core'
+import { type Entry, ranOut } from '@mdplane/contract/core'
 import { inScope, type Model, type Task } from '../model.ts'
 
 export type Row = { key: string } & (
@@ -106,7 +106,7 @@ export function feed(
     const key = String(entry.seq)
     if (entry.type === 'write' || entry.type === 'delete') {
       rows.push({ key, kind: 'file', entry })
-    } else if (entry.type === 'lapse') {
+    } else if (ranOut(entry)) {
       rows.push({ key, kind: 'lapse', entry })
     } else if (entry.type !== 'task') {
       rows.push({ key, kind: 'message', entry, joined: carriesOn(last, entry) })
@@ -126,7 +126,7 @@ export function thread(model: Model, task: Task): Row[] {
     const last = rows.at(-1)
     const key = String(entry.seq)
     if (entry.type === 'task') rows.push({ key, kind: 'added', entries: [entry] })
-    else if (entry.type === 'lapse') rows.push({ key, kind: 'lapse', entry })
+    else if (ranOut(entry)) rows.push({ key, kind: 'lapse', entry })
     else if (!model.renewals.has(entry.seq)) {
       rows.push({ key, kind: 'message', entry, joined: carriesOn(last, entry) })
     } else if (last?.kind === 'renewed') last.at = entry.at

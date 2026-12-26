@@ -42,6 +42,20 @@ export type Author = string;
  */
 export type ClaimToken = string;
 
+/**
+ * When to take a task: before the others, in its turn, or not until it's
+ * moved up. A task is `normal` unless a write link says otherwise.
+ *
+ */
+export type Level = 'first' | 'normal' | 'later';
+
+/**
+ * A word without spaces or commas. It means what the lead says it does.
+ */
+export type Label = string;
+
+export type Labels = Array<Label>;
+
 export type EntryBody = string;
 
 /**
@@ -145,9 +159,11 @@ export type FileView = {
      */
     since: number;
     /**
-     * The file's tasks, oldest first: the 20 that were done or cancelled
-     * last, and the unfinished ones. When those don't all fit in 100
-     * tasks and 128 KiB of their bodies, the oldest are here.
+     * The file's tasks: the 20 that were done or cancelled last, and the
+     * unfinished ones. Those at level `first` come first and those for
+     * `later` last, oldest first in each. When the unfinished ones don't
+     * all fit in 100 tasks and 128 KiB of their bodies, the first of them
+     * are here.
      *
      */
     tasks: Array<TaskView>;
@@ -155,7 +171,7 @@ export type FileView = {
      * The newest entries of the file's log up to `at` that say what
      * `tasks` doesn't, oldest first: at most 100, and at most 128 KiB of
      * their bodies. The newest one about each of `tasks` has a place
-     * before the others. A `task`, a `claim` without a `body` and
+     * before the others. A `task`, a `mark`, a `claim` without a `body` and
      * whatever led to a finished task's `result` are never here. What was
      * said about it since can be.
      *
@@ -184,8 +200,8 @@ export type TaskThread = {
     task: TaskView;
     /**
      * The newest entries that refer to the task, oldest first: at most
-     * 100, and at most 128 KiB of their bodies. A `claim` without a `body`
-     * is never here.
+     * 100, and at most 128 KiB of their bodies. A `mark` or a `claim`
+     * without a `body` is never here.
      *
      */
     entries: Array<Entry>;
@@ -249,6 +265,14 @@ export type TaskView = {
      *
      */
     result: string | null;
+    /**
+     * Left out when it's `normal`.
+     */
+    level?: Level;
+    /**
+     * Left out when there are none.
+     */
+    labels?: Labels;
 };
 
 export type WriteResult = {
@@ -271,7 +295,11 @@ export type AppendRequest = ({
     type: 'response';
 } & ResponseAppend) | ({
     type: 'cancel';
-} & CancelAppend);
+} & CancelAppend) | ({
+    type: 'lapse';
+} & LapseAppend) | ({
+    type: 'mark';
+} & MarkAppend);
 
 export type TaskAppend = {
     path: FilePath;
@@ -290,6 +318,12 @@ export type ClaimAppend = {
      * The token from your claim, to renew the lease you hold.
      */
     token?: ClaimToken;
+    /**
+     * How long the lease lasts from now, if the usual 10 minutes don't
+     * fit. Nobody else can take the task until then, even if you stop.
+     *
+     */
+    minutes?: number;
 };
 
 export type CommentAppend = {
@@ -352,6 +386,32 @@ export type CancelAppend = {
     body?: EntryBody;
 };
 
+export type LapseAppend = {
+    path: FilePath;
+    type: 'lapse';
+    author: Author;
+    ref: Seq;
+    /**
+     * Why the claim ends, for its holder and whoever takes the task next.
+     */
+    body: EntryBody;
+};
+
+/**
+ * Names a `level`, `labels` or both. What it leaves out stays as it was.
+ */
+export type MarkAppend = {
+    path: FilePath;
+    type: 'mark';
+    author: Author;
+    ref: Seq;
+    level?: Level;
+    /**
+     * Take the place of the ones it had. An empty list removes them.
+     */
+    labels?: Labels;
+};
+
 export type AppendResult = {
     entry: Entry;
     /**
@@ -366,15 +426,20 @@ export type Lease = {
     token: ClaimToken;
 };
 
-export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'answer' | 'response' | 'cancel' | 'lapse';
+export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'step' | 'stuck' | 'answer' | 'response' | 'cancel' | 'lapse' | 'mark';
 
 /**
  * One change to the workspace. `write` entries carry the new body's
  * `version` and `contentHash` instead of a body. `write` and `delete`
  * entries are authored by the ID of the link that made them.
  *
- * The workspace adds a `lapse` entry itself when a claim runs out, signed
- * `mdplane`. It opens the task again.
+ * A `lapse` entry ends a claim and opens its task again. The workspace adds
+ * one itself when a claim runs out, signed `mdplane`. Any other is from
+ * whoever ended the claim early.
+ *
+ * The `body` of a `mark` entry is written by the workspace, and says all
+ * that holds for the task from then on: a line such as `Level: first`, and
+ * one such as `Labels: cloud, browser` if it has any.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -534,7 +599,7 @@ export type Problem = {
     title: string;
     status: number;
     detail?: string;
-    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'invalid_ref' | 'wrong_author' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
+    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'not_claimed' | 'invalid_ref' | 'wrong_author' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
     holder?: Author;
     /**
      * For `task_claimed`, the milliseconds until the lease runs out. The
@@ -589,6 +654,11 @@ export type LogType = Array<EntryType>;
  * Leave out the entries of this author.
  */
 export type LogExcept = Author;
+
+/**
+ * Only the tasks with this label, in any case.
+ */
+export type TaskLabel = Label;
 
 /**
  * Show the file as it was at this sequence number.
@@ -717,7 +787,12 @@ export type GetWorkspaceData = {
          */
         key: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Only the tasks with this label, in any case.
+         */
+        label?: Label;
+    };
     url: '/{tier}/{key}';
 };
 
@@ -789,7 +864,8 @@ export type DeleteFileErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -843,6 +919,10 @@ export type ReadFileData = {
          * Show the file as it was at this sequence number.
          */
         at?: number;
+        /**
+         * Only the tasks with this label, in any case.
+         */
+        label?: Label;
     };
     url: '/{tier}/{key}/files/{path}';
 };
@@ -923,7 +1003,8 @@ export type WriteFileErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1052,7 +1133,8 @@ export type AppendErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1069,7 +1151,7 @@ export type AppendErrors = {
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
-     * left, a folder outside this link's own,
+     * left, a mark that names neither a level nor labels, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */
@@ -1299,7 +1381,7 @@ export type SubscribeErrors = {
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
-     * left, a folder outside this link's own,
+     * left, a mark that names neither a level nor labels, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */
@@ -1397,7 +1479,8 @@ export type CreateLinkErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1410,7 +1493,7 @@ export type CreateLinkErrors = {
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
-     * left, a folder outside this link's own,
+     * left, a mark that names neither a level nor labels, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */
@@ -1465,7 +1548,7 @@ export type RevokeLinkErrors = {
      * `wrong_author` (the author is the name on another link, or isn't the
      * name on this one), `idempotency_key_reused` (the key was used for a different request)
      * or `invalid_request` (for example, a step on a task that has none
-     * left, a folder outside this link's own,
+     * left, a mark that names neither a level nor labels, a folder outside this link's own,
      * or a subscription on a server that doesn't send push notifications).
      *
      */

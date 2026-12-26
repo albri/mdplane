@@ -17,6 +17,7 @@ import { append, call, createWorkspace, expire, json, ORIGIN, sleep, writeFile }
 const MADE_UP = '/a/wk_AAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
 const me = 'claude@cloud'
 const JSON_ONLY = { headers: { Accept: 'application/json' } }
+const MARKDOWN = { headers: { Accept: 'text/markdown' } }
 
 const postLink = (link: string, request: Record<string, unknown>) =>
   call(`${link}/links`, {
@@ -116,8 +117,15 @@ describe('a link to one task', () => {
     const own = ['claim', 'comment', 'step', 'stuck', 'response']
     const refused = [
       ...posts('api/queue.md', undefined, ['task', 'comment']),
-      ...posts('api/queue.md', 5, ['answer', 'cancel']),
-      ...posts('api/queue.md', 6, [...own, 'answer', 'cancel']),
+      ...posts('api/queue.md', 5, ['answer', 'cancel', 'lapse']),
+      ...posts('api/queue.md', 6, [...own, 'answer', 'cancel', 'lapse']),
+      ...[5, 6].map((ref) => ({
+        path: 'api/queue.md',
+        type: 'mark',
+        author: me,
+        ref,
+        level: 'first',
+      })),
       ...posts('web.md', 4, own),
       ...posts('web.md', 5, own),
     ].map((entry): [string, RequestInit] => [
@@ -144,6 +152,8 @@ describe('a link to one task', () => {
       ['/log?path=web.md'],
       ['/log?path=web.md', { headers: { Prefer: 'wait=5' } }],
       ['/search?q=brief'],
+      ['/search?q=brief', MARKDOWN],
+      ['/log?path=web.md', MARKDOWN],
       ['/live', { headers: { Upgrade: 'websocket' } }],
       ['/push', { method: 'POST', body: JSON.stringify(push) }],
       ['/links'],
@@ -249,6 +259,54 @@ describe('a link to one task', () => {
     expect(await json(await answered)).toMatchObject({
       entries: [{ type: 'answer', body: 'UTC.' }],
     })
+  })
+
+  test('hears of a mark or a lapse only when it is about its own task', async () => {
+    const ws = await withTaskLink()
+    const read = async (path: string, init = MARKDOWN) =>
+      (await call(`${ws.link}${path}`, init)).text()
+    const lead = (type: string, ref: number, more: Record<string, unknown>) =>
+      append(ws.write, { path: 'api/queue.md', type, author: 'lead@devbox', ref, ...more })
+    await ws.post('response', { ref: 2, body: 'Use one table.' })
+    await ws.post('response', { ref: 4, path: 'web.md', body: 'The page is up.' })
+    await ws.mine('claim', { minutes: 60 })
+    await ws.post('claim', { ref: 6, minutes: 60 })
+    const before = await logOf(ws.link)
+    const after = before.cursor
+
+    const quiet = call(`${ws.link}/log?after=${after}`, {
+      headers: { ...MARKDOWN.headers, Prefer: 'wait=1' },
+    })
+    await sleep(50)
+    const theirs = [
+      await lead('mark', 6, { level: 'first', labels: ['PRIVATE'] }),
+      await lead('lapse', 6, { body: 'PRIVATE reason' }),
+    ]
+    expect(theirs.map(({ status }) => status)).toEqual([201, 201])
+    expect(await (await quiet).text()).toBe(`No entries. Cursor: ${after}\n`)
+    expect(await read(`/log?after=${after}`)).toBe(`No entries. Cursor: ${after}\n`)
+    expect(await logOf(ws.link)).toEqual(before)
+
+    const mark = await seqOf(await lead('mark', 5, { level: 'first', labels: ['cloud'] }))
+    const lapse = await seqOf(await lead('lapse', 5, { body: 'Start again.' }))
+    const log = await read(`/log?after=${after}`)
+    expect(log).toMatch(`Cursor: ${lapse} of ${lapse}\n\n- #${mark} `)
+    expect(log).toContain('Start again.')
+    expect(await read('')).toContain('- #5 open, 0 of 1 steps done, first [cloud]: Import orders.')
+
+    // Asking for a label gives away neither who has it nor who doesn't.
+    for (const path of ['', '/files/api/queue.md']) {
+      for (const init of [MARKDOWN, JSON_ONLY]) {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time keeps the failure readable
+        const [plain, labelled] = [
+          await read(path, init),
+          await read(`${path}?label=PRIVATE`, init),
+        ]
+        expect(labelled).toBe(plain)
+        expect(plain).not.toContain('PRIVATE')
+      }
+    }
+    expect(await read('/log')).not.toMatch(/PRIVATE|#6/)
   })
 
   test('reaches no further than the link that made it', async () => {
