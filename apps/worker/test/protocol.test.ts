@@ -219,7 +219,8 @@ describe('the URLs that responses hand out', () => {
       // oxlint-disable-next-line no-await-in-loop -- one client after another
       const served = await asset(target)
       expect(served.status).toBe(200)
-      expect(served.headers.get('Content-Type')).toContain('yaml')
+      // Cloudflare compresses this type, and none of the ones for YAML.
+      expect(served.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
       // oxlint-disable-next-line no-await-in-loop -- one client after another
       expect(await served.text()).toBe(contract)
     }
