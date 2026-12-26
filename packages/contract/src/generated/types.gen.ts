@@ -231,6 +231,9 @@ export type TaskView = {
      * Nobody holds it. An `answer` makes it `open` again, and a claim
      * takes it up again without one.
      *
+     * An `open` task whose first line is a question, as in `For Alex: can
+     * we merge?`, takes one `answer` as well, and stays `open`.
+     *
      */
     status: 'open' | 'waiting' | 'claimed' | 'stuck' | 'done' | 'cancelled';
     /**

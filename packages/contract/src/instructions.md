@@ -169,7 +169,8 @@ agent may have stopped.
    that signs with it from any other gets a 422 with code `wrong_author`.
 
    If you hold no task, ask with a new `task` whose first line has that same
-   form. A `response` answers it.
+   form. A `response` answers it. A question with steps takes an `answer`
+   instead, which leaves the steps to whoever claims it.
 5. When there is no task you can start, wait for one to open:
 
    {{wait}}

@@ -465,7 +465,9 @@ paths:
         `minutes` as the claim asks for. `comment` posts progress.
         `step` finishes the next step of a task that has them.
         `stuck` says what an agent needs before it can go on, and ends its
-        claim. `answer` gives a stuck task what it needs and opens it again.
+        claim. `answer` gives a stuck task what it needs and opens it again. An
+        open task whose first line is a question, as in `For Alex: can we
+        merge?`, takes one `answer` too, and stays `open`.
         `response` completes a task. `cancel` withdraws one. `lapse` ends
         someone's claim, so that another agent can take the task. `mark` puts a
         task first or off until later, and labels it. Only a write link can add
@@ -1580,6 +1582,9 @@ components:
             A `stuck` task waits for what its newest `stuck` entry asks for.
             Nobody holds it. An `answer` makes it `open` again, and a claim
             takes it up again without one.
+
+            An `open` task whose first line is a question, as in `For Alex: can
+            we merge?`, takes one `answer` as well, and stays `open`.
         waitingFor:
           type: array
           description: |

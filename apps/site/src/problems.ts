@@ -18,7 +18,7 @@ const ADVICE: Partial<Record<string, string>> = {
   steps_left:
     "The task has a checklist, and some of its steps aren't done. Do the next one, which `detail` names, and post a `step` entry for it. Post the `response` after the last.",
   not_stuck:
-    "An `answer` is for a task that's stuck, and this one isn't. Someone may have just answered it. Read the task, and post a `comment` if you still have something to add.",
+    "An `answer` is for a task that's stuck, or an open question that has had none, and this one is neither. Someone may have just answered it. Read the task, and post a `comment` if you still have something to add.",
   not_claimed:
     'There is no claim for this request to act on. If you sent a `lapse`, nobody holds the task, so there is nothing to end. If you sent a `token`, someone with a write link has ended that claim. Stop renewing it, and read the entry that `detail` names, which says why. To take the task again, claim it without a token.',
   invalid_ref:

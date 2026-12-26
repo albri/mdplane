@@ -304,6 +304,20 @@ describe('a question', () => {
     expect(claimed.map((t) => t.seq)).toEqual([1])
   })
 
+  test('with steps stops asking once answered, and stays quiet after a claim runs out', () => {
+    const rows = entries([
+      [0, 'task', LEAD, { body: 'For alex: which region?\n- [ ] Deploy' }],
+      [1, 'answer', 'Alex', { ...ref(1), body: 'eu-west.' }],
+      [2, 'claim', CODEX, ref(1)],
+      [20, 'lapse', 'mdplane', ref(1)],
+    ])
+    for (const read of [2, 4]) {
+      const { asks, open } = columnsOf(new Model(rows.slice(0, read)).tasks())
+      expect(asks).toEqual([])
+      expect(open.map((t) => t.seq)).toEqual([1])
+    }
+  })
+
   test('from a stuck agent opens its task again once answered', () => {
     const rows = entries([
       [0, 'task', LEAD],

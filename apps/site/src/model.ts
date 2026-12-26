@@ -48,6 +48,7 @@ export type Session = {
   mode: 'recorded' | 'live'
   push?: Push | null
   // Posts someone's answer to what a task asks, when the link can add to the log.
+  // It fails with what to tell them.
   answer?: ((task: Task, author: string, body: string) => Promise<void>) | undefined
   // The name on the link, which is all it can sign as.
   person?: string | null
@@ -63,7 +64,7 @@ export type Task = TaskView & {
   // Everything said about the task, starting with the entry that added it.
   thread: Entry[]
   // The entry that put the task where it is: the one that added it, the claim that took it, the
-  // stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
+  // stuck, response, cancel or lapse that ended that claim, or an answer.
   turn: Entry
   // The newest entry that says something about the work. A renewal only keeps the lease, and a mark
   // only says when to take the task.
@@ -76,9 +77,10 @@ type Heard = Pick<Entry, 'author' | 'at' | 'ref'>
 export type Agent = { name: string; latest: Heard; task: Task | null; asks: Task | null }
 
 // Whether a task can't go on until someone answers: an agent is stuck on it, or it's a question that
-// nobody has taken up.
-export const needsAnswer = ({ status, body }: Task) =>
-  status === 'stuck' || (status === 'open' && questionOf(body) !== null)
+// nobody has taken up or answered. The server takes an answer by the same rule.
+export const needsAnswer = ({ status, body, thread }: Task) =>
+  status === 'stuck' ||
+  (status === 'open' && questionOf(body) !== null && !thread.some(({ type }) => type === 'answer'))
 
 // The entry that asks, and the question in it when it names who should answer.
 export function askedIn({ status, thread, turn }: Task) {

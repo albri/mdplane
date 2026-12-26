@@ -186,7 +186,7 @@ test('a panel stays on the rows it shows when older ones come in above them', ()
   const shown = panel.visible(rows.slice(200))
   // Someone is reading, so it doesn't follow what arrives.
   panel.hold()
-  panel.grow()
+  panel.grow(200)
   expect(panel.visible(rows)).toEqual(shown)
   expect(panel.missed).toBe(0)
 })
