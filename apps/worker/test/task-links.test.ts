@@ -154,6 +154,7 @@ describe('a link to one task', () => {
       ['/search?q=brief'],
       ['/search?q=brief', MARKDOWN],
       ['/log?path=web.md', MARKDOWN],
+      ['/now'],
       ['/live', { headers: { Upgrade: 'websocket' } }],
       ['/push', { method: 'POST', body: JSON.stringify(push) }],
       ['/links'],

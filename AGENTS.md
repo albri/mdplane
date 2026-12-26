@@ -25,7 +25,8 @@ what keeps appends ordered and claims safe without locks.
   hashed URL of a built file. Styles are in `src/styles/`, one cascade layer
   per concern. `src/reader/` is the reader component, rendered with
   lit-html: an overview, a board, a feed of messages and each file's brief, all
-  drawn from the log by `src/model.ts`. The overview is a canvas: `stack.ts`
+  drawn from the log by `src/model.ts`, or by `src/opening.ts` until a long log has
+  loaded. The overview is a canvas: `stack.ts`
   turns a task into a stack with a block for each step, `places.ts` decides
   where it stands and `scene.ts` draws it. The board draws the same stacks as
   SVG with `blocks.ts`. `src/crew.ts` plays the job in `src/job.ts` with made-up

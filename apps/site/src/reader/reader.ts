@@ -3,7 +3,6 @@
 // escaped by construction.
 import type { Entry, LogItem } from '@mdplane/contract/core'
 import { html, nothing, render, type TemplateResult } from 'lit-html'
-import { classMap } from 'lit-html/directives/class-map.js'
 import { keyed } from 'lit-html/directives/keyed.js'
 import { clock, dateTime, dayName, heading } from '../dom.ts'
 import {
@@ -171,7 +170,7 @@ export class Reader {
 
   load(session: Session, scope = ''): void {
     this.session = session
-    this.model = new Model(session.log, { live: session.mode === 'live' })
+    this.model = session.opening ?? new Model(session.log, { live: session.mode === 'live' })
     this.time = clock(session.timeZone)
     this.day = dayName(session.timeZone)
     this.date = dateTime(session.timeZone)
@@ -191,6 +190,21 @@ export class Reader {
     this.show(scope)
     this.draw()
     void this.check.run()
+  }
+
+  // The whole log is here, so what was shown until now gives way to it.
+  complete(log: LogItem[]): void {
+    const { session } = this
+    if (!session) return
+    const last = log.at(-1)?.seq ?? 0
+    session.log = [...log, ...session.log.filter(({ seq }) => seq > last)]
+    session.opening = null
+    this.model = new Model(session.log, { live: true })
+    this.rows.key = ''
+    this.feed.grow()
+    this.talk.grow()
+    this.draw()
+    void this.check?.run()
   }
 
   // The log's next item arrived.
@@ -418,10 +432,7 @@ export class Reader {
       ${this.side(heading(this.level, 'mdplane', { className: 'visually-hidden' }), nothing, nothing)}
       ${this.main(
         nothing,
-        html`<p
-          class=${classMap({ notice: true, 'is-loading': this.notice === null })}
-          role="status"
-        >
+        html`<p class="notice ${this.notice === null ? 'is-loading' : ''}" role="status">
           ${this.notice ?? 'Loading…'}
         </p>`,
       )}
@@ -474,7 +485,7 @@ export class Reader {
       open: this.detailed,
       toggle: () => this.toggleDetails(),
     })}`
-    return html`<div class=${classMap({ 'rd-frame': true, 'has-thread': task !== null })}>
+    return html`<div class="rd-frame ${task === null ? '' : 'has-thread'}">
         ${this.side(
           html`<div class="rd-title" title=${workspace}>${heading(level, workspace)}</div>
             ${filePicker(model.paths, scope, (next) => this.pick({ scope: next }))}`,

@@ -862,6 +862,36 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /{tier}/{key}/now:
+    parameters:
+      - $ref: '#/components/parameters/AnyTier'
+      - $ref: '#/components/parameters/Key'
+    get:
+      operationId: getNow
+      summary: Read what says where the work stands now
+      description: |
+        For the reader, not for agents. A page shows this at once, and reads
+        the whole log after it to check the history. It has every entry since
+        `from`, each unfinished task's whole thread and each file's versions.
+        The other finished tasks have two entries each, cut to their
+        first lines.
+      tags: [Log]
+      x-agents: false
+      responses:
+        '200':
+          description: The entries that matter now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Now'
+        '204':
+          description: |
+            Read the log instead. This would be too much for one reply.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /{tier}/{key}/links:
     parameters:
       - $ref: '#/components/parameters/WriteTier'
@@ -1964,6 +1994,72 @@ components:
             entries to read now.
         head:
           $ref: '#/components/schemas/Head'
+
+    Now:
+      type: object
+      additionalProperties: false
+      required: [head, from, authors, entries, finished]
+      properties:
+        head:
+          $ref: '#/components/schemas/Head'
+        from:
+          type: integer
+          minimum: 0
+          description: No entry after this one is left out.
+        authors:
+          type: array
+          description: |
+            Everyone who has posted, in the order they first did, with when they
+            last did and the task that was about.
+          items:
+            type: object
+            additionalProperties: false
+            required: [author, at, ref]
+            properties:
+              author:
+                $ref: '#/components/schemas/Author'
+              at:
+                type: string
+                format: date-time
+              ref:
+                oneOf:
+                  - $ref: '#/components/schemas/Seq'
+                  - type: 'null'
+        entries:
+          type: array
+          description: Whole entries, oldest first.
+          items:
+            $ref: '#/components/schemas/Entry'
+        finished:
+          type: array
+          description: |
+            The entry that added each other finished task and the one that ended
+            it, oldest first. A task's body has its title, a line for each step
+            and the tasks it needs. The other's says what the task came to.
+          items:
+            type: object
+            additionalProperties: false
+            required: [seq, at, path, type, author, ref, body]
+            properties:
+              seq:
+                $ref: '#/components/schemas/Seq'
+              at:
+                type: string
+                format: date-time
+              path:
+                $ref: '#/components/schemas/FilePath'
+              type:
+                type: string
+                enum: [task, response, cancel]
+              author:
+                $ref: '#/components/schemas/Author'
+              ref:
+                description: The task that ended, or null for the entry that added it.
+                oneOf:
+                  - $ref: '#/components/schemas/Seq'
+                  - type: 'null'
+              body:
+                type: string
 
     SearchResults:
       type: object

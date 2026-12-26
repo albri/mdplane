@@ -518,6 +518,46 @@ export type LogPage = {
     head: Head;
 };
 
+export type Now = {
+    head: Head;
+    /**
+     * No entry after this one is left out.
+     */
+    from: number;
+    /**
+     * Everyone who has posted, in the order they first did, with when they
+     * last did and the task that was about.
+     *
+     */
+    authors: Array<{
+        author: Author;
+        at: string;
+        ref: Seq | null;
+    }>;
+    /**
+     * Whole entries, oldest first.
+     */
+    entries: Array<Entry>;
+    /**
+     * The entry that added each other finished task and the one that ended
+     * it, oldest first. A task's body has its title, a line for each step
+     * and the tasks it needs. The other's says what the task came to.
+     *
+     */
+    finished: Array<{
+        seq: Seq;
+        at: string;
+        path: FilePath;
+        type: 'task' | 'response' | 'cancel';
+        author: Author;
+        /**
+         * The task that ended, or null for the entry that added it.
+         */
+        ref: Seq | null;
+        body: string;
+    }>;
+};
+
 export type SearchResults = {
     results: Array<{
         path: FilePath;
@@ -1421,6 +1461,53 @@ export type SubscribeResponses = {
 };
 
 export type SubscribeResponse = SubscribeResponses[keyof SubscribeResponses];
+
+export type GetNowData = {
+    body?: never;
+    path: {
+        /**
+         * The link's tier. It must match the key.
+         */
+        tier: Tier;
+        /**
+         * The workspace ID and the link's secret, joined by a dot.
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/{tier}/{key}/now';
+};
+
+export type GetNowErrors = {
+    /**
+     * No such workspace, link or file, the key is wrong, or the link doesn't
+     * reach that far. Every case gets the same response.
+     *
+     */
+    404: Problem;
+    /**
+     * Too many requests from this address or link, or too many waiting on
+     * this workspace at once.
+     *
+     */
+    429: Problem;
+};
+
+export type GetNowError = GetNowErrors[keyof GetNowErrors];
+
+export type GetNowResponses = {
+    /**
+     * The entries that matter now.
+     */
+    200: Now;
+    /**
+     * Read the log instead. This would be too much for one reply.
+     *
+     */
+    204: void;
+};
+
+export type GetNowResponse = GetNowResponses[keyof GetNowResponses];
 
 export type ListLinksData = {
     body?: never;

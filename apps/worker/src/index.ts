@@ -502,6 +502,15 @@ const asksForMarkdown = (c: Context<App>) =>
   negotiate(c.req.header('Accept'), ['application/json', 'text/markdown']) === 'text/markdown'
 
 app.get(
+  '/:tier/:key/now',
+  keyed(ALL, async (c, { stub, auth }) =>
+    respond(await stub.now(auth), (now) =>
+      now === null ? c.body(null, 204) : c.json(now, 200, { ETag: `"${now.head.hash}"` }),
+    ),
+  ),
+)
+
+app.get(
   '/:tier/:key/log',
   keyed(ALL, async (c, link) => {
     const q = zReadLogQuery.safeParse(query(c))

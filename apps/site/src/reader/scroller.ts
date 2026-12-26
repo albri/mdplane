@@ -22,6 +22,8 @@ export class Scroller {
   // Whether something on screen is about to open where it is.
   private held = false
   private anchor: { row: Element; top: number } | null = null
+  // Whether the next rows have older ones above these.
+  private grown = false
   // The entry to open at next, by its number.
   private sought: number | null = null
   private readonly draw: () => void
@@ -55,7 +57,19 @@ export class Scroller {
     this.held = true
   }
 
+  // Call when older rows come in above, so the panel stays on the ones it shows.
+  grow(): void {
+    this.grown = true
+  }
+
   visible(rows: Row[]): Row[] {
+    if (this.grown) {
+      this.grown = false
+      const above = rows.length - this.count
+      this.from += above
+      this.to += above
+      this.left += above
+    }
     this.count = rows.length
     const { sought } = this
     const at = sought === null ? -1 : rows.findIndex((row) => showsEntry(row, sought))

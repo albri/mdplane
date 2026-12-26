@@ -373,6 +373,30 @@ export const zLogPage = z.strictObject({
     head: zHead
 });
 
+export const zNow = z.strictObject({
+    head: zHead,
+    from: z.int().gte(0),
+    authors: z.array(z.strictObject({
+        author: zAuthor,
+        at: z.iso.datetime(),
+        ref: zSeq.nullable()
+    })),
+    entries: z.array(zEntry),
+    finished: z.array(z.strictObject({
+        seq: zSeq,
+        at: z.iso.datetime(),
+        path: zFilePath,
+        type: z.enum([
+            'task',
+            'response',
+            'cancel'
+        ]),
+        author: zAuthor,
+        ref: zSeq.nullable(),
+        body: z.string()
+    }))
+});
+
 export const zSearchResults = z.strictObject({
     results: z.array(z.strictObject({
         path: zFilePath,
@@ -719,6 +743,16 @@ export const zSubscribePath = z.object({
  * The browser is subscribed.
  */
 export const zSubscribeResponse = z.void();
+
+export const zGetNowPath = z.object({
+    tier: zTier,
+    key: z.string().regex(/^wk_[A-Za-z0-9]{12}\.[A-Za-z0-9]{32}$/)
+});
+
+export const zGetNowResponse = z.union([
+    zNow,
+    z.void()
+]);
 
 export const zListLinksPath = z.object({
     tier: z.enum(['w']),
