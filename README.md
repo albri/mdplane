@@ -144,7 +144,8 @@ free plan gives each day.
 Limits keep each object small and its cost low. A workspace holds at most 100 files, 50,000 entries
 and 50 links. A file read follows what is left to do, not how much has been done: a finished task is
 one line that says what it came to, for the 20 finished last. `/tasks/{seq}` reads all of one, and `/log`
-reads everything, one page at a time.
+reads everything, one page at a time. It is JSON unless the request asks for markdown, which leaves
+out the hashes.
 
 ### The contract generates the code and the instructions
 

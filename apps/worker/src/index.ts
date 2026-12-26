@@ -4,6 +4,8 @@ import {
   type LogPage,
   renderFile,
   renderInstructions,
+  renderLog,
+  renderSearch,
   renderStart,
   renderTask,
   type Tier,
@@ -473,6 +475,10 @@ function nextPage(socket: WebSocket, ms: number): Promise<LogPage | null> {
   })
 }
 
+// JSON comes first, so whoever sends no Accept, or takes anything, gets what they always did.
+const asksForMarkdown = (c: Context<App>) =>
+  negotiate(c.req.header('Accept'), ['application/json', 'text/markdown']) === 'text/markdown'
+
 app.get(
   '/:tier/:key/log',
   keyed(ALL, async (c, link) => {
@@ -481,11 +487,18 @@ app.get(
     // RFC 7240: a preference that can't be read is ignored, not rejected.
     const asked = Number(/(?:^|[;,]\s*)wait=(\d+)/i.exec(c.req.header('Prefer') ?? '')?.[1] ?? 0)
     const wait = Math.min(asked, MAX_WAIT_SECONDS)
-    const send = (page: LogPage, waited: boolean) =>
-      c.json(page, 200, {
+    const send = (page: LogPage, waited: boolean) => {
+      const headers = {
         ETag: `"${page.head.hash}"`,
+        Vary: 'Accept',
         ...(waited ? { 'Preference-Applied': `wait=${wait}` } : {}),
+      }
+      if (!asksForMarkdown(c)) return c.json(page, 200, headers)
+      return c.body(renderLog(page, q.data.path), 200, {
+        ...headers,
+        'Content-Type': 'text/markdown; charset=utf-8',
       })
+    }
     if (wait <= 0) return respond(await link.stub.readLog(link.auth, q.data), (p) => send(p, false))
 
     const { after, limit, path, type, except } = q.data
@@ -523,7 +536,14 @@ app.get(
     const q = zSearchQuery.safeParse(query(c))
     if (!q.success) return invalidFrom(q.error)
     const result = await stub.search(auth, q.data)
-    return respond(result, (value) => c.json(value))
+    return respond(result, (value) => {
+      const headers = { Vary: 'Accept' }
+      if (!asksForMarkdown(c)) return c.json(value, 200, headers)
+      return c.body(renderSearch(value), 200, {
+        ...headers,
+        'Content-Type': 'text/markdown; charset=utf-8',
+      })
+    })
   }),
 )
 

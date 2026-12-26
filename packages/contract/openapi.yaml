@@ -547,6 +547,11 @@ paths:
         `except` leaves out what one author wrote. An agent that waits gives
         its own, so that what it posts doesn't end its wait. An entry outside
         the link's folder is there whoever wrote it.
+
+        `Accept: text/markdown` gets markdown; anything else gets JSON, also
+        when it takes both equally, as `*/*` does. The markdown has the lines
+        of a file read, without the hashes. Its first line is the cursor and
+        `head.seq`, `Cursor: 15 of 21`, or else `No entries. Cursor: 21`.
       tags: [Log]
       parameters:
         - $ref: '#/components/parameters/LogPath'
@@ -569,6 +574,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LogPage'
+              example:
+                entries:
+                  - seq: 14
+                    prev: 9e1c5a7d3b2f8c4e6a0d9b1f7c3e5a2d8b4f6c0e1a9d7b3f5c2e8a4d6b0f1c9e
+                    hash: 4b7a2d9e6c1f8b3a5d0e7c4f9b2a6d1e8c3f5b0a7d4e9c2f6b1a8d3e5c0f7b4a
+                    redacted: true
+                  - seq: 15
+                    at: '2026-11-01T09:20:00.000Z'
+                    path: queue.md
+                    type: response
+                    author: codex@ci
+                    ref: 4
+                    body: |-
+                      CI is green on Node 22.
+                      Two workflow files changed.
+                    version: null
+                    contentHash: null
+                    prev: 4b7a2d9e6c1f8b3a5d0e7c4f9b2a6d1e8c3f5b0a7d4e9c2f6b1a8d3e5c0f7b4a
+                    hash: d20f8b4c6e1a9d3f7b5c0e2a8d6f4b1c9e3a7d5f0b2c8e6a4d1f9b7c3e5a0d2f
+                cursor: 15
+                head:
+                  seq: 21
+                  hash: 1769989f3a4b8c2d0e6f7a1b5c9d3e8f2a6b0c4d8e1f5a9b3c7d2e6f0a4b8c1d
+            text/markdown:
+              schema:
+                type: string
+              example: |
+                Cursor: 15 of 21
+
+                - #14 outside your folder
+                - #15 09:20 UTC codex@ci, response on #4 in queue.md: CI is green on Node 22.
+                  Two workflow files changed.
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':
@@ -583,7 +620,10 @@ paths:
     get:
       operationId: search
       summary: Search bodies and entries
-      description: Full-text search within the link's folder. Matches are marked with `**` in each snippet.
+      description: |
+        Full-text search within the link's folder. Matches are marked with
+        `**` in each snippet. `Accept: text/markdown` gets markdown; anything
+        else gets JSON, also when it takes both equally, as `*/*` does.
       tags: [Files]
       parameters:
         - name: q
@@ -615,6 +655,11 @@ paths:
                   - path: queue.md
                     seq: 15
                     snippet: CI is green on **Node** 22. Two workflow files changed.
+            text/markdown:
+              schema:
+                type: string
+              example: |
+                - #15 in queue.md: CI is green on **Node** 22. Two workflow files changed.
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '404':

@@ -94,6 +94,11 @@ const seqs = async (response: Response | Promise<Response>) =>
 
 const seqOf = async (response: Response) => zAppendResult.parse(await json(response)).entry.seq
 
+const markdown = { headers: { Accept: 'text/markdown' } }
+
+// The cursor of a log page in markdown, from where the instructions say it is.
+const cursorOf = (page: string) => Number(/^(?:No entries\. )?Cursor: (\d+)/.exec(page)?.[1])
+
 const taskStatus = async (link: string, seq: number | string) =>
   (await call(`${link}/tasks/${seq}`)).status
 
@@ -392,8 +397,10 @@ describe('the log', () => {
     const response = await call(`${ws.read}/log?after=2`, { headers: { Prefer: 'wait=1' } })
     const text = await response.text()
     expect(zLogPage.parse(JSON.parse(text))).toMatchObject({ entries: [], cursor: 2 })
-    // The command that the instructions give for waiting looks for this.
+    // Agents may still be running the command that the instructions gave before there was markdown.
+    // It looks for these.
     expect(text).toContain('"entries":[]')
+    expect(text).toContain('"cursor":2,')
   })
 
   test('a long poll for some types of entry sleeps through the others', async () => {
@@ -435,10 +442,19 @@ describe('the log', () => {
       seqs(call(`${pathname}/log?after=${after}&type=${type}`))
     const wait = async (after: number, act: () => Promise<unknown>) => {
       const query = `after=${after}&type=task,response,cancel,delete`
-      const reply = call(`${pathname}/log?${query}`, { headers: { Prefer: 'wait=10' } })
+      const headers = { Prefer: 'wait=10' }
+      const reply = call(`${pathname}/log?${query}`, { headers })
+      const shown = call(`${pathname}/log?${query}`, {
+        headers: { ...headers, ...markdown.headers },
+      })
       await sleep(50)
       await act()
-      return zLogPage.parse(await json(await reply)).entries
+      const { entries, cursor } = zLogPage.parse(await json(await reply))
+      // Whoever reads markdown wakes for the same entry, and learns no more.
+      expect(await (await shown).text()).toBe(
+        `Cursor: ${cursor} of ${cursor}\n\n- #${cursor} outside your folder\n`,
+      )
+      return entries
     }
     const remove = (path: string) =>
       call(`${ws.write}/files/${path}`, { method: 'DELETE', headers: { 'If-Match': '*' } })
@@ -494,6 +510,96 @@ describe('the log', () => {
     await append(ws.append, { ...note, type: 'comment', author: 'b', body: 'Elsewhere' })
     expect(await seqs(waiting)).toEqual([3])
     expect(await seqs(call(`${pathname}/log?after=2&except=b`))).toEqual([3])
+  })
+
+  // Whoever took JSON before there was markdown still gets it: `*/*` is curl, and the ones with more
+  // in them are Claude Code's WebFetch and a browser.
+  test('the log and search answer in markdown only when it is asked for first', async () => {
+    const ws = await withQueue()
+    const accepts = {
+      'application/json': [
+        null,
+        '*/*',
+        'text/markdown, text/html, */*',
+        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      ],
+      'text/markdown; charset=utf-8': ['text/markdown', 'text/markdown, */*;q=0.1'],
+    }
+    for (const path of ['/log', '/search?q=node']) {
+      for (const [type, headers] of Object.entries(accepts)) {
+        const bodies = new Set<string>()
+        for (const accept of headers) {
+          // oxlint-disable-next-line no-await-in-loop -- one at a time says which was different
+          const response = await call(
+            `${ws.read}${path}`,
+            accept === null ? {} : { headers: { Accept: accept } },
+          )
+          expect({ path, accept, type: response.headers.get('Content-Type') }).toEqual({
+            path,
+            accept,
+            type,
+          })
+          expect(response.headers.get('Vary')).toBe('Accept')
+          expect(response.headers.get('Cache-Control')).toBe('no-store')
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          bodies.add(await response.text())
+        }
+        expect(bodies.size).toBe(1)
+      }
+    }
+  })
+
+  test('the log in markdown has the entries and the cursor that the JSON has', async () => {
+    const ws = await withQueue()
+    await writeFile(ws.write, 'other.md', 'Brief')
+    await append(ws.append, { ...note, type: 'comment', ref: 2, author: 'a', body: 'One\nTwo' })
+    await append(ws.append, { ...note, path: 'other.md', type: 'comment', author: 'b', body: 'B' })
+    await claimed(ws.append, 2, 'a')
+    const read = async (query: string) => {
+      const page = zLogPage.parse(await json(await call(`${ws.read}/log?${query}`)))
+      const text = await (await call(`${ws.read}/log?${query}`, markdown)).text()
+      const shown = [...text.matchAll(/^- #(\d+) /gm)].map(([, seq]) => Number(seq))
+      expect({ query, shown, cursor: cursorOf(text) }).toEqual({
+        query,
+        shown: page.entries.map(({ seq }) => seq),
+        cursor: page.cursor,
+      })
+      return { shown, text }
+    }
+    const all = await read('')
+    expect(all.shown).toEqual([1, 2, 3, 4, 5, 6])
+    expect(all.text).toMatch(/^- #4 \d\d:\d\d UTC a, comment on #2 in queue\.md: One\n {2}Two$/m)
+    expect(all.text).toMatch(/^- #3 \d\d:\d\d UTC ln_\w+, write in other\.md: version 1$/m)
+    expect(all.text).not.toMatch(/[0-9a-f]{64}|null/)
+    expect((await read('type=comment')).shown).toEqual([4, 5])
+    expect((await read('except=a')).shown).toEqual([1, 2, 3, 5])
+    expect((await read('after=2&limit=2')).shown).toEqual([3, 4])
+    expect((await read('after=6')).shown).toEqual([])
+    expect((await read('type=cancel')).shown).toEqual([])
+    const one = await read('path=queue.md')
+    expect(one.shown).toEqual([1, 2, 4, 6])
+    // The same line as in the view of the file.
+    const line = /^- #4 .*$/m
+    expect(line.exec(one.text)?.[0]).toBe(line.exec(await textOf(ws.read))?.[0])
+  })
+
+  test('a long poll answers in markdown, with an entry or when the wait is up', async () => {
+    const ws = await withQueue()
+    const wait = (seconds: number) =>
+      call(`${ws.read}/log?after=2&path=queue.md`, {
+        headers: { ...markdown.headers, Prefer: `wait=${seconds}` },
+      })
+    const quiet = await wait(1)
+    expect(quiet.headers.get('Preference-Applied')).toBe('wait=1')
+    expect(await quiet.text()).toBe('No entries. Cursor: 2\n')
+    const waiting = wait(10)
+    await sleep(50)
+    await append(ws.append, { ...note, type: 'comment', author: 'a', body: 'Hello' })
+    const response = await waiting
+    expect(response.headers.get('Preference-Applied')).toBe('wait=10')
+    expect(await response.text()).toMatch(
+      /^Cursor: 3 of 3\n\n- #3 \d\d:\d\d UTC a, comment: Hello\n$/,
+    )
   })
 
   test('a type of entry that does not exist is refused', async () => {
@@ -572,6 +678,11 @@ describe('the log', () => {
     ])
     const entries = zSearchResults.parse(await json(await call(`${ws.read}/search?q="node 22`)))
     expect(entries.results.map((r) => r.seq)).toEqual([ws.task])
+
+    const found = async (q: string) => (await call(`${ws.read}/search?q=${q}`, markdown)).text()
+    expect(await found('thursday')).toMatch(/^- The body of queue\.md: [^]*\*\*Thursday\*\*/)
+    expect(await found('node')).toMatch(new RegExp(`^- #${ws.task} in queue\\.md: .*\\*\\*Node`))
+    expect(await found('nowhere')).toBe('Nothing found.\n')
   })
 })
 

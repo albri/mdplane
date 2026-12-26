@@ -4,6 +4,8 @@ import type {
   Entry,
   FileView,
   Link,
+  LogPage,
+  SearchResults,
   TaskThread,
   TaskView,
   Workspace,
@@ -32,7 +34,8 @@ function status(task: TaskView): string {
   return `${task.status}${wait}${steps}`
 }
 
-function entryLine(entry: Entry): string {
+// `where` names the entry's file, for a list that isn't about one.
+function entryLine(entry: Entry, where = ''): string {
   const about = entry.ref === null ? '' : ` on #${entry.ref}`
   const detail =
     entry.type === 'write'
@@ -40,7 +43,8 @@ function entryLine(entry: Entry): string {
       : entry.type === 'delete'
         ? 'deleted the file'
         : (entry.body ?? '')
-  return `- #${entry.seq} ${time(entry.at)} ${entry.author}, ${entry.type}${about}: ${indent(detail)}`
+  const said = detail === '' ? '' : `: ${indent(detail)}`
+  return `- #${entry.seq} ${time(entry.at)} ${entry.author}, ${entry.type}${about}${where}${said}`
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -122,7 +126,7 @@ export function renderFile(view: FileView, tier: Link['tier']): string {
       ? `Some of what the tasks above don’t say. **Older entries are left out**: \`GET $URL/tasks/{seq}\` has more about one task, and ${log} reads the whole log of this file.`
       : `What the tasks above don’t say. ${log} reads the whole log of this file.`,
     '',
-    view.entries.map(entryLine).join('\n'),
+    view.entries.map((entry) => entryLine(entry)).join('\n'),
     '',
     `Version ${view.version} of ${path}, as of entry ${view.at}. The workspace log is at entry ${view.head.seq}.`,
     '',
@@ -143,11 +147,34 @@ export const renderTask = ({ path, head, task, entries, omitted }: TaskThread): 
           '',
         ]
       : []),
-    entries.length > 0 ? entries.map(entryLine).join('\n') : 'Nothing has been said about it yet.',
+    entries.length > 0
+      ? entries.map((entry) => entryLine(entry)).join('\n')
+      : 'Nothing has been said about it yet.',
     '',
     `The workspace log is at entry ${head.seq}.`,
     '',
   ].join('\n')
+
+// The cursor comes before anything that someone wrote, so a script can trust the first line. An entry
+// outside the link's folder still has a line, or an agent woken by one would see no reason for it.
+export function renderLog({ entries, cursor, head }: LogPage, path?: string): string {
+  if (entries.length === 0) return `No entries. Cursor: ${cursor}\n`
+  const lines = entries.map((item) =>
+    'redacted' in item
+      ? `- #${item.seq} outside your folder`
+      : entryLine(item, path ? '' : ` in ${item.path}`),
+  )
+  return `Cursor: ${cursor} of ${head.seq}\n\n${lines.join('\n')}\n`
+}
+
+export function renderSearch({ results }: SearchResults): string {
+  if (results.length === 0) return 'Nothing found.\n'
+  const lines = results.map(
+    ({ path, seq, snippet }) =>
+      `- ${seq === null ? 'The body of' : `#${seq} in`} ${path}: ${indent(snippet)}`,
+  )
+  return `${lines.join('\n')}\n`
+}
 
 function scopeLine(link: Link): string {
   return link.folder === null ? '' : ` This link is limited to the \`${link.folder}\` folder.`
