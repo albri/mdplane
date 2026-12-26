@@ -639,7 +639,7 @@ it.describe('a question', () => {
     // A question that yes doesn't answer needs words. Someone else can get there first.
     await ask('For alex: is it for eu-west or us-east?')
     await asks.click()
-    const send = form.getByRole('button', { name: 'Send answer' })
+    const send = form.getByRole('button', { name: 'Send' })
     await expect(send).toBeDisabled()
     await form.getByLabel('Your answer').fill('Only eu-west.')
     await page.route('**/appends', (route) => route.fulfill({ status: 409, json: {} }))
@@ -670,8 +670,6 @@ it.describe('a question', () => {
 
     await page.goto(`${shared.append}#${path}`)
     await asks.click()
-    // A phone shows who it's from once someone starts to answer.
-    await form.getByLabel('Your answer').focus()
     await form.getByLabel('From').fill(person)
     await form.getByRole('button', { name: 'Yes' }).click()
     await expect(form.getByRole('alert')).toContainText('That name has a link of its own.')

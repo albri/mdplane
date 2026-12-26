@@ -287,7 +287,7 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 390, height: 330 })
     await expect(form.getByLabel('From')).toBeInViewport({ ratio: 1 })
     await expect(field).toBeInViewport({ ratio: 1 })
-    await expect(form.getByRole('button', { name: 'Send answer' })).toBeInViewport({ ratio: 1 })
+    await expect(form.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
   })
 
   for (const path of ['/demo', '/demo?session=release-2-4', '/']) {
