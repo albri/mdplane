@@ -109,6 +109,21 @@ async function problemCode(response: Response) {
   return zProblem.parse(await json(response)).code
 }
 
+const mark = (link: string, ref: number, what: Record<string, unknown>, key?: string) =>
+  append(link, { ...note, type: 'mark', ref, ...what }, key)
+const addTask = (ws: Queue, body: string) =>
+  append(ws.append, { ...note, type: 'task', body }).then(seqOf)
+const jsonOf = async (link: string, query = '') =>
+  zFileView.parse(
+    await json(
+      await call(`${link}/files/queue.md${query}`, { headers: { Accept: 'application/json' } }),
+    ),
+  )
+const nowOf = async (link: string, query = '') => {
+  const text = await (await call(`${link}${query}`)).text()
+  return text.slice(text.indexOf('- `queue.md`'))
+}
+
 // Each ```http block in a markdown text, as an agent would send it.
 function httpBlocks(text: string) {
   return [...text.matchAll(/```http\n([\s\S]*?)```/g)].map(([, block = '']) => {
@@ -527,6 +542,8 @@ describe('the log', () => {
     const again = await claimed(ws.append, 2, 'a')
     await post({ type: 'response', ref: 2, token: again.token, body: 'Done' })
     const dropped = await post({ type: 'task', body: 'Test Node 23.' })
+    await append(ws.write, { ...note, type: 'mark', ref: dropped, level: 'later' })
+    await append(ws.write, { ...note, type: 'mark', ref: dropped, level: 'normal' })
     await post({ type: 'task', body: `Report on it.\nNeeds #${dropped}` })
     await post({ type: 'cancel', ref: dropped, body: 'Not now' })
     const steps = await post({ type: 'task', body: 'Roll it out.\n\n- [ ] Staging' })
@@ -547,7 +564,8 @@ describe('the log', () => {
       })
       // oxlint-disable-next-line no-await-in-loop -- as above
       const { tasks } = zFileView.parse(await json(response))
-      const open = new Set(tasks.filter(({ status }) => status === 'open').map((task) => task.seq))
+      const takeable = tasks.filter(({ status, level }) => status === 'open' && level !== 'later')
+      const open = new Set(takeable.map((task) => task.seq))
       // With nothing open and nothing claimed, nothing more will open by itself.
       const over = open.size === 0 && !tasks.some(({ status }) => status === 'claimed')
       if ([...open].some((task) => !before.open.has(task)) || (over && !before.over)) {
@@ -1323,6 +1341,112 @@ describe('claims and leases', () => {
     expect(await problemCode(await claim(ws.append, 999, 'a'))).toBe('invalid_ref')
     const elsewhere = append(ws.append, { path: 'other.md', type: 'claim', author: 'a', ref: 2 })
     expect(await problemCode(await elsewhere)).toBe('invalid_ref')
+  })
+})
+
+describe('a level and labels', () => {
+  test('order every list the same, with what is for later apart', async () => {
+    const ws = await withQueue()
+    const second = await addTask(ws, 'Second')
+    const third = await addTask(ws, 'Third')
+    const plain = await jsonOf(ws.read)
+    expect(plain.tasks.some((task) => 'level' in task || 'labels' in task)).toBe(false)
+
+    await mark(ws.write, ws.task, { level: 'later' })
+    await mark(ws.write, third, { level: 'first', labels: ['cloud', 'CI'] })
+    expect((await jsonOf(ws.read)).tasks).toMatchObject([
+      { seq: third, level: 'first', labels: ['cloud', 'CI'] },
+      { seq: second },
+      { seq: ws.task, level: 'later' },
+    ])
+    expect(await nowOf(ws.read)).toBe(`- \`queue.md\`, version 1: 2 open, 1 later
+  - #${third} open, first [cloud, CI]: Third
+  - #${second} open: Second
+  - For later, so don't take these or wait for them:
+    - #${ws.task} later: Upgrade CI to Node 22.
+`)
+    const text = await textOf(ws.read)
+    const at = [`#${third} open, first`, `#${second} open`, 'For later', `#${ws.task} later`]
+    expect(at.map((line) => text.indexOf(line))).toEqual(
+      at.map((line) => text.indexOf(line)).toSorted((a, b) => a - b),
+    )
+    expect(text).not.toContain(`#${ws.task} open`)
+    // The marks are in the log, which still verifies, and an older version has none.
+    const { entries, head } = zLogPage.parse(await json(await call(`${ws.read}/log`)))
+    expect(await verifyChain(entries)).toEqual({ ok: true, head: head.hash })
+    expect((await jsonOf(ws.read, `?at=${third}`)).tasks).toEqual(plain.tasks)
+  })
+
+  test('can be set by a write link alone, in its own folder', async () => {
+    const ws = await withQueue()
+    for (const link of [ws.read, ws.append, '/w/wk_AAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAA']) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time says which was let through
+      expect([link, (await mark(link, ws.task, { level: 'first' })).status]).toEqual([link, 404])
+    }
+    const made = await call(`${ws.write}/links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier: 'w', folder: 'api' }),
+    })
+    const folder = new URL(zCreateLinkResult.parse(await json(made)).url).pathname
+    expect((await mark(folder, ws.task, { level: 'first' })).status).toBe(404)
+    await writeFile(folder, 'api/queue.md', 'Brief')
+    const own = await append(folder, { ...note, ...work, path: 'api/queue.md' }).then(seqOf)
+    expect((await mark(folder, own, { path: 'api/queue.md', level: 'first' })).status).toBe(201)
+    expect(await viewOf(ws)).not.toHaveProperty('level')
+  })
+
+  test('change on their own at any time until the task is finished, and leave its claim alone', async () => {
+    const ws = await withQueue()
+    const { token } = zAppendResult.parse(
+      await json(await append(ws.append, { ...note, type: 'claim', ref: ws.task, minutes: 60 })),
+    ).lease ?? { token: '' }
+    const before = await viewOf(ws)
+    await mark(ws.write, ws.task, { level: 'first' })
+    await mark(ws.write, ws.task, { labels: ['cloud'] })
+    expect(await viewOf(ws)).toEqual({ ...before, level: 'first', labels: ['cloud'] })
+    await mark(ws.write, ws.task, { level: 'normal' })
+    await mark(ws.write, ws.task, { labels: ['browser'] })
+    expect(await viewOf(ws)).toEqual({ ...before, labels: ['browser'] })
+    await mark(ws.write, ws.task, { labels: [] })
+    expect(await viewOf(ws)).toEqual(before)
+    expect(await problemCode(await mark(ws.write, ws.task, {}))).toBe('invalid_request')
+
+    // Freeing the task leaves its level, and a mark after that doesn't let the old token back in.
+    await mark(ws.write, ws.task, { level: 'first' })
+    await append(ws.write, { ...note, type: 'lapse', ref: ws.task, body: 'It stopped' })
+    await mark(ws.write, ws.task, { labels: ['cloud'] })
+    expect(await viewOf(ws)).toMatchObject({ status: 'open', level: 'first', labels: ['cloud'] })
+    const back = await claim(ws.append, ws.task, 'codex@ci', token)
+    expect([back.status, await problemCode(back)]).toEqual([409, 'not_claimed'])
+
+    await append(ws.append, { ...note, type: 'response', ref: ws.task, body: 'Done' })
+    const late = await mark(ws.write, ws.task, { level: 'later' })
+    expect([late.status, await problemCode(late)]).toEqual([409, 'task_closed'])
+  })
+
+  test('are set once by a retried request', async () => {
+    const ws = await withQueue()
+    const first = await json(await mark(ws.write, ws.task, { level: 'first' }, 'm-1'))
+    await mark(ws.write, ws.task, { level: 'later' })
+    expect(await json(await mark(ws.write, ws.task, { level: 'first' }, 'm-1'))).toEqual(first)
+    expect(await viewOf(ws)).toMatchObject({ level: 'later' })
+  })
+
+  test('narrow the lists and counts to one label, in any case', async () => {
+    const ws = await withQueue()
+    const cloud = await addTask(ws, 'In the cloud')
+    await append(ws.append, { ...note, type: 'comment', ref: ws.task, body: 'About the other' })
+    await mark(ws.write, cloud, { labels: ['Cloud'] })
+    await mark(ws.write, ws.task, { labels: ['cloudy'] })
+    const { tasks, entries } = await jsonOf(ws.read, '?label=cloud')
+    expect(tasks.map(({ seq }) => seq)).toEqual([cloud])
+    // What was said about the whole file stays.
+    expect(entries.map(({ ref }) => ref)).toEqual([null])
+    expect(await nowOf(ws.read, '?label=cloud')).toBe(
+      `- \`queue.md\`, version 1: 1 open\n  - #${cloud} open [Cloud]: In the cloud\n`,
+    )
+    expect((await call(`${ws.read}?label=two%20words`)).status).toBe(400)
   })
 })
 

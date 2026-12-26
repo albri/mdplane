@@ -30,6 +30,19 @@ describe('what is worth coming back for', () => {
     expect(between(done, 3)).toEqual({ seq: 4, text: 'The last of 2 tasks is done.' })
   })
 
+  test('is the last task closing when the rest are for later, and not one put off after', () => {
+    const rows = entries([
+      [0, 'task', LEAD],
+      [0, 'task', LEAD],
+      [1, 'mark', LEAD, { ref: 2, body: 'Level: later' }],
+      [2, 'response', CODEX, { ref: 1 }],
+      [3, 'task', LEAD],
+      [3, 'mark', LEAD, { ref: 5, body: 'Level: later' }],
+    ])
+    expect(news(new Model(rows.slice(0, 4)).tasks(), 3)?.text).toBe('The task is done.')
+    expect(news(new Model(rows).tasks(), 4)).toBeNull()
+  })
+
   test('is not a file deleted with its tasks still open', () => {
     const log = entries([
       [0, 'task', LEAD],

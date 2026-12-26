@@ -1,11 +1,11 @@
 // What is worth calling someone back for. The server uses this for push notifications and the
 // reader for the ones a page makes itself, so both say the same thing.
 import type { Entry, TaskView } from './generated/types.gen.ts'
-import { isUnfinished, questionOf, ranOut, titleOf } from './tasks.ts'
+import { isPutOff, isUnfinished, questionOf, ranOut, titleOf } from './tasks.ts'
 
 // A task with the entry that put it where it is: the one that added it, the claim that took it, the
 // stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
-export type Turned = Pick<TaskView, 'seq' | 'status' | 'body'> & {
+export type Turned = Pick<TaskView, 'seq' | 'status' | 'body' | 'level'> & {
   turn: Pick<Entry, 'seq' | 'type' | 'author' | 'body'>
 }
 export type News = { seq: number; text: string }
@@ -41,8 +41,10 @@ export function news(tasks: Turned[], seen: number): News | null {
     }
   }
   // Deleting a file takes its tasks away without finishing them, so something has to have closed.
-  const left = tasks.filter(isUnfinished)
-  const last = tasks.reduce<Turned | null>((a, b) => (a && a.turn.seq > b.turn.seq ? a : b), null)
+  // The tasks put off for later aren't part of what had to be done.
+  const now = tasks.filter((t) => !isPutOff(t))
+  const left = now.filter(isUnfinished)
+  const last = now.reduce<Turned | null>((a, b) => (a && a.turn.seq > b.turn.seq ? a : b), null)
   if (last && last.turn.seq > seen && left.every(isHeldUp)) {
     const { seq } = last.turn
     if (left.length > 0) {
@@ -52,7 +54,7 @@ export function news(tasks: Turned[], seen: number): News | null {
       const behind = waiting > 0 ? `, and ${waiting} can't start until then` : ''
       return { seq, text: `The rest is done, but ${those} still stuck${behind}.` }
     }
-    const what = tasks.length === 1 ? 'The task' : `The last of ${tasks.length} tasks`
+    const what = now.length === 1 ? 'The task' : `The last of ${now.length} tasks`
     return {
       seq,
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,

@@ -1,6 +1,6 @@
 // How a task's status follows from the entries that refer to it. The server uses this to accept
 // or refuse appends, and the reader uses it to draw the board, so both agree on every state.
-import type { Entry, TaskView } from './generated/types.gen.ts'
+import type { Entry, Level, TaskView } from './generated/types.gen.ts'
 
 // How long a claim holds a task on mdplane.dev, unless it asks for longer or its holder renews it.
 export const LEASE_MS = 10 * 60 * 1000
@@ -85,8 +85,41 @@ export function questionOf(body: string | null): { who: string; what: string } |
   return who && what ? { who, what } : null
 }
 
-// Whether an entry moves its task on. The others say how it's going.
-export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
+// Whether an entry moves its task on. The others say how it's going, or when to take it.
+export const isTurn = ({ type }: Pick<Entry, 'type'>) =>
+  type !== 'comment' && type !== 'step' && type !== 'mark'
+
+// A task's level and labels, without the ones that nobody set.
+export type Mark = { level?: Level | undefined; labels?: string[] | undefined }
+
+export const isLabelled = ({ labels = [] }: Mark, label: string) =>
+  labels.some((one) => one.toLowerCase() === label.toLowerCase())
+
+// What a mark entry says: all that holds for its task from then on, so the newest one is enough. It's
+// text in the body because that's what an entry's hash covers, and a page from before there were
+// marks still has to find the chain unbroken.
+export function markBody({ level = 'normal', labels = [] }: Mark): string {
+  return `Level: ${level}${labels.length > 0 ? `\nLabels: ${labels.join(', ')}` : ''}`
+}
+
+export function markOf(body: string | null): Mark {
+  const [, level, labels] = /^Level: (\w+)(?:\nLabels: (.+))?$/.exec(body ?? '') ?? []
+  return {
+    ...((level === 'first' || level === 'later') && { level }),
+    ...(labels && { labels: labels.split(', ') }),
+  }
+}
+
+const rank = ({ level }: Mark) => (level === 'first' ? 0 : level === 'later' ? 2 : 1)
+
+// The order that every list of tasks to do has: by level, and by age within each.
+export const inOrder = (a: Mark & { seq: number }, b: Mark & { seq: number }) =>
+  rank(a) - rank(b) || a.seq - b.seq
+
+// Whether a task is written down for later and nobody has taken it up. Lists keep these apart, so none
+// looks free to take.
+export const isPutOff = ({ status, level }: Pick<TaskView, 'status' | 'level'>) =>
+  level === 'later' && (status === 'open' || status === 'waiting')
 
 // Signs the entries a workspace adds itself, so nobody else can.
 export const SELF = 'mdplane'
@@ -142,6 +175,10 @@ export function deriveTasks(
       task.holder = entry.author
     } else if (entry.type === 'step') {
       task.steps.done += 1
+    } else if (entry.type === 'mark') {
+      delete task.level
+      delete task.labels
+      Object.assign(task, markOf(entry.body))
     } else if (entry.type === 'stuck') {
       task.status = 'stuck'
       task.holder = null
@@ -196,8 +233,8 @@ export const isUnfinished = ({ status }: Pick<TaskView, 'status'>) =>
 
 // The tasks a file view shows. The ones finished last always have a place, because the view leaves out
 // the entries that say how they ended. One that was added long ago can be the last to finish, so they
-// go by the entry that ended them. The rest is for the unfinished ones, oldest first. `size` says how
-// many bytes a task's body has.
+// go by the entry that ended them. The rest is for the unfinished ones, in order. `size` says how many
+// bytes a task's body has.
 export function pickTasks<T extends TaskView & { turn: Pick<Entry, 'seq'> }>(
   tasks: T[],
   size: (task: T) => number,
@@ -206,17 +243,17 @@ export function pickTasks<T extends TaskView & { turn: Pick<Entry, 'seq'> }>(
     .filter((task) => !isUnfinished(task))
     .toSorted((a, b) => b.turn.seq - a.turn.seq)
     .slice(0, FILE_VIEW_LIMITS.finished)
-  const left = tasks.filter(isUnfinished)
+  const left = tasks.filter(isUnfinished).toSorted(inOrder)
   const room = FILE_VIEW_LIMITS.tasks - finished.length
   const shown = left.slice(0, fitting(left.map(size), room, FILE_VIEW_LIMITS.bytes))
-  return [...finished, ...shown].toSorted((a, b) => a.seq - b.seq)
+  return [...finished, ...shown].toSorted(inOrder)
 }
 
 // The entries of a file, given and returned oldest first, that say what the list of its tasks
-// doesn't. The list has the tasks, who has claimed them and what the finished ones came to, so what
-// led to a result is left out. What was said about it since stays: it can say that the result no
-// longer holds. So does a claim that says something. The landing page picks from its sample with
-// this, and the server asks SQLite for the same ones.
+// doesn't. The list has the tasks, their levels and labels, who has claimed them and what the
+// finished ones came to, so what led to a result is left out. What was said about it since stays: it
+// can say that the result no longer holds. So does a claim that says something. The landing page
+// picks from its sample with this, and the server asks SQLite for the same ones.
 export function unsaid(entries: Entry[]): Entry[] {
   const ends = new Map(
     entries
@@ -225,6 +262,9 @@ export function unsaid(entries: Entry[]): Entry[] {
   )
   return entries.filter(
     ({ seq, type, ref, body }) =>
-      type !== 'task' && (type !== 'claim' || body !== null) && seq > (ends.get(ref) ?? 0),
+      type !== 'task' &&
+      type !== 'mark' &&
+      (type !== 'claim' || body !== null) &&
+      seq > (ends.get(ref) ?? 0),
   )
 }

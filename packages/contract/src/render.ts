@@ -8,7 +8,7 @@ import type {
   TaskView,
   Workspace,
 } from './generated/types.gen.ts'
-import { firstLine, isUnfinished, ticked } from './tasks.ts'
+import { firstLine, isPutOff, isUnfinished, ticked } from './tasks.ts'
 
 const time = (iso: string) => `${iso.slice(11, 16)} UTC`
 const dateTime = (iso: string) => `${iso.slice(0, 10)} ${time(iso)}`
@@ -20,7 +20,7 @@ const TITLE_CHARS = 120
 
 const numbered = (tasks: number[]) => tasks.map((seq) => `#${seq}`).join(', ')
 
-function status(task: TaskView): string {
+function standing(task: TaskView): string {
   const { done, total } = task.steps
   const steps = total > 0 && isUnfinished(task) ? `, ${done} of ${total} steps done` : ''
   if (task.status === 'claimed') {
@@ -30,6 +30,16 @@ function status(task: TaskView): string {
   }
   const wait = task.status === 'waiting' ? ` for ${numbered(task.waitingFor)}` : ''
   return `${task.status}${wait}${steps}`
+}
+
+// One that's put off says so in place of `open`, so it doesn't look free to take.
+function status(task: TaskView): string {
+  const { level, labels } = task
+  const where =
+    isPutOff(task) && task.status === 'open'
+      ? 'later'
+      : `${standing(task)}${level ? `, ${level}` : ''}`
+  return labels ? `${where} [${labels.join(', ')}]` : where
 }
 
 function entryLine(entry: Entry): string {
@@ -52,7 +62,7 @@ function held(tasks: TaskView[]): string[] {
     task.status === 'claimed' && task.leaseExpiresAt ? [task.leaseExpiresAt] : [],
   )
   const [next] = ends.toSorted()
-  if (!next || tasks.some((task) => task.status === 'open')) return []
+  if (!next || tasks.some((task) => task.status === 'open' && !isPutOff(task))) return []
   const claims = plural(ends.length, 'task is claimed and not', 'tasks are claimed and not')
   return [
     '',
@@ -60,19 +70,28 @@ function held(tasks: TaskView[]): string[] {
   ]
 }
 
-export type TaskCounts = Record<TaskView['status'], number>
-const STATUSES = ['open', 'waiting', 'claimed', 'stuck', 'done', 'cancelled'] as const
+// The ones that are put off count as `later`, whatever they wait for.
+export type TaskCounts = Record<TaskView['status'] | 'later', number>
+const COUNTED = ['open', 'waiting', 'claimed', 'stuck', 'later', 'done', 'cancelled'] as const
 
 export function tallyTasks(tasks: TaskView[]): TaskCounts {
-  const counts: TaskCounts = { open: 0, waiting: 0, claimed: 0, stuck: 0, done: 0, cancelled: 0 }
-  for (const task of tasks) counts[task.status] += 1
+  const counts: TaskCounts = {
+    open: 0,
+    waiting: 0,
+    claimed: 0,
+    stuck: 0,
+    later: 0,
+    done: 0,
+    cancelled: 0,
+  }
+  for (const task of tasks) counts[isPutOff(task) ? 'later' : task.status] += 1
   return counts
 }
 
 // Done and cancelled tasks aren't listed, so the counts are how an agent tells finished work from
 // none at all.
 function tally(counts: TaskCounts): string {
-  const parts = STATUSES.filter((s) => counts[s] > 0).map((s) => `${counts[s]} ${s}`)
+  const parts = COUNTED.filter((s) => counts[s] > 0).map((s) => `${counts[s]} ${s}`)
   return parts.length > 0 ? `: ${parts.join(', ')}` : ''
 }
 
@@ -80,16 +99,29 @@ function tally(counts: TaskCounts): string {
 const taskLines = (task: TaskView) =>
   `- #${task.seq} ${status(task)}: ${indent(ticked(task.body, task.steps.done))} (from ${task.author})`
 
+// What an agent has to know about the tasks that are put off, which it may never have been told.
+const LATER = "For later, so don't take these or wait for them"
+
+const titleLine = (task: TaskView) =>
+  `- #${task.seq} ${status(task)}: ${firstLine(task.body, TITLE_CHARS)}`
+
 // A finished one, in a line.
 const doneLine = ({ seq, status: ended, body, result }: TaskView) =>
   `- #${seq} ${ended}: ${firstLine(body, TITLE_CHARS)}${result ? ` → ${result}` : ''}`
 
-export function renderFile(view: FileView, tier: Link['tier']): string {
+// `label` is the one that `tasks` were narrowed to, if any.
+export function renderFile(view: FileView, tier: Link['tier'], label?: string): string {
   const { omitted, path } = view
   const log = `\`GET $URL/log?path=${path}&after=${view.since}\``
-  const left = view.tasks.filter(isUnfinished)
+  const left = view.tasks.filter((task) => isUnfinished(task) && !isPutOff(task))
+  const later = view.tasks.filter(isPutOff)
   const finished = view.tasks.filter((task) => !isUnfinished(task))
-  const none = finished.length > 0 ? 'Every task is finished.' : 'No tasks yet.'
+  const none =
+    later.length > 0
+      ? 'No task is left to do now.'
+      : finished.length > 0
+        ? 'Every task is finished.'
+        : 'No tasks yet.'
   // Only a link that can claim, and only when the file is read as it is now.
   const canTakeOver = tier !== 'r' && view.at === view.head.seq
   return [
@@ -97,10 +129,13 @@ export function renderFile(view: FileView, tier: Link['tier']): string {
     '',
     '---',
     '',
-    `## Tasks in ${path}`,
+    `## Tasks in ${path}${label ? ` labelled ${label}` : ''}`,
     '',
     left.length > 0 ? left.map(taskLines).join('\n') : none,
     ...(canTakeOver ? held(view.tasks) : []),
+    ...(later.length > 0
+      ? ['', `${LATER}. \`GET $URL/tasks/{seq}\` reads all of one:`, '', ...later.map(titleLine)]
+      : []),
     ...(finished.length > 0
       ? [
           '',
@@ -162,11 +197,13 @@ function nameLines({ name }: Link): string[] {
   ]
 }
 
-// `counts` covers every task in each file, when `tasks` holds only the unfinished ones.
+// `tasks` has each file's in order. `counts` covers all of them, when `tasks` holds only the
+// unfinished ones, and `label` is the one that both were narrowed to, if any.
 export function renderNow(
   workspace: Workspace,
   tasks: Record<string, TaskView[]>,
   counts: Record<string, TaskCounts> = {},
+  label?: string,
 ): string {
   const name = workspace.name === null ? 'This workspace' : `The workspace \`${workspace.name}\``
   const expiry =
@@ -179,6 +216,7 @@ export function renderNow(
     `${name} is at log entry ${workspace.head.seq}.${expiry}${scopeLine(workspace.link)}`,
     '',
     ...nameLines(workspace.link),
+    ...(label ? [`Only the tasks labelled ${label} are listed and counted.`, ''] : []),
   ]
   if (workspace.files.length === 0) {
     lines.push(
@@ -192,8 +230,12 @@ export function renderNow(
     const all = tasks[file.path] ?? []
     const counted = counts[file.path] ?? tallyTasks(all)
     lines.push(`- \`${file.path}\`, version ${file.version}${tally(counted)}`)
-    for (const task of all.filter(isUnfinished))
-      lines.push(`  - #${task.seq} ${status(task)}: ${firstLine(task.body, TITLE_CHARS)}`)
+    const left = all.filter(isUnfinished)
+    const later = left.filter(isPutOff)
+    lines.push(...left.filter((task) => !isPutOff(task)).map((task) => `  ${titleLine(task)}`))
+    if (later.length > 0) {
+      lines.push(`  - ${LATER}:`, ...later.map((task) => `    ${titleLine(task)}`))
+    }
   }
   return `${lines.join('\n').trimEnd()}\n`
 }
@@ -203,8 +245,9 @@ export function renderInstructions(
   workspace: Workspace,
   tasks: Record<string, TaskView[]>,
   counts: Record<string, TaskCounts> = {},
+  label?: string,
 ): string {
-  return `${instructions[workspace.link.tier].trimEnd()}\n\n${renderNow(workspace, tasks, counts)}`
+  return `${instructions[workspace.link.tier].trimEnd()}\n\n${renderNow(workspace, tasks, counts, label)}`
 }
 
 // What `GET /` returns to an agent that has no link yet, with requests addressed to this server.

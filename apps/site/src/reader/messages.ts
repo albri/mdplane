@@ -26,6 +26,7 @@ const DID: Partial<Record<Entry['type'], string>> = {
   response: 'Finished',
   cancel: 'Cancelled',
   lapse: 'Freed',
+  mark: 'Marked',
 }
 
 // A task's title as a way to open it. A deleted file's tasks can't be opened.
