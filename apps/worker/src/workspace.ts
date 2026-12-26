@@ -36,7 +36,9 @@ import {
   type TaskView,
   type Tier,
   pickTasks,
+  ranOut,
   resultOf,
+  SELF,
   stepsOf,
   tallyTasks,
   type Workspace as WorkspaceView,
@@ -104,8 +106,6 @@ type SavedAnswer = { seq: number; lease: Lease | null }
 const SETTLE_MS = 15_000
 // How long a push service keeps a message for a browser that is away.
 const PUSH_TTL_SECONDS = 24 * 60 * 60
-// Signs the entries a workspace adds itself, so nobody else can.
-const SELF = 'mdplane'
 const isSelf = (name: string) => name.toLowerCase() === SELF
 const ALL: readonly Tier[] = ['r', 'a', 'w']
 
@@ -378,7 +378,7 @@ export class Workspace extends DurableObject<Env> {
     const [last] = this.sql
       .exec<{ at: string }>(
         `SELECT at FROM entries AS entry
-         WHERE type != 'lapse' AND NOT (type = 'claim' AND EXISTS (
+         WHERE NOT (type = 'lapse' AND author = '${SELF}') AND NOT (type = 'claim' AND EXISTS (
            SELECT 1 FROM entries AS before
            WHERE type = 'claim' AND author = entry.author AND seq = (
              SELECT MAX(seq) FROM entries
@@ -895,7 +895,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   append(auth: Auth, request: AppendInput, idempotencyKey: string | null): Result<AppendResult> {
-    const link = this.authorize(auth, ['a', 'w'])
+    const link = this.authorize(auth, request.type === 'lapse' ? ['w'] : ['a', 'w'])
     if (!link || !inScope(link.folder, request.path)) return { ok: false, problem: NOT_FOUND }
 
     const now = Date.now()
@@ -930,8 +930,8 @@ export class Workspace extends DurableObject<Env> {
     const file = this.fileState(request.path, this.head().seq)
     if (!file) return { ok: false, problem: NOT_FOUND }
     const ref = request.type === 'task' ? null : (request.ref ?? null)
-    // The task's newest claim and its token, when the request comes from whoever holds the task.
-    let held: { claim: number; holder: string; token: string } | null = null
+    // The task's newest claim, its token and its end, when the request comes from whoever holds the task.
+    let held: { claim: number; holder: string; token: string; ends: number } | null = null
     if (ref !== null) {
       const [task] = this.turned(request.path, {
         since: file.since,
@@ -949,9 +949,12 @@ export class Workspace extends DurableObject<Env> {
         const detail = `Task ${ref} is ${task.status}, so it has nothing to answer. Post a comment instead.`
         return fail(409, 'not_stuck', detail)
       }
+      if (request.type === 'lapse' && task.status !== 'claimed') {
+        return fail(409, 'not_claimed', `Task ${ref} is ${task.status}, so nobody holds it.`)
+      }
       // Only the token proves who holds a lease. Most authors are labels, and two agents can share one.
       // Being signed by the holder is enough for a comment, which can do no more than renew it.
-      const guarded = !['comment', 'cancel', 'answer'].includes(request.type)
+      const guarded = !['comment', 'cancel', 'answer', 'lapse'].includes(request.type)
       const [lease] = this.sql
         .exec<{ token: string; ends: number }>(`SELECT token, ends FROM leases WHERE task = ?`, ref)
         .toArray()
@@ -963,7 +966,7 @@ export class Workspace extends DurableObject<Env> {
             ? request.token === token
             : request.type === 'comment' && request.author === holder
         if (theirs) {
-          held = { claim: task.turn.seq, holder, token }
+          held = { claim: task.turn.seq, holder, token, ends }
         } else if (guarded) {
           const until = new Date(ends).toISOString().slice(11, 16)
           return {
@@ -977,6 +980,12 @@ export class Workspace extends DurableObject<Env> {
             },
           }
         }
+      }
+      // Someone ended the last claim, so a token can only be from that one or an older one. A script
+      // that still renews it would take the task straight back.
+      if (task.turn.type === 'lapse' && !ranOut(task.turn) && 'token' in request) {
+        const detail = `${task.turn.author} ended the claim on task ${ref} and says why in entry ${task.turn.seq}. To take the task again, claim it without a token.`
+        return fail(409, 'not_claimed', detail)
       }
       // A stuck task can be blocked too, by work found since. Whoever holds one keeps it.
       if (task.waitingFor.length > 0 && task.status !== 'claimed' && guarded) {
@@ -1042,13 +1051,18 @@ export class Workspace extends DurableObject<Env> {
         return fail(422, 'invalid_request', detail)
       }
     }
+    // A renewal never brings the end forward, unless it says how long the lease is to last.
+    const ends =
+      request.type === 'claim' && request.minutes !== undefined
+        ? now + request.minutes * 60_000
+        : Math.max(now + this.leaseMs, held?.ends ?? 0)
     // A claim by the holder that says nothing only renews the lease, so the log has nothing to add. A
     // retry renews it again, which does no harm, so no answer is kept for one.
     if (request.type === 'claim' && held?.holder === request.author && !request.body) {
       const entry = this.sql
         .exec<Entry>(`SELECT ${ENTRY} FROM entries WHERE seq = ?`, held.claim)
         .one()
-      const lease = this.hold(entry, held.token, now)
+      const lease = this.hold(entry, held.token, ends)
       return ok({ entry, lease }, { created: true })
     }
     if (this.logFull()) return this.full()
@@ -1086,12 +1100,12 @@ export class Workspace extends DurableObject<Env> {
     }
     let lease: Lease | null = null
     if (request.type === 'claim') {
-      lease = this.hold(entry, held?.token ?? newClaimToken(), now)
+      lease = this.hold(entry, held?.token ?? newClaimToken(), ends)
     } else if (held && (request.type === 'comment' || request.type === 'step')) {
       // A holder that says how the task is going is still at work on it.
-      this.hold(entry, held.token, now)
+      this.hold(entry, held.token, ends)
     }
-    if (request.type === 'stuck' || request.type === 'response' || request.type === 'cancel') {
+    if (['stuck', 'response', 'cancel', 'lapse'].includes(request.type)) {
       this.sql.exec(`DELETE FROM leases WHERE task = ?`, ref)
       this.lookBy(now + SETTLE_MS)
     }
@@ -1108,10 +1122,9 @@ export class Workspace extends DurableObject<Env> {
     return ok({ entry, lease }, { created: true })
   }
 
-  // Holds the task that an entry is about for as long as a lease lasts from now. A renewal keeps its
-  // token, so the holder never has to swap one for another.
-  private hold({ ref, author }: Pick<Entry, 'ref' | 'author'>, token: string, now: number): Lease {
-    const ends = now + this.leaseMs
+  // Holds the task that an entry is about until `ends`. A renewal keeps its token, so the holder never
+  // has to swap one for another.
+  private hold({ ref, author }: Pick<Entry, 'ref' | 'author'>, token: string, ends: number): Lease {
     this.sql.exec(`INSERT OR REPLACE INTO leases VALUES (?, ?, ?)`, ref, token, ends)
     this.setAlarm()
     return { holder: author, expiresAt: new Date(ends).toISOString(), token }

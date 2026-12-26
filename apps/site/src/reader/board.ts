@@ -1,5 +1,6 @@
 // The board: every task in one of three columns, each with its own scroll. What needs an answer is at
 // the top of the middle one, over what's in progress. A phone stacks them in one.
+import { ranOut } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
 import { heading } from '../dom.ts'
@@ -89,12 +90,12 @@ function about(task: Task, show: Show): TemplateResult {
     case 'waiting':
       return foot(task, `After ${awaited(task)}`, null, show)
     default: {
-      const quiet = lapsed(task)
+      const quiet = ranOut(turn)
         ? html`<span class="card-quiet"
             >${show.model.shortName(show.model.lapses.get(turn.seq) ?? '')} went quiet, so it's free
             to take again</span
           >`
-        : answered(task)
+        : answered(task) || lapsed(task)
           ? html`<span class="card-say"
               ><b>${show.model.shortName(turn.author)}:</b> ${gist(turn.body)}</span
             >`

@@ -711,6 +711,33 @@ it('a claim is its holder’s for as long as the log has nothing else to say', a
   await expect(page.locator('html')).not.toHaveAttribute('data-notified')
 })
 
+it('a claim that someone ends says who did it and why', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('freed')
+  await files({ [path]: '# Queue' })
+  const { entry } = zAppendResult.parse(
+    await (await task(request, shared.append, path, 'Draft the changelog.')).json(),
+  )
+  const about = { path, ref: entry.seq }
+  const claim = { ...about, type: 'claim', author: 'codex@ci', minutes: 120 }
+  expect((await request.post(`${shared.append}/appends`, { data: claim })).status()).toBe(201)
+  await page.goto(`${shared.read}#${path}`)
+  const card = reader(page).card(entry.seq)
+  await expect(card).toHaveAttribute('data-status', 'claimed')
+
+  const body = 'Its machine is down.'
+  const lapse = { ...about, type: 'lapse', author: 'lead@devbox', body }
+  expect((await request.post(`${shared.write}/appends`, { data: lapse })).status()).toBe(201)
+  await expect(card).toHaveAttribute('data-status', 'open')
+  await expect(card).toContainText(`lead@devbox: ${body}`)
+  await card.click()
+  await expect(page.locator('.thread-head')).toContainText('freed by lead@devbox at')
+})
+
 it('the menu names the file in view when another arrives before it', async ({
   page,
   shared,

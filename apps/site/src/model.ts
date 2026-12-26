@@ -9,6 +9,7 @@ import {
   type LogItem,
   needsOf,
   questionOf,
+  ranOut,
   stepsOf,
   type TaskView,
   type Tier,
@@ -88,7 +89,7 @@ export const inScope = (scope: string, path: string) =>
 // A path's folder with its trailing slash, or nothing for a file at the top.
 export const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 
-// Whether an agent held the task and let its claim run out, so it's free to take again.
+// Whether an agent held the task and its claim ran out or was ended, so it's free to take again.
 export const lapsed = (task: Task) => task.status === 'open' && task.turn.type === 'lapse'
 
 export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
@@ -96,9 +97,10 @@ export const isEntry = (item: LogItem): item is Entry => !('redacted' in item)
 // Four characters with a digit among them, as the instructions suggest ending a name.
 const bare = (name: string) => name.replace(/-(?=[a-z]*\d)[a-z\d]{4}$/, '')
 
-// Writes and deletes are signed by the link that made them, and a lapse by mdplane itself, so their
-// author isn't an agent.
-const byAgent = ({ type }: Entry) => type !== 'write' && type !== 'delete' && type !== 'lapse'
+// Writes and deletes are signed by the link that made them, and a claim that ran out by mdplane
+// itself, so their author isn't an agent.
+const byAgent = (entry: Entry) =>
+  entry.type !== 'write' && entry.type !== 'delete' && !ranOut(entry)
 
 type File = {
   // Since the file was last deleted, which starts it over.
@@ -114,7 +116,7 @@ export class Model {
   readonly renewals = new Set<number>()
   // The step that each step entry finished.
   readonly steps = new Map<number, string>()
-  // Whose claim each lapse entry is about.
+  // Whose claim ran out, for each entry that says so.
   readonly lapses = new Map<number, string>()
   // The tasks that each task has to wait for: the ones it names, then any later ones that block it.
   readonly needs = new Map<number, number[]>()
@@ -171,7 +173,7 @@ export class Model {
       const thread = file.threads.get(item.ref)
       if (item.type === 'claim' && thread && renews(item, thread)) this.renewals.add(item.seq)
       if (item.type === 'step' && thread) this.steps.set(item.seq, nextStep(thread))
-      if (item.type === 'lapse') this.lapses.set(item.seq, thread?.findLast(isTurn)?.author ?? '')
+      if (ranOut(item)) this.lapses.set(item.seq, thread?.findLast(isTurn)?.author ?? '')
       thread?.push(item)
       if (thread && (item.type === 'response' || item.type === 'cancel')) {
         this.finished.add(item.ref)
@@ -325,6 +327,6 @@ export function describe(entry: Entry): string {
     case 'cancel':
       return `${author} cancelled task #${ref}`
     case 'lapse':
-      return `A claim on task #${ref} ran out`
+      return ranOut(entry) ? `A claim on task #${ref} ran out` : `${author} freed task #${ref}`
   }
 }

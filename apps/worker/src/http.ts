@@ -11,6 +11,7 @@ const TITLES: Record<Problem['code'], string> = {
   task_waiting: 'The task is waiting for others',
   steps_left: 'The task has steps left',
   not_stuck: 'The task has nothing to answer',
+  not_claimed: 'The task is not claimed',
   invalid_ref: 'No such task',
   wrong_author: 'Not your name to sign with',
   idempotency_key_reused: 'The idempotency key was already used',

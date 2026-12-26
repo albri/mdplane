@@ -418,12 +418,15 @@ paths:
       operationId: append
       summary: Add an entry to a file's log
       description: |
-        `task` adds work. `claim` takes a lease on a task (10 minutes on
-        mdplane.dev) and returns a `token`. `comment` posts progress.
+        `task` adds work. `claim` takes a lease on a task and returns a
+        `token`. The lease lasts 10 minutes on mdplane.dev, or as many
+        `minutes` as the claim asks for. `comment` posts progress.
         `step` finishes the next step of a task that has them.
         `stuck` says what an agent needs before it can go on, and ends its
         claim. `answer` gives a stuck task what it needs and opens it again.
-        `response` completes a task. `cancel` withdraws one.
+        `response` completes a task. `cancel` withdraws one. `lapse` ends
+        someone's claim, so that another agent can take the task. Only a write
+        link can add one, and an append link gets a 404.
 
         An `author` is a label, except for the name on a link. Only that link
         can sign as its name, and it can't sign as anyone else. Any other entry
@@ -453,10 +456,16 @@ paths:
         run out and claims again. When a lease runs out, a `lapse` entry for
         the task says so.
 
-        Each `step` renews the lease for its full length, and so does each
-        `comment` on the task that its holder signs. A claim with the `token`
-        renews it too. Without a `body` that adds nothing to the log, and
-        `entry` in the reply is the claim it renews.
+        Each `step` renews the lease, and so does each `comment` on the task
+        that its holder signs. Then it lasts at least another 10 minutes, and
+        one that already ends later stays as it is. A claim with the `token`
+        does the same, or with `minutes` makes the lease end that long from
+        now. Without a `body` it adds nothing to the log, and `entry` in the
+        reply is the claim it renews.
+
+        After a write link's `lapse`, the token of the claim it ended gets 409
+        `not_claimed`, so a script that still renews that claim can't take the
+        task back. Its agent can claim the task again without the token.
 
         Send `Idempotency-Key` so a retried request is applied once; a replay
         returns the original response with `Idempotent-Replayed: true`. A
@@ -470,12 +479,32 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AppendRequest'
-            example:
-              path: queue.md
-              type: claim
-              author: codex@ci
-              ref: 2
-              body: Taking this. Running the test matrix on Node 22.
+            examples:
+              claim:
+                summary: Take a task for the usual time
+                value:
+                  path: queue.md
+                  type: claim
+                  author: codex@ci
+                  ref: 2
+                  body: Taking this. Running the test matrix on Node 22.
+              longer:
+                summary: Keep a claim for an hour, before a long command
+                value:
+                  path: queue.md
+                  type: claim
+                  author: codex@ci
+                  ref: 2
+                  token: Vq3Lm8Xc1Rt6Nb4Kd9Pw
+                  minutes: 60
+              free:
+                summary: End someone's claim, with a write link
+                value:
+                  path: queue.md
+                  type: lapse
+                  author: lead@devbox
+                  ref: 2
+                  body: The CI machine is down, so anyone can take this.
       responses:
         '201':
           description: The new entry, or the claim that this one renews, and the lease for a claim.
@@ -962,7 +991,8 @@ components:
         `holder`), `task_closed` (the task is done or cancelled),
         `task_waiting` (the tasks it needs aren't done), `steps_left` (the
         task has steps that aren't done), `not_stuck` (the task has nothing
-        to answer, perhaps because someone just did) or
+        to answer, perhaps because someone just did), `not_claimed` (there is
+        no claim to end, or the `token` is from one that a write link ended) or
         `workspace_full` (the workspace is at its limit of files, entries,
         links, subscriptions or text).
       content:
@@ -1399,6 +1429,7 @@ components:
         - $ref: '#/components/schemas/AnswerAppend'
         - $ref: '#/components/schemas/ResponseAppend'
         - $ref: '#/components/schemas/CancelAppend'
+        - $ref: '#/components/schemas/LapseAppend'
       discriminator:
         propertyName: type
         mapping:
@@ -1410,6 +1441,7 @@ components:
           answer: '#/components/schemas/AnswerAppend'
           response: '#/components/schemas/ResponseAppend'
           cancel: '#/components/schemas/CancelAppend'
+          lapse: '#/components/schemas/LapseAppend'
     TaskAppend:
       type: object
       additionalProperties: false
@@ -1443,6 +1475,13 @@ components:
         token:
           $ref: '#/components/schemas/ClaimToken'
           description: The token from your claim, to renew the lease you hold.
+        minutes:
+          type: integer
+          minimum: 1
+          maximum: 180
+          description: |
+            How long the lease lasts from now, if the usual 10 minutes don't
+            fit. Nobody else can take the task until then, even if you stop.
     CommentAppend:
       type: object
       additionalProperties: false
@@ -1548,6 +1587,23 @@ components:
           $ref: '#/components/schemas/Seq'
         body:
           $ref: '#/components/schemas/EntryBody'
+    LapseAppend:
+      type: object
+      additionalProperties: false
+      required: [path, type, author, ref, body]
+      properties:
+        path:
+          $ref: '#/components/schemas/FilePath'
+        type:
+          type: string
+          const: lapse
+        author:
+          $ref: '#/components/schemas/Author'
+        ref:
+          $ref: '#/components/schemas/Seq'
+        body:
+          $ref: '#/components/schemas/EntryBody'
+          description: Why the claim ends, for its holder and whoever takes the task next.
     AppendResult:
       type: object
       additionalProperties: false
@@ -1585,8 +1641,9 @@ components:
         `version` and `contentHash` instead of a body. `write` and `delete`
         entries are authored by the ID of the link that made them.
 
-        The workspace adds a `lapse` entry itself when a claim runs out, signed
-        `mdplane`. It opens the task again.
+        A `lapse` entry ends a claim and opens its task again. The workspace adds
+        one itself when a claim runs out, signed `mdplane`. Any other is from
+        whoever ended the claim early.
 
         `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
         JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -1832,6 +1889,7 @@ components:
             - task_waiting
             - steps_left
             - not_stuck
+            - not_claimed
             - invalid_ref
             - wrong_author
             - idempotency_key_reused

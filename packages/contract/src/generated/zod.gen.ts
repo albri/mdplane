@@ -137,7 +137,8 @@ export const zClaimAppend = z.strictObject({
     author: zAuthor,
     ref: zSeq,
     body: zEntryBody.optional(),
-    token: zClaimToken.optional()
+    token: zClaimToken.optional(),
+    minutes: z.int().gte(1).lte(180).optional()
 });
 
 export const zCommentAppend = z.strictObject({
@@ -191,6 +192,14 @@ export const zCancelAppend = z.strictObject({
     body: zEntryBody.optional()
 });
 
+export const zLapseAppend = z.strictObject({
+    path: zFilePath,
+    type: z.literal('lapse'),
+    author: zAuthor,
+    ref: zSeq,
+    body: zEntryBody
+});
+
 export const zAppendRequest = z.discriminatedUnion('type', [
     zTaskAppend,
     zClaimAppend,
@@ -199,7 +208,8 @@ export const zAppendRequest = z.discriminatedUnion('type', [
     zStuckAppend,
     zAnswerAppend,
     zResponseAppend,
-    zCancelAppend
+    zCancelAppend,
+    zLapseAppend
 ]);
 
 export const zLease = z.strictObject({
@@ -227,8 +237,9 @@ export const zEntryType = z.enum([
  * `version` and `contentHash` instead of a body. `write` and `delete`
  * entries are authored by the ID of the link that made them.
  *
- * The workspace adds a `lapse` entry itself when a claim runs out, signed
- * `mdplane`. It opens the task again.
+ * A `lapse` entry ends a claim and opens its task again. The workspace adds
+ * one itself when a claim runs out, signed `mdplane`. Any other is from
+ * whoever ended the claim early.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -397,6 +408,7 @@ export const zProblem = z.object({
         'task_waiting',
         'steps_left',
         'not_stuck',
+        'not_claimed',
         'invalid_ref',
         'wrong_author',
         'idempotency_key_reused',
