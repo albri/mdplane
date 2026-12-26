@@ -109,10 +109,13 @@ function covers(path: string, other: string): boolean {
 export const overlap = (some: string[], others: string[]): boolean =>
   some.some((a) => others.some((b) => covers(a, b) || covers(b, a)))
 
-// A question names who it's for in its first line, as in "For Alex: can we merge?".
+// A question names who it's for in its first line, as in "For Alex: can we merge?". A name or a role is
+// short and has none of these words, which tells it from work such as "For the header and the footer:
+// one set of colours".
 export function questionOf(body: string | null): { who: string; what: string } | null {
   const [, who, what] = /^for ([^:\n]{1,80}):\s+(\S.*)/i.exec(body?.trimStart() ?? '') ?? []
-  return who && what ? { who, what } : null
+  if (!who || !what || who.split(' ').length > 3) return null
+  return /(^| )(the|an?|and)( |$)/i.test(who) ? null : { who, what }
 }
 
 // Whether an entry moves its task on. The others say how it's going, or when to take it.

@@ -277,6 +277,12 @@ describe('a question', () => {
     expect(questionOf('For each service: ')).toBeNull()
     expect(questionOf('Deploy for alex: billing')).toBeNull()
     expect(questionOf('Deploy billing\nFor alex: ask first')).toBeNull()
+    for (const who of ['Alex', 'Lead', 'Mary Ann']) {
+      expect(questionOf(`For ${who}: can the build go out?`)?.who).toBe(who)
+    }
+    expect(questionOf('For the header and the footer: one set of colours')).toBeNull()
+    expect(questionOf('For Alex and Sam: can the build go out?')).toBeNull()
+    expect(questionOf('For people on small phones: bigger buttons')).toBeNull()
   })
 
   test('needs an answer until someone takes it up', () => {
