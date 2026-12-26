@@ -114,6 +114,41 @@ it('a fragment that does not decode still opens the workspace', async ({ page, s
   await expect(badge(page)).toHaveText('Live')
 })
 
+it('the board follows the order and labels that the lead sets', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  // A card that slides past another covers it for a moment, which axe would find fault with.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const path = named('marked')
+  await files({ [path]: '# Queue' })
+  const [one, two] = [
+    zAppendResult.parse(await (await task(request, shared.append, path, 'One')).json()).entry.seq,
+    zAppendResult.parse(await (await task(request, shared.append, path, 'Two')).json()).entry.seq,
+  ]
+  await task(request, shared.append, path, 'Three')
+  await page.goto(`${shared.read}#${path}`)
+  await expect(waiting(page)).toHaveText(['One', 'Two', 'Three'])
+
+  const mark = (ref: number, data: Record<string, unknown>) =>
+    request.post(`${shared.write}/appends`, {
+      data: { path, type: 'mark', author: 'lead@devbox', ref, ...data },
+    })
+  await mark(one, { level: 'later' })
+  await mark(two, { level: 'first', labels: ['cloud', 'browser'] })
+  const open = reader(page).column('open')
+  await expect(open.locator('.card-title, .cards-part')).toHaveText([
+    'Two',
+    'Three',
+    /For later 1/,
+    'One',
+  ])
+  await expect(open.locator('.card', { hasText: 'Two' })).toContainText('first, cloud, browser')
+  await expectAccessible(page)
+})
+
 it('reconnects after the live socket drops and misses nothing', async ({
   page,
   request,

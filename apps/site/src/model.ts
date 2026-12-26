@@ -61,7 +61,8 @@ export type Task = TaskView & {
   // The entry that put the task where it is: the one that added it, the claim that took it, the
   // stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
   turn: Entry
-  // The newest entry that says something. A renewal only keeps the lease.
+  // The newest entry that says something about the work. A renewal only keeps the lease, and a mark
+  // only says when to take the task.
   latest: Entry
 }
 
@@ -282,7 +283,7 @@ export class Model {
       const thread = file.threads.get(view.seq)
       const added = thread?.[0]
       if (!thread || !added) return []
-      const news = (e: Entry) => !this.renewals.has(e.seq)
+      const news = (e: Entry) => e.type !== 'mark' && !this.renewals.has(e.seq)
       const turn = thread.findLast((e) => isTurn(e) && news(e)) ?? added
       return [{ ...view, path, thread, turn, latest: thread.findLast(news) ?? added }]
     })
@@ -326,6 +327,8 @@ export function describe(entry: Entry): string {
       return `${author} finished task #${ref}`
     case 'cancel':
       return `${author} cancelled task #${ref}`
+    case 'mark':
+      return `${author} marked task #${ref}`
     case 'lapse':
       return ranOut(entry) ? `A claim on task #${ref} ran out` : `${author} freed task #${ref}`
   }

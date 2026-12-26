@@ -16,6 +16,8 @@ import {
   GENESIS,
   GREETING,
   type Head,
+  inOrder,
+  isLabelled,
   isTurn,
   isUnfinished,
   type Lease,
@@ -24,6 +26,8 @@ import {
   LOG_LIMIT,
   type LogItem,
   type LogPage,
+  type Mark,
+  markBody,
   needsOf,
   news,
   type Problem,
@@ -72,7 +76,8 @@ export type LogQuery = {
   after: number
   limit: number
 }
-// `tasks` holds each file's unfinished tasks, with only as much of each body as the summary
+export type FileQuery = { at?: number | undefined; label?: string | undefined }
+// `tasks` holds each file's unfinished tasks in order, with only as much of each body as the summary
 // shows, and `counts` tallies all of them. Both are empty when the overview is asked for without
 // tasks.
 export type Overview = {
@@ -212,6 +217,8 @@ const MIGRATIONS = [
   // 13: an index that leads to what was said about a file or about one of its tasks, so that a view
   // reads no more than it shows, however much there is.
   `CREATE INDEX entries_that_tell ON entries (path, ref, seq) WHERE ${TELLING};`,
+  // 14: an index that leads to the newest mark on a task, which says its level and labels.
+  `CREATE INDEX entries_that_mark ON entries (ref, seq) WHERE type = 'mark';`,
 ]
 
 // How long a workspace lasts after the last entry someone writes, or null if it's kept.
@@ -223,6 +230,9 @@ export function lifetimeMs(env: Env): number | null {
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const newClaimToken = () => randomString(20)
 const utf8Bytes = (text: string) => Buffer.byteLength(text, 'utf8')
+
+const labelled = (label: string | undefined) => (task: Mark) =>
+  label === undefined || isLabelled(task, label)
 
 // A folder-limited link sees paths under its folder; a link without one sees everything.
 const inScope = (folder: string | null, path: string) =>
@@ -437,14 +447,15 @@ export class Workspace extends DurableObject<Env> {
     return sealed
   }
 
-  // Search covers each file's current body and the log of files that still exist.
+  // Search covers each file's current body and the log of files that still exist. A mark says nothing
+  // in anyone's words, and an old one would find a task by a label it no longer has.
   private index(entry: Entry, text: string | null): void {
     if (entry.type === 'delete') {
       this.sql.exec(`DELETE FROM search WHERE path = ?`, entry.path)
     } else if (entry.type === 'write') {
       this.sql.exec(`DELETE FROM search WHERE path = ? AND seq IS NULL`, entry.path)
       if (text) this.sql.exec(`INSERT INTO search VALUES (?, ?, NULL)`, text, entry.path)
-    } else if (entry.body) {
+    } else if (entry.body && entry.type !== 'mark') {
       this.sql.exec(`INSERT INTO search VALUES (?, ?, ?)`, entry.body, entry.path, entry.seq)
     }
   }
@@ -622,8 +633,9 @@ export class Workspace extends DurableObject<Env> {
     return last?.type !== 'response' && last?.type !== 'cancel'
   }
 
-  // The entries that say where tasks stand: each one's own, its finished steps and its newest turn.
-  // Indexes lead to them, so this takes as long as there are tasks, however much was said about them.
+  // The entries that say where tasks stand: each one's own, its finished steps, its newest turn and
+  // its newest mark, which has to be whole. Indexes lead to them, so this takes as long as there are
+  // tasks, however much was said about them.
   private taskRows(path: string, { since, upto, bodyChars, only }: TaskQuery): TaskSource[] {
     // Only what statuses need. The columns after the body would make SQLite step through every
     // long body to reach them.
@@ -636,13 +648,16 @@ export class Workspace extends DurableObject<Env> {
          SELECT seq, at, type, author, ref,
                 COALESCE((SELECT total FROM steps WHERE task = seq), 0) AS steps,
                 (SELECT tasks FROM needs WHERE task = seq) AS needs,
-                ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} AS body
+                CASE type WHEN 'mark' THEN body ELSE ${bodyChars > 0 ? 'substr(body, 1, ?)' : "''"} END AS body
          FROM entries
          WHERE seq IN (
            SELECT seq FROM task
            UNION ALL
            SELECT (SELECT MAX(seq) FROM entries
                    WHERE ref = task.seq AND seq <= ? AND type IN (${TURNS})) FROM task
+           UNION ALL
+           SELECT (SELECT MAX(seq) FROM entries
+                   WHERE ref = task.seq AND seq <= ? AND type = 'mark') FROM task
            UNION ALL
            SELECT step.seq FROM task JOIN entries AS step ON step.ref = task.seq
            WHERE step.type = 'step' AND step.seq <= ?
@@ -655,13 +670,17 @@ export class Workspace extends DurableObject<Env> {
         ...(bodyChars > 0 ? [bodyChars] : []),
         upto,
         upto,
+        upto,
       )
       .toArray()
       .map((row) => ({ ...row, needs: row.needs === null ? [] : JSON.parse(row.needs) }))
   }
 
   // Deriving every task's status reads them all, so a format that shows no tasks asks for none.
-  overview(auth: Auth, options = { tasks: true }): Result<Overview> {
+  overview(
+    auth: Auth,
+    options: { tasks: boolean; label?: string | undefined } = { tasks: true },
+  ): Result<Overview> {
     const link = this.authorize(auth)
     if (!link) return { ok: false, problem: NOT_FOUND }
     const meta = this.meta()
@@ -680,14 +699,14 @@ export class Workspace extends DurableObject<Env> {
         upto: head.seq,
         bodyChars: SUMMARY_CHARS,
         leases,
-      })
+      }).filter(labelled(options.label))
       counts[file.path] = tallyTasks(all)
-      tasks[file.path] = all.filter(isUnfinished)
+      tasks[file.path] = all.filter(isUnfinished).toSorted(inOrder)
     }
     return ok({ workspace, tasks, counts })
   }
 
-  readFile(auth: Auth, path: string, at?: number): Result<FileView> {
+  readFile(auth: Auth, path: string, { at, label }: FileQuery = {}): Result<FileView> {
     const link = this.authorize(auth)
     if (!link || !inScope(link.folder, path)) return { ok: false, problem: NOT_FOUND }
     const head = this.head()
@@ -703,7 +722,7 @@ export class Workspace extends DurableObject<Env> {
     // octet_length() reads a body's size without reading the body. The log doesn't say when a claim
     // was due to end, so only a view of now does.
     const leases = at === undefined ? this.leases() : undefined
-    const all = this.turned(path, { since, upto, bodyChars: 0, leases })
+    const all = this.turned(path, { since, upto, bodyChars: 0, leases }).filter(labelled(label))
     const sizes = new Map(
       this.sql
         .exec<{ seq: number; bytes: number }>(
@@ -769,7 +788,7 @@ export class Workspace extends DurableObject<Env> {
          WHERE said.seq IN (
            SELECT seq FROM entries
            WHERE path = ? AND ref IS about.value ->> 0 AND seq > about.value ->> 1 AND seq <= ?
-             AND ${TELLING}
+             AND ${TELLING} AND type <> 'mark'
            ORDER BY seq DESC LIMIT ?)
          ORDER BY about.value ->> 2
                   AND ROW_NUMBER() OVER (PARTITION BY about.key ORDER BY seq DESC) = 1 DESC,
@@ -895,7 +914,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   append(auth: Auth, request: AppendInput, idempotencyKey: string | null): Result<AppendResult> {
-    const link = this.authorize(auth, request.type === 'lapse' ? ['w'] : ['a', 'w'])
+    const link = this.authorize(auth, ['lapse', 'mark'].includes(request.type) ? ['w'] : ['a', 'w'])
     if (!link || !inScope(link.folder, request.path)) return { ok: false, problem: NOT_FOUND }
 
     const now = Date.now()
@@ -932,6 +951,8 @@ export class Workspace extends DurableObject<Env> {
     const ref = request.type === 'task' ? null : (request.ref ?? null)
     // The task's newest claim, its token and its end, when the request comes from whoever holds the task.
     let held: { claim: number; holder: string; token: string; ends: number } | null = null
+    // What the entry says.
+    let body = request.type === 'mark' ? null : (request.body ?? null)
     if (ref !== null) {
       const [task] = this.turned(request.path, {
         since: file.since,
@@ -954,7 +975,7 @@ export class Workspace extends DurableObject<Env> {
       }
       // Only the token proves who holds a lease. Most authors are labels, and two agents can share one.
       // Being signed by the holder is enough for a comment, which can do no more than renew it.
-      const guarded = !['comment', 'cancel', 'answer', 'lapse'].includes(request.type)
+      const guarded = !['comment', 'cancel', 'answer', 'lapse', 'mark'].includes(request.type)
       const [lease] = this.sql
         .exec<{ token: string; ends: number }>(`SELECT token, ends FROM leases WHERE task = ?`, ref)
         .toArray()
@@ -1006,6 +1027,13 @@ export class Workspace extends DurableObject<Env> {
           'steps_left',
           `Task ${ref} has ${done} of ${total} steps done. Next is “${this.stepName(ref, done)}”. Post a step entry for each one before the response.`,
         )
+      }
+      if (request.type === 'mark') {
+        const { level = task.level, labels = task.labels } = request
+        if (request.level === undefined && request.labels === undefined) {
+          return fail(422, 'invalid_request', 'A mark needs a level, labels or both.')
+        }
+        body = markBody({ level, labels })
       }
     }
     const needs = request.type === 'task' ? needsOf(request.body) : []
@@ -1066,7 +1094,7 @@ export class Workspace extends DurableObject<Env> {
       return ok({ entry, lease }, { created: true })
     }
     if (this.logFull()) return this.full()
-    const bytes = utf8Bytes(request.body ?? '')
+    const bytes = utf8Bytes(body ?? '')
     const refused = this.overBudget<AppendResult>(bytes)
     if (refused) return refused
     this.spend(bytes)
@@ -1077,7 +1105,7 @@ export class Workspace extends DurableObject<Env> {
         type: request.type,
         author: request.author,
         ref,
-        body: request.body ?? null,
+        body,
         version: null,
         contentHash: null,
       },

@@ -6,7 +6,7 @@ import { answered, lapsed, type Model, type Task } from '../model.ts'
 import { stack } from './blocks.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
-import { awaited, ICONS, progress, type Show, STATUS } from './parts.ts'
+import { awaited, ICONS, progress, type Show, STATUS, tags } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 import { stackOf } from './stack.ts'
 import { titleIn } from './words.ts'
@@ -53,7 +53,7 @@ export function threadPanel(
           show,
         )}
       </p>
-      ${progress(task)}
+      ${tags(task)} ${progress(task)}
       <p class="thread-path">${task.path} #${task.seq}</p>
     </div>
     ${messages(rowsOf(model, task), scroller, show, { label: 'Thread', inThread: true })} ${answer}

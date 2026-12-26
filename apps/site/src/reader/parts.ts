@@ -75,6 +75,13 @@ export function progress(task: Task): TemplateResult | typeof nothing {
   </span>`
 }
 
+// A task's level and labels. Neither matters once it's finished.
+export function tags(task: Task): TemplateResult | typeof nothing {
+  const { level = [], labels = [] } = task
+  const words = [level, labels].flat().join(', ')
+  return words && isUnfinished(task) ? html`<span class="tags">${words}</span>` : nothing
+}
+
 const LIST = new Intl.ListFormat('en-GB')
 
 // The tasks that one is waiting for, by the numbers their cards show.

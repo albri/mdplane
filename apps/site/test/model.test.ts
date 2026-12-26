@@ -231,7 +231,7 @@ describe('a workspace', () => {
 
 const ref = (n: number) => ({ ref: n })
 
-test('the board sets stuck work apart, and puts abandoned work first, then the oldest, then what waits, and the newest result on top', () => {
+test('the board sets stuck work apart, then has the order agents read, with what waits and what is for later apart, and the newest result on top', () => {
   const model = new Model(
     entries([
       [0, 'task', LEAD],
@@ -251,13 +251,21 @@ test('the board sets stuck work apart, and puts abandoned work first, then the o
       [16, 'stuck', CLAUDE, ref(13)],
       [16, 'task', LEAD, { body: 'Last\nNeeds #1' }],
       [16, 'task', LEAD],
+      [17, 'mark', LEAD, { ...ref(1), body: 'Level: later\nLabels: cloud' }],
+      [17, 'mark', LEAD, { ...ref(3), body: 'Level: first' }],
+      [17, 'mark', LEAD, { ...ref(15), body: 'Level: first' }],
+      [17, 'mark', LEAD, { ...ref(2), body: 'Level: first' }],
+      [18, 'mark', LEAD, { ...ref(2), body: 'Level: normal' }],
+      [18, 'mark', LEAD, { ...ref(16), body: 'Level: first' }],
     ]),
   )
   const { asks, open, claimed, done } = columnsOf(model.tasks())
   expect(asks.map((t) => t.seq)).toEqual([13])
-  expect(open.map((t) => t.seq)).toEqual([2, 1, 16, 15])
-  expect(claimed.map((t) => t.seq)).toEqual([4, 3])
+  expect(open.map((t) => t.seq)).toEqual([16, 2, 15, 1])
+  expect(claimed.map((t) => t.seq)).toEqual([3, 4])
   expect(done.map((t) => t.seq)).toEqual([6, 5])
+  // A mark is by whoever leads, so it says nothing about who holds the task or what they last did.
+  expect(claimed[0]).toMatchObject({ holder: LEAD, turn: { seq: 10 }, latest: { seq: 10 } })
 })
 
 describe('a question', () => {
@@ -290,7 +298,7 @@ describe('a question', () => {
     expect(claimed.map((t) => t.seq)).toEqual([1])
   })
 
-  test('from a stuck agent opens its task again once answered, ahead of the rest', () => {
+  test('from a stuck agent opens its task again once answered', () => {
     const rows = entries([
       [0, 'task', LEAD],
       [0, 'task', LEAD],
@@ -307,8 +315,8 @@ describe('a question', () => {
     const { asks, open } = columnsOf(new Model(rows).tasks())
     expect(asks).toEqual([])
     expect(open.map((t) => [t.seq, t.status, t.turn.seq])).toEqual([
-      [2, 'open', 6],
       [1, 'open', 1],
+      [2, 'open', 6],
     ])
   })
 })

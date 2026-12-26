@@ -4,7 +4,7 @@ after=17
 end=$(($(date +%s) + 135))
 while [ "$(date +%s)" -lt "$end" ]; do
   page=$(curl -sS -m 30 -H 'Prefer: wait=25' \
-    "$URL/log?path=queue.md&after=$after&except=$me&type=task,stuck,answer,response,cancel,lapse,delete")
+    "$URL/log?path=queue.md&after=$after&except=$me&type=task,mark,stuck,answer,response,cancel,lapse,delete")
   case $page in
     *'"entries":[]'*)
       after=${page#*'"cursor":'}
@@ -23,6 +23,6 @@ number up to which you have read the log. That's not the number of an entry you
 have posted since, because others can have come before it. This prints the last
 reply within three minutes, so let your shell run it for that long. The reply's
 `cursor` is the `after` for next time, even when its `entries` are empty. It asks
-only for the types of entry that can open a task, end one or need an answer, so a
-comment or a claim doesn't wake you. Without `path=queue.md&` it follows every
-file, which you need when a task in yours waits for one in another.
+only for the types of entry that can open a task, move one up, end one or need an
+answer, so a comment or a claim doesn't wake you. Without `path=queue.md&` it
+follows every file, which you need when a task in yours waits for one in another.
