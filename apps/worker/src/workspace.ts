@@ -241,6 +241,7 @@ export function lifetimeMs(env: Env): number | null {
 }
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+const EMPTY = sha256('')
 const newClaimToken = () => randomString(20)
 const utf8Bytes = (text: string) => Buffer.byteLength(text, 'utf8')
 
@@ -289,6 +290,9 @@ type TaskQuery = {
 // A task, or null for the file itself, the entry after which to look for what was said about it, and
 // whether the newest of that has a place before anything else.
 type About = [ref: number | null, after: number, first: boolean]
+
+// A file's newest write, and the entry its current life began after.
+type FileState = { write: Entry; since: number }
 
 type SocketState = Scope & { linkId: string; poll?: Poll }
 type SocketKind = 'live' | 'poll'
@@ -467,7 +471,13 @@ export class Workspace extends DurableObject<Env> {
       .one()
   }
 
-  private seal(content: Omit<EntryContent, 'seq' | 'at'>, text: string | null): Entry {
+  // `text` is the body of the file that a write makes, and `replaced` the file as it was before a write
+  // or a delete, if there was one.
+  private seal(
+    content: Omit<EntryContent, 'seq' | 'at'>,
+    text: string | null,
+    replaced: FileState | null = null,
+  ): Entry {
     const head = this.head()
     const entry: EntryContent = { seq: head.seq + 1, at: new Date().toISOString(), ...content }
     const sealed: Entry = {
@@ -489,22 +499,46 @@ export class Workspace extends DurableObject<Env> {
       sealed.prev,
       sealed.hash,
     )
-    this.index(sealed, text)
+    this.index(sealed, text, replaced)
     this.broadcast(sealed)
     return sealed
   }
 
   // Search covers each file's current body and the log of files that still exist. A mark says nothing
-  // in anyone's words, and an old one would find a task by a label it no longer has.
-  private index(entry: Entry, text: string | null): void {
-    if (entry.type === 'delete') {
-      this.sql.exec(`DELETE FROM search WHERE path = ?`, entry.path)
-    } else if (entry.type === 'write') {
-      this.sql.exec(`DELETE FROM search WHERE path = ? AND seq IS NULL`, entry.path)
-      if (text) this.sql.exec(`INSERT INTO search VALUES (?, ?, NULL)`, text, entry.path)
-    } else if (entry.body && entry.type !== 'mark') {
-      this.sql.exec(`INSERT INTO search VALUES (?, ?, ?)`, entry.body, entry.path, entry.seq)
+  // in anyone's words, and an old one would find a task by a label it no longer has. A row's ID is its
+  // entry's `seq`, since FTS5 finds a row by its ID or its words and reads every row for anything else.
+  private index(entry: Entry, text: string | null, replaced: FileState | null): void {
+    const { seq, path, type, body } = entry
+    const insert = `INSERT INTO search (rowid, text, path, seq) VALUES (?, ?, ?, ?)`
+    if (type === 'write' || type === 'delete') {
+      if (replaced) this.unindex(path, replaced, type === 'delete')
+      if (text) this.sql.exec(insert, seq, text, path, null)
+    } else if (body && type !== 'mark') {
+      this.sql.exec(insert, seq, body, path, seq)
     }
+  }
+
+  // Takes a file's body out of search, and its log too when `all` of it goes. Rows from before their IDs
+  // were chosen have lower ones, never a `seq` still to come. When some aren't where they should be, one
+  // read of the whole table finds them, and the body that replaces them has the right ID.
+  private unindex(path: string, { write, since }: FileState, all: boolean): void {
+    const seqs = write.contentHash === EMPTY ? [] : [write.seq]
+    if (all) {
+      const said = this.sql.exec<{ seq: number }>(
+        `SELECT seq FROM entries WHERE path = ? AND seq > ? AND body <> '' AND type <> 'mark'`,
+        path,
+        since,
+      )
+      for (const { seq } of said) seqs.push(seq)
+    }
+    const which = `path = ? ${all ? '' : 'AND seq IS NULL'}`
+    this.sql.exec(
+      `DELETE FROM search WHERE rowid IN (SELECT value FROM json_each(?)) AND ${which}`,
+      JSON.stringify(seqs),
+      path,
+    )
+    const { gone } = this.sql.exec<{ gone: number }>(`SELECT changes() AS gone`).one()
+    if (gone < seqs.length) this.sql.exec(`DELETE FROM search WHERE ${which}`, path)
   }
 
   // Live sockets with the same folder get the same message, so each folder's is serialised once. A
@@ -598,7 +632,7 @@ export class Workspace extends DurableObject<Env> {
   }
 
   // The file's newest write, unless it has been deleted since, and where its current life began.
-  private fileState(path: string, upto: number): { write: Entry; since: number } | null {
+  private fileState(path: string, upto: number): FileState | null {
     const [last] = this.sql
       .exec<Entry>(
         `SELECT ${ENTRY} FROM entries WHERE path = ? AND type IN ('write', 'delete') AND seq <= ?
@@ -1006,6 +1040,7 @@ export class Workspace extends DurableObject<Env> {
     const entry = this.seal(
       { path, type: 'write', author: link.id, ref: null, body: null, version, contentHash },
       body,
+      current,
     )
     return ok({ entry }, { created: !current })
   }
@@ -1033,6 +1068,7 @@ export class Workspace extends DurableObject<Env> {
         contentHash: null,
       },
       null,
+      current,
     )
     return ok({ entry })
   }

@@ -759,6 +759,46 @@ describe('the log', () => {
     expect(page.entries).toMatchObject([{ seq: 3, body: 'Awake' }])
   })
 
+  // Search used to number its rows itself, so an old row's ID can be another entry's `seq`.
+  test('search drops what a file said before its rows had the IDs of their entries', async () => {
+    const ws = await createWorkspace()
+    // Search has no row for an empty file, so each old ID is the `seq` of the entry before.
+    await writeFile(ws.write, 'empty.md', '')
+    for (const path of ['a.md', 'b.md']) {
+      // oxlint-disable-next-line no-await-in-loop -- the log's order decides the old IDs
+      await writeFile(ws.write, path, `Old brief of ${path}\n`)
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await append(ws.append, {
+        path,
+        type: 'comment',
+        author: 'a',
+        body: `Old comment in ${path}`,
+      })
+    }
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (_, { storage: { sql } }) => {
+      const rows = sql.exec('SELECT text, path, seq FROM search ORDER BY rowid').toArray()
+      sql.exec('DELETE FROM search')
+      for (const { text, path, seq } of rows) {
+        sql.exec('INSERT INTO search VALUES (?, ?, ?)', text, path, seq)
+      }
+    })
+    const found = async (q: string) => {
+      const page = zSearchResults.parse(await json(await call(`${ws.read}/search?q=${q}`)))
+      return page.results.map(({ path, seq }) => `${path} ${seq}`).toSorted()
+    }
+    expect(await found('old')).toEqual(['a.md 3', 'a.md null', 'b.md 5', 'b.md null'])
+    const etag = async (path: string) =>
+      (await call(`${ws.read}/files/${path}`)).headers.get('ETag') ?? ''
+    await writeFile(ws.write, 'a.md', 'New brief\n', await etag('a.md'))
+    expect(await found('old')).toEqual(['a.md 3', 'b.md 5', 'b.md null'])
+    expect(await found('new')).toEqual(['a.md null'])
+    await call(`${ws.write}/files/b.md`, {
+      method: 'DELETE',
+      headers: { 'If-Match': await etag('b.md') },
+    })
+    expect(await found('old')).toEqual(['a.md 3'])
+  })
+
   test('search finds bodies and entries', async () => {
     const ws = await withQueue()
     const response = await call(`${ws.read}/search?q=thursday`)

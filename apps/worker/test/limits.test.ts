@@ -675,6 +675,36 @@ describe('reading the log', () => {
 })
 
 describe('search', () => {
+  // Every other write in a long log would wait while the one before it read all of search.
+  test('reads no more rows to change or delete a file once the log is longer', async () => {
+    const ws = await createWorkspace()
+    const auth = { tier: 'w', secretHash: await hashSecret(ws.write.split('.')[1] ?? '') } as const
+    await runInDurableObject(env.WORKSPACES.getByName(ws.id), (workspace: Workspace, state) => {
+      const rowsRead = countRows(workspace, state)
+      const make = { ifMatch: undefined, ifNoneMatch: '*' }
+      const change = { ifMatch: '*', ifNoneMatch: undefined }
+      const talk = (path: string, times: number) => {
+        for (let i = 0; i < times; i++) {
+          workspace.append(auth, { path, type: 'comment', author: 'a', body: 'Ok.' }, null)
+        }
+      }
+      workspace.writeFile(auth, 'busy.md', 'Brief', make)
+      const costs = () => {
+        workspace.writeFile(auth, 'quiet.md', 'Brief', make)
+        talk('quiet.md', 3)
+        return {
+          change: rowsRead(() => workspace.writeFile(auth, 'quiet.md', 'Changed', change)),
+          delete: rowsRead(() => workspace.deleteFile(auth, 'quiet.md', '*')),
+        }
+      }
+      const before = costs()
+      talk('busy.md', 1000)
+      const after = costs()
+      expect(after.change - before.change).toBeLessThan(20)
+      expect(after.delete - before.delete).toBeLessThan(20)
+    })
+  })
+
   // FTS5's snippet() took over a second for each of these bodies, and the workspace answered
   // nothing else meanwhile. Ranking and cutting the snippet take a few milliseconds.
   test('stays quick over the longest bodies', async () => {
