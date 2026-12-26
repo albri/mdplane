@@ -128,3 +128,5 @@ means nothing to them by itself.
 ## Every request you need
 
 {{requests: createWorkspace getWorkspace writeFile append createLink readLog}}
+
+The full contract is at `{{origin}}/openapi.yaml`.

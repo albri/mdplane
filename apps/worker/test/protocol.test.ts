@@ -16,6 +16,8 @@ import {
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, test, vi } from 'vitest'
+import contract from '../../../packages/contract/openapi.yaml?raw'
+import { problem } from '../src/http.ts'
 import { LIMITS } from '../src/workspace.ts'
 import {
   age,
@@ -190,6 +192,37 @@ describe('the root', () => {
     expect(overview).toContain('## Leading the job')
     expect(overview).toMatch(/#2 open: Draft the changelog/)
   })
+})
+
+// Static files, which the platform serves before the Worker is asked.
+const asset = (path: string) => env.ASSETS.fetch(new URL(path, ORIGIN))
+
+describe('the URLs that responses hand out', () => {
+  test('the root links to the contract, for agents and browsers', async () => {
+    for (const accept of ['*/*', 'text/html']) {
+      // oxlint-disable-next-line no-await-in-loop -- one client after another
+      const response = await call('/', { headers: { Accept: accept } })
+      const link = response.headers.get('Link') ?? ''
+      const [, target = ''] = /^<([^>]+)>; rel="service-desc"$/.exec(link) ?? []
+      // oxlint-disable-next-line no-await-in-loop -- one client after another
+      const served = await asset(target)
+      expect(served.status).toBe(200)
+      expect(served.headers.get('Content-Type')).toContain('yaml')
+      // oxlint-disable-next-line no-await-in-loop -- one client after another
+      expect(await served.text()).toBe(contract)
+    }
+  })
+
+  test.each(zProblem.shape.code.options)(
+    'the type of %s leads to a page about it',
+    async (code) => {
+      const { type, title } = zProblem.parse(await json(problem({ status: 400, code })))
+      const response = await asset(new URL(type).pathname)
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
+      expect(await response.text()).toContain(`${title} (${code})`)
+    },
+  )
 })
 
 describe('a workspace', () => {

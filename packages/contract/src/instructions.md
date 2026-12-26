@@ -195,3 +195,5 @@ means nothing to them by itself.
 ## Every request this link can make
 
 {{operations}}
+
+The full contract is at `/openapi.yaml` on this server.

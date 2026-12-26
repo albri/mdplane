@@ -1,8 +1,8 @@
 import type { Problem } from '@mdplane/contract'
 import type { ZodError } from 'zod'
-import type { Failure } from './workspace.ts'
 
-const TITLES: Record<Problem['code'], string> = {
+// The site build makes the page behind each problem's `type` from these.
+export const TITLES: Record<Problem['code'], string> = {
   invalid_request: 'The request is invalid',
   not_found: 'Not found',
   method_not_allowed: 'The method is not allowed',
@@ -25,7 +25,10 @@ const TITLES: Record<Problem['code'], string> = {
   internal_error: 'Something went wrong',
 }
 
-export function problem(failure: Failure, headers: Record<string, string> = {}): Response {
+export function problem(
+  failure: Omit<Problem, 'type' | 'title'>,
+  headers: Record<string, string> = {},
+): Response {
   const { status, code, ...rest } = failure
   const body: Problem = {
     type: `https://mdplane.dev/problems/${code}`,

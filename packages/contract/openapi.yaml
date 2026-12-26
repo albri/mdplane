@@ -61,6 +61,10 @@ paths:
               description: '`Accept, User-Agent`, since both pick the format.'
               schema:
                 type: string
+            Link:
+              description: Where this contract is, as `service-desc` (RFC 8631).
+              schema:
+                type: string
           content:
             text/markdown:
               schema:

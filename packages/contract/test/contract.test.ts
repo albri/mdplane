@@ -74,6 +74,15 @@ describe('agent instructions', () => {
     expect(instructions.a).not.toContain('$URL/links')
   })
 
+  test('the log request says how large a page is, and can be', () => {
+    const { default: usual, maximum } = spec.components.parameters.Limit.schema
+    for (const text of [...Object.values(instructions), start]) {
+      expect(text).toMatch(
+        new RegExp(`/log\\?.*\\\`limit\\\`: ${usual} by default, at most ${maximum}\\.`),
+      )
+    }
+  })
+
   test('a write link is told about every keyed request that agents make', () => {
     const forReaders = '/{tier}/{key}/push'
     const keyed = Object.keys(spec.paths).filter(
