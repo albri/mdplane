@@ -100,6 +100,26 @@ describe('the messages', () => {
     ])
   })
 
+  test('have the words of whoever ended a claim early', () => {
+    const freed = entries([
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'lapse', 'boss@laptop', { ref: 1 }],
+    ])
+    const rows = [
+      ['added', 1],
+      ['message', 2],
+      ['message', 3],
+    ]
+    expect(list(freed)).toEqual(rows)
+    const model = new Model(freed)
+    const task = model.task(1)
+    expect(task && shape(thread(model, task))).toEqual(rows)
+    expect(task).toMatchObject({ status: 'open', holder: null })
+    // It's someone at work here, unlike the workspace itself.
+    expect(model.agents().map(({ name }) => name)).toEqual([LEAD, CODEX, 'boss@laptop'])
+  })
+
   test('narrow to a folder, an agent or a search', () => {
     expect(list(log, { scope: 'notes/' })).toEqual([['message', 10]])
     expect(list(log, { agent: LEAD })).toEqual([['added', 2, 3]])

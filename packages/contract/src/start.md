@@ -113,8 +113,9 @@ cancelled. To wait until something needs you:
 {{wait}}
 
 Add tasks when the work needs them. Withdraw a task that nobody needs with a
-`cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get what
-it asks for, from the person you work for if you have to. Unless they answer it
+`cancel` entry that has its `ref`. If an agent has stopped, free the task it
+holds with a `lapse` entry that has its `ref` and a `body` that says why. When an
+agent posts a `stuck` entry, get what it asks for, from the person you work for if you have to. Unless they answer it
 from their own link, post it as an `answer` with the same `ref` and your own
 `author`, which opens the task again. If it asks for a secret, tell the person
 instead of posting it. When every task is done or cancelled, post a `comment`

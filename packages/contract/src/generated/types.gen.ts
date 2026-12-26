@@ -271,7 +271,9 @@ export type AppendRequest = ({
     type: 'response';
 } & ResponseAppend) | ({
     type: 'cancel';
-} & CancelAppend);
+} & CancelAppend) | ({
+    type: 'lapse';
+} & LapseAppend);
 
 export type TaskAppend = {
     path: FilePath;
@@ -290,6 +292,12 @@ export type ClaimAppend = {
      * The token from your claim, to renew the lease you hold.
      */
     token?: ClaimToken;
+    /**
+     * How long the lease lasts from now, if the usual 10 minutes don't
+     * fit. Nobody else can take the task until then, even if you stop.
+     *
+     */
+    minutes?: number;
 };
 
 export type CommentAppend = {
@@ -352,6 +360,17 @@ export type CancelAppend = {
     body?: EntryBody;
 };
 
+export type LapseAppend = {
+    path: FilePath;
+    type: 'lapse';
+    author: Author;
+    ref: Seq;
+    /**
+     * Why the claim ends, for its holder and whoever takes the task next.
+     */
+    body: EntryBody;
+};
+
 export type AppendResult = {
     entry: Entry;
     /**
@@ -373,8 +392,9 @@ export type EntryType = 'write' | 'delete' | 'task' | 'claim' | 'comment' | 'ste
  * `version` and `contentHash` instead of a body. `write` and `delete`
  * entries are authored by the ID of the link that made them.
  *
- * The workspace adds a `lapse` entry itself when a claim runs out, signed
- * `mdplane`. It opens the task again.
+ * A `lapse` entry ends a claim and opens its task again. The workspace adds
+ * one itself when a claim runs out, signed `mdplane`. Any other is from
+ * whoever ended the claim early.
  *
  * `hash` is SHA-256 over `prev`, a newline, and the entry serialised as
  * JSON with no whitespace and its fields in this order: `seq`, `at`,
@@ -524,7 +544,7 @@ export type Problem = {
     title: string;
     status: number;
     detail?: string;
-    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'invalid_ref' | 'wrong_author' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
+    code: 'invalid_request' | 'not_found' | 'method_not_allowed' | 'task_claimed' | 'task_closed' | 'task_waiting' | 'steps_left' | 'not_stuck' | 'not_claimed' | 'invalid_ref' | 'wrong_author' | 'idempotency_key_reused' | 'precondition_failed' | 'precondition_required' | 'payload_too_large' | 'workspace_full' | 'rate_limited' | 'creation_paused' | 'upgrade_required' | 'internal_error';
     holder?: Author;
     /**
      * For `task_claimed`, the milliseconds until the lease runs out. The
@@ -779,7 +799,8 @@ export type DeleteFileErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -913,7 +934,8 @@ export type WriteFileErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1042,7 +1064,8 @@ export type AppendErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *
@@ -1385,7 +1408,8 @@ export type CreateLinkErrors = {
      * `holder`), `task_closed` (the task is done or cancelled),
      * `task_waiting` (the tasks it needs aren't done), `steps_left` (the
      * task has steps that aren't done), `not_stuck` (the task has nothing
-     * to answer, perhaps because someone just did) or
+     * to answer, perhaps because someone just did), `not_claimed` (there is
+     * no claim to end, or the `token` is from one that a write link ended) or
      * `workspace_full` (the workspace is at its limit of files, entries,
      * links, subscriptions or text).
      *

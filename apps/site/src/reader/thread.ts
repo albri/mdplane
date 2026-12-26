@@ -1,4 +1,5 @@
 // One task's thread: where the task is, and everything said about it.
+import { ranOut } from '@mdplane/contract/core'
 import { html, type TemplateResult } from 'lit-html'
 import { heading } from '../dom.ts'
 import { answered, lapsed, type Model, type Task } from '../model.ts'
@@ -26,7 +27,8 @@ function standing(task: Task, { time, model }: Show): string {
       return `by ${name} at ${time(turn.at)}`
     case 'open':
       if (answered(task)) return `${name} answered at ${time(turn.at)}`
-      return lapsed(task) ? `${name}'s claim ran out at ${time(turn.at)}` : 'waiting for an agent'
+      if (!lapsed(task)) return 'waiting for an agent'
+      return `${ranOut(turn) ? `${name}'s claim ran out` : `freed by ${name}`} at ${time(turn.at)}`
   }
 }
 

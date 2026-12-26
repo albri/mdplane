@@ -444,6 +444,11 @@ describe('expiry', () => {
       await age(ws.id, 5)
       const taken = await post({ type: 'claim', author: 'b', ref: task, token: again.lease?.token })
       expect(await endOf(ws)).toBe(Date.parse(taken.entry.at) + LIFETIME)
+      // Someone who ends a claim has written something. The workspace itself hasn't.
+      await age(ws.id, 5)
+      const free = { path: 'queue.md', type: 'lapse', author: 'lead', ref: task, body: 'Stopped.' }
+      const freed = zAppendResult.parse(await json(await append(ws.write, free)))
+      expect(await endOf(ws)).toBe(Date.parse(freed.entry.at) + LIFETIME)
     })
   })
 

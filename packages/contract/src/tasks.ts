@@ -2,7 +2,7 @@
 // or refuse appends, and the reader uses it to draw the board, so both agree on every state.
 import type { Entry, TaskView } from './generated/types.gen.ts'
 
-// How long a claim holds a task on mdplane.dev, unless its holder renews it.
+// How long a claim holds a task on mdplane.dev, unless it asks for longer or its holder renews it.
 export const LEASE_MS = 10 * 60 * 1000
 
 // The parts of an entry that statuses follow from.
@@ -87,6 +87,13 @@ export function questionOf(body: string | null): { who: string; what: string } |
 
 // Whether an entry moves its task on. The others say how it's going.
 export const isTurn = ({ type }: Pick<Entry, 'type'>) => type !== 'comment' && type !== 'step'
+
+// Signs the entries a workspace adds itself, so nobody else can.
+export const SELF = 'mdplane'
+
+// Whether an entry says that a claim ran out. Any other lapse is by someone who ended the claim.
+export const ranOut = ({ type, author }: Pick<Entry, 'type' | 'author'>) =>
+  type === 'lapse' && author === SELF
 
 // Pass a file's entries oldest first. A delete starts the file over. The newest turn alone says where
 // a task stands, so the earlier ones can be left out. A claim holds its task until the log says that

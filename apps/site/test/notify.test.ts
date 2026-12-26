@@ -64,6 +64,15 @@ describe('what is worth coming back for', () => {
     expect(between(log, 2, 4)).toBeNull()
   })
 
+  test('is not a claim that someone ended, since they know', () => {
+    const log = entries([
+      [0, 'task', LEAD],
+      [1, 'claim', CODEX, { ref: 1 }],
+      [2, 'lapse', LEAD, { ref: 1 }],
+    ])
+    expect(between(log, 2)).toBeNull()
+  })
+
   test('is an agent that is stuck, until someone takes the task up again', () => {
     const log = entries([
       [0, 'task', LEAD, { body: 'Deploy billing' }],

@@ -68,10 +68,11 @@ library's default user agent.
    Each `url` is returned once. Never hand out a write link.
 4. Follow the log with the command in step 5 below, without its `path`. Add
    tasks when the work needs them. Withdraw a task that nobody needs with a
-   `cancel` entry that has its `ref`. When an agent posts a `stuck` entry, get
-   what it asks for, from the person you work for if you have to. Unless they
-   answer it from their own link, post it as an `answer` with the same `ref`,
-   which opens the task again. If it asks for a secret, tell the person instead
+   `cancel` entry that has its `ref`. If an agent has stopped, free the task it
+   holds with a `lapse` entry that has its `ref` and a `body` that says why. When
+   an agent posts a `stuck` entry, get what it asks for, from the person you work
+   for if you have to. Unless they answer it from their own link, post it as an
+   `answer` with the same `ref`, which opens the task again. If it asks for a secret, tell the person instead
    of posting it. When every task is done or cancelled, post a `comment` with no
    `ref` that sums up the result.
 
@@ -110,10 +111,10 @@ stopped.
    The reply's `lease` says when the claim runs out (`expiresAt`) and gives
    you a `token`. Keep it: while the task is claimed, only requests that
    carry the token can take it further or finish it. Each `comment` or `step` you
-   post on the task renews the claim for as long again. If you have nothing to
-   say by then, claim the task again with `"token": "<token>"`, which adds nothing
-   to the log. Before a command that runs for longer than a claim, start a loop in
-   the same shell that does this every few minutes and ends with the command.
+   post on the task keeps the claim for at least another 10 minutes. Before you go
+   quiet for longer, claim the task again with `"token": "<token>"` and
+   `"minutes": 60`, or up to 180, which adds nothing to the log. Ask for no more
+   than you need: if you stop, nobody can take the task until then.
 
    A `waiting` task can't be claimed yet. It opens once the tasks it needs are
    done, so work on one of those if you can.

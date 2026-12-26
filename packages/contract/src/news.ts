@@ -1,12 +1,12 @@
 // What is worth calling someone back for. The server uses this for push notifications and the
 // reader for the ones a page makes itself, so both say the same thing.
 import type { Entry, TaskView } from './generated/types.gen.ts'
-import { isUnfinished, questionOf, titleOf } from './tasks.ts'
+import { isUnfinished, questionOf, ranOut, titleOf } from './tasks.ts'
 
 // A task with the entry that put it where it is: the one that added it, the claim that took it, the
 // stuck, response, cancel or lapse that ended that claim, or the answer to the stuck.
 export type Turned = Pick<TaskView, 'seq' | 'status' | 'body'> & {
-  turn: Pick<Entry, 'seq' | 'author' | 'body'> & Partial<Pick<Entry, 'type'>>
+  turn: Pick<Entry, 'seq' | 'type' | 'author' | 'body'>
 }
 export type News = { seq: number; text: string }
 
@@ -58,8 +58,9 @@ export function news(tasks: Turned[], seen: number): News | null {
       text: `${what} ${last.status === 'cancelled' ? 'was cancelled' : 'is done'}.`,
     }
   }
+  // Someone who ends a claim already knows, so that's no news.
   const [task, ...more] = tasks.filter(
-    (t) => t.status === 'open' && t.turn.type === 'lapse' && t.turn.seq > seen,
+    (t) => t.status === 'open' && ranOut(t.turn) && t.turn.seq > seen,
   )
   if (!task) return null
   const { seq, body } = task.turn
