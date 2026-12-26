@@ -3,6 +3,7 @@
 // together. So nothing on the board ever passes over anything else.
 import type { Entry } from '@mdplane/contract/core'
 import { $$, motionOK } from '../dom.ts'
+import type { Box } from './page.ts'
 
 const EASE = 'cubic-bezier(0.2, 0.7, 0.1, 1)'
 // One after another: out, then the rest moves, then in.
@@ -32,11 +33,11 @@ type Place = {
 }
 
 // Where a scrolled column's rows are, so the ones being read can be put back there.
-type Held = { box: HTMLElement; rows: Array<{ part: HTMLElement; top: number }> }
+type Held = { box: Box; rows: Array<{ part: HTMLElement; top: number }> }
 
 export type Places = { parts: Map<string, Place>; held: Held[] }
 
-const topOf = (part: Element) => part.getBoundingClientRect().top
+const topOf = (part: Pick<Box, 'getBoundingClientRect'>) => part.getBoundingClientRect().top
 
 function partsOf(root: HTMLElement): Map<string, Place> {
   const parts = new Map<string, Place>()
@@ -60,13 +61,14 @@ function partsOf(root: HTMLElement): Map<string, Place> {
   return parts
 }
 
-// Where everything on the board is before a draw.
-export function placesIn(root: HTMLElement): Places {
+// Where everything on the board is before a draw. `boxOf` says what scrolls a panel.
+export function placesIn(root: HTMLElement, boxOf: (panel: HTMLElement) => Box): Places {
   const held = $$('.board, .board .cards, .board .working', root)
+    .map(boxOf)
     .filter(({ scrollTop }) => scrollTop > 0)
     .map((box) => {
       const top = topOf(box)
-      const rows = $$('.card', box)
+      const rows = [...box.querySelectorAll<HTMLElement>('.card')]
         .filter((card) => card.getBoundingClientRect().bottom > top)
         .map((part) => ({ part, top: topOf(part) }))
       return { box, rows }

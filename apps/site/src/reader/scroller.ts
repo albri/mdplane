@@ -2,6 +2,7 @@
 // around what's on screen. More are drawn as you scroll towards either end of those, so a log of
 // 10,000 entries costs no more than a short one.
 import { type Row, showsEntry } from './feed.ts'
+import type { Box } from './page.ts'
 
 const PAGE = 80
 const MOST = 240
@@ -13,7 +14,7 @@ const AT_END = 40
 export class Scroller {
   // Whether the panel stays at the newest row as more arrive.
   following = true
-  private box: HTMLElement | null = null
+  private box: Box | undefined
   private from = 0
   private to = 0
   private count = 0
@@ -21,9 +22,8 @@ export class Scroller {
   private left = 0
   // Whether something on screen is about to open where it is.
   private held = false
-  private anchor: { row: Element; top: number } | null = null
-  // Whether the next rows have older ones above these.
-  private grown = false
+  // The first row on screen, which stays noted while the panel isn't there.
+  private anchor: { seq: string | undefined; top: number } | null = null
   // The entry to open at next, by its number.
   private sought: number | null = null
   private readonly draw: () => void
@@ -57,19 +57,14 @@ export class Scroller {
     this.held = true
   }
 
-  // Call when older rows come in above, so the panel stays on the ones it shows.
-  grow(): void {
-    this.grown = true
+  // Call with how many more rows come in above, so the panel stays on the ones it shows.
+  grow(above: number): void {
+    this.from += above
+    this.to += above
+    this.left += above
   }
 
   visible(rows: Row[]): Row[] {
-    if (this.grown) {
-      this.grown = false
-      const above = rows.length - this.count
-      this.from += above
-      this.to += above
-      this.left += above
-    }
     this.count = rows.length
     const { sought } = this
     const at = sought === null ? -1 : rows.findIndex((row) => showsEntry(row, sought))
@@ -90,20 +85,24 @@ export class Scroller {
   // it. Safari has no scroll anchoring of its own.
   measure(): void {
     const { box } = this
-    this.anchor = null
+    if (this.following) this.anchor = null
     if (!box || this.following) return
     const { top } = box.getBoundingClientRect()
-    const row = [...box.querySelectorAll('.rows > li')].find(
+    const row = [...box.querySelectorAll<HTMLElement>('.rows > [data-seq]')].find(
       (li) => li.getBoundingClientRect().bottom > top,
     )
-    if (row) this.anchor = { row, top: row.getBoundingClientRect().top }
+    if (row) this.anchor = { seq: row.dataset.seq, top: row.getBoundingClientRect().top }
   }
 
-  // Call after drawing, with the panel if it's there.
-  settle(box: HTMLElement | null): void {
+  // Call after drawing, with what scrolls the panel if it's there.
+  settle(box: Box | undefined): void {
     this.box = box
     if (!box) return
-    const row = this.sought === null ? null : box.querySelector(`[data-seq="${this.sought}"]`)
+    const { anchor } = this
+    const rowOf = (seq: string | number | null | undefined) =>
+      box.querySelector(`[data-seq="${seq}"]`)
+    const row = rowOf(this.sought)
+    const was = anchor && rowOf(anchor.seq)
     this.sought = null
     if (row) {
       // A little way down, so what led up to it shows too.
@@ -111,9 +110,7 @@ export class Scroller {
       box.scrollTop += row.getBoundingClientRect().top - top - box.clientHeight / 4
       this.onScroll()
     } else if (this.following) box.scrollTop = box.scrollHeight
-    else if (this.anchor?.row.isConnected) {
-      box.scrollTop += this.anchor.row.getBoundingClientRect().top - this.anchor.top
-    }
+    else if (was) box.scrollTop += was.getBoundingClientRect().top - anchor.top
     // It may still be at the newest row, and then it follows again.
     if (this.held) {
       this.held = false

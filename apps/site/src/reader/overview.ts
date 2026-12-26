@@ -56,6 +56,8 @@ type Options = {
   // The tasks in view, or null for all of them.
   shown: ReadonlySet<number> | null
   pick: (scope: string) => void
+  // Goes to the tasks of a kind, on the board.
+  list?: (kind: Kind) => void
   close: () => void
   // Whether scrolling over it comes closer. On a page that scrolls, that would trap the scroll.
   wheel: boolean
@@ -78,8 +80,6 @@ export class Overview {
   private tasks = new Map<number, Task>()
   private options = PLAIN
   private open: (task: number) => void = () => undefined
-  // The last task each count led to, so pressing it again leads to the next.
-  private readonly visited = new Map<Kind, number>()
   // Where each finger or the mouse is while it's down, and what they've done since.
   private readonly held = new Map<number, Spot>()
   private far = 0
@@ -132,16 +132,16 @@ export class Overview {
         )}
       </ul>
       <div class="ov-bar">
-        <div class="ov-counts" role="group" aria-label="Go to the next task that is">
+        <div class="ov-counts" role="group" aria-label="Show on the board">
           ${KINDS.map(({ kind, name }) => {
-            const all = seen.filter((task) => kindOf(task) === kind)
+            const all = seen.filter((task) => kindOf(task) === kind).length
             return html`<button
               type="button"
               data-kind=${kind}
-              ?disabled=${all.length === 0}
-              @click=${() => this.visit(kind, all)}
+              ?disabled=${all === 0}
+              @click=${() => options.list?.(kind)}
             >
-              <i></i><b>${count(all.length)}</b><span>${spaced(name)}</span>
+              <i></i><b>${count(all)}</b><span>${spaced(name)}</span>
             </button>`
           })}
         </div>
@@ -275,16 +275,6 @@ export class Overview {
     // A press moves focus here too, as when a thread closes, and then there's nothing to point out.
     if (!(target instanceof Element) || !target.matches(':focus-visible')) return
     this.name({ seq }, this.scene?.topOf(seq) ?? undefined)
-  }
-
-  private visit(kind: Kind, all: Task[]): void {
-    // What was asked first comes first, and otherwise what moved last.
-    const sorted = all.toSorted((a, b) => (kind === 'asks' ? 1 : -1) * (a.turn.seq - b.turn.seq))
-    const last = sorted.findIndex(({ seq }) => seq === this.visited.get(kind))
-    const next = sorted[(last + 1) % sorted.length]
-    if (!next) return
-    this.visited.set(kind, next.seq)
-    this.open(next.seq)
   }
 
   /* ---------- a drag turns it, a pinch or a scroll comes closer, a press opens a task ---------- */
