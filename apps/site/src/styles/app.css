@@ -8,8 +8,9 @@
     background: var(--ground);
   }
 
-  /* A phone, where the page itself scrolls. So a swipe that starts anywhere moves what's being read,
-     and the browser can fold its own bars away. What's needed all the way down sticks to an edge. */
+  /* A phone. The page itself scrolls, so a swipe that starts anywhere moves what's being read and the
+     browser can fold its own bars away. A bar at the top and the tabs at the bottom stick to the edges,
+     and neither ever changes height, so nothing jumps under a thumb. */
   @media (width < 760px) {
     :root:has(> .app) {
       /* The reader puts each view back where it was, which isn't a movement to watch, and keeps the
@@ -17,7 +18,15 @@
       scroll-behavior: auto;
       overflow-anchor: none;
     }
+    /* What scrolls into sight stops clear of the bars. As padding on the page it would count for what's
+       in the bars too, and going to the search or an answer's field would move the page. */
+    .app .rd-view :is(a, button, select, li),
+    .app .thread .feed :is(a, button, li) {
+      scroll-margin-block: 60px 72px;
+    }
     .app .reader {
+      --bar: 48px;
+      --tabs: 58px;
       height: auto;
       /* Not hidden, which would make this what things stick to. */
       overflow: clip;
@@ -42,32 +51,180 @@
       overflow: visible;
       mask-image: none;
     }
+
+    /* ---------- the bar ---------- */
+    /* What's open, as the way to the rest of it, and the search over its right end. */
     .app .rd-side {
+      position: sticky;
       z-index: 3;
+      top: 0;
+      gap: 0;
+      height: var(--bar);
+      padding: 0 var(--bar) 0 0;
+      background: var(--ground);
+    }
+    .app .rd-side > .rd-name {
+      padding-left: 16px;
+    }
+    .app .rd-side > :is(h1, h2) {
+      min-width: 0;
+      font-size: var(--text-heading);
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+    .rd-open {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      max-width: 100%;
+      height: 48px;
+      padding: 0 8px 0 14px;
+      border: 0;
+      background: none;
+      letter-spacing: inherit;
+      text-align: left;
+    }
+    .rd-open > svg {
+      flex: none;
+    }
+    .rd-open > svg:first-child {
+      width: 28px;
+      height: auto;
+    }
+    .rd-open:focus-visible {
+      outline-offset: -4px;
+    }
+    .rd-where {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* A square while it's live, and words as soon as it isn't. */
+    .rd-state {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-caption);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .rd-state::before {
+      content: '';
+      border: 4px solid var(--on-ground-2);
+    }
+    .rd-state[data-status='live']::before {
+      border-color: var(--ok);
+    }
+    .rd-state[data-status='reconnecting'] {
+      color: var(--warn);
+    }
+    .rd-state[data-status='ended'] {
+      color: var(--bad);
+    }
+    .rd-state:is([data-status='reconnecting'], [data-status='ended'])::before {
+      border-color: currentColor;
+    }
+    /* The search is in the view and shows in the bar, so the view starts behind it. */
+    .app .rd-frame:not(.has-thread) .rd-main:has(> .rd-bar) {
+      margin-top: calc(-1 * var(--bar));
     }
     .app .rd-bar {
+      display: contents;
+    }
+    .app .rd-bar .search {
       position: sticky;
-      z-index: 2;
+      z-index: 4;
       top: 0;
+      flex: none;
+      align-self: flex-end;
+      width: var(--bar);
+      height: var(--bar);
+    }
+    .app .rd-bar .search svg {
+      left: 16px;
+    }
+    .app .rd-bar .search input {
+      height: 100%;
+    }
+    /* All of the bar while it's in use. */
+    .app .rd-bar .search:is(:focus-within, :has(input:not(:placeholder-shown))) {
+      flex: none;
+      width: 100%;
+      padding: 6px 10px;
       background: var(--ground);
     }
-    .app .col-head {
-      top: 48px;
+    .app .rd-bar .search:is(:focus-within, :has(input:not(:placeholder-shown))) svg {
+      left: 22px;
     }
-    .app .col {
-      scroll-margin-top: 48px;
-    }
-    /* Messages open at the newest, too far down to scroll back up for the file and the status. */
-    .app .rd-frame:not(.has-thread):has(.rd-view[data-view='messages']) .rd-side {
+
+    /* ---------- the tabs ---------- */
+    .app .tabs {
       position: sticky;
-      top: 0;
-      background: var(--ground);
+      z-index: 3;
+      bottom: 0;
+      order: 2;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      height: calc(var(--tabs) + env(safe-area-inset-bottom));
+      padding: 0 8px env(safe-area-inset-bottom);
+      background: var(--dip);
+      overflow: visible;
     }
-    .app .rd-bar:has(+ [data-view='messages']) {
-      top: 50px;
+    .app .tabs button {
+      position: relative;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 2px;
+      height: auto;
+      padding: 0;
+      background: none;
+      font-size: var(--text-caption);
+      font-weight: 500;
+      line-height: 1.2;
+      color: var(--on-ground-2);
+    }
+    .app .tabs button[aria-pressed='true'] {
+      font-weight: 650;
+      color: var(--on-ground);
+    }
+    .app .tabs button:focus-visible {
+      outline-offset: -4px;
+    }
+    .app .tabs svg {
+      width: 22px;
+      height: 22px;
+      opacity: 0.8;
+    }
+    .app .tabs [aria-pressed='true'] svg {
+      opacity: 1;
+      fill: color-mix(in srgb, currentColor 28%, transparent);
+    }
+    .app .tabs [aria-pressed='true'] path {
+      fill: inherit;
+    }
+    /* How many questions are waiting, wherever you are. */
+    .app .tabs em {
+      position: absolute;
+      top: 4px;
+      left: calc(50% + 8px);
+      min-width: 18px;
+      padding: 0 6px;
+      border-radius: var(--radius-full);
+      background: var(--ask);
+      font-size: var(--text-caption);
+      font-style: normal;
+      font-weight: 650;
+      line-height: 18px;
+      text-align: center;
+      color: var(--on-ask);
     }
     .app .pill {
       position: sticky;
+      bottom: calc(var(--tabs) + 14px);
       left: auto;
       align-self: center;
       /* It takes no room, so nothing moves when it comes and goes. */
@@ -77,20 +234,94 @@
     /* Wherever the page is, since nothing is as urgent. */
     .app .alarm {
       position: sticky;
-      z-index: 2;
-      bottom: 10px;
+      z-index: 3;
+      bottom: calc(var(--tabs) + 10px);
       order: 1;
       margin-bottom: 10px;
     }
     .app .alarm ~ .rd-view .pill {
-      bottom: 120px;
+      bottom: calc(var(--tabs) + 124px);
     }
 
-    /* An open thread is the page. Its head scrolls away with the text, off the line under it that
-       stays: the title and the buttons. A screen reader still finds the workspace's name and the
-       landmarks. */
-    .app .has-thread .rd-side > :not(.rd-name),
-    .app .has-thread .rd-name > :not(.rd-title),
+    /* ---------- the board, a status at a time ---------- */
+    .app .counts {
+      position: relative;
+      z-index: 2;
+      /* Edge to edge with the cards, and each as wide as its words and a fair share of the rest. */
+      justify-content: stretch;
+      gap: 4px;
+      padding: 4px 10px 6px;
+      background: var(--ground);
+    }
+    .app .counts button {
+      min-height: 52px;
+      align-content: center;
+      align-items: center;
+      justify-items: start;
+      border: 0;
+      border-radius: var(--radius-md);
+      background: none;
+      color: var(--on-ground-2);
+      line-height: 1.25;
+      transition: background-color var(--t-quick) var(--ease);
+    }
+    .app .counts button:focus-visible {
+      outline-offset: -2px;
+    }
+    .app .counts button:disabled {
+      opacity: 0.6;
+    }
+    .app .counts button[aria-pressed='true'] {
+      --on-ground: var(--on-picked);
+      background: var(--white);
+      color: var(--on-picked);
+    }
+    .app .counts [data-kind='asks']:not(:disabled) b {
+      color: var(--ask);
+    }
+    .app .counts [data-kind='asks'][aria-pressed='true'] {
+      background: var(--ask);
+      color: var(--on-ask-2);
+    }
+    .app .counts [data-kind='asks'][aria-pressed='true'] :is(b, i) {
+      border-color: var(--on-ask);
+      background: none;
+      color: var(--on-ask);
+    }
+    .app [data-view='board'][data-status='asks'] .col:not([data-column='asks']),
+    .app [data-view='board'][data-status='claimed'] .col:not([data-column='claimed']),
+    .app [data-view='board'][data-status='open'] .col:not([data-column='open']),
+    .app [data-view='board'][data-status='done'] .col:not([data-column='done']) {
+      display: none;
+    }
+    .app .board {
+      padding: 0 4px 16px;
+      touch-action: pan-y pinch-zoom;
+    }
+    .app .rd-view[data-view='board'] {
+      touch-action: pan-y pinch-zoom;
+    }
+    /* Room to have the counts scrolled away over a few cards too. */
+    .app .rd-view[data-tucked] {
+      min-height: calc(100dvh + 16px);
+    }
+    /* The count over it has its name. */
+    .app .board .col-head {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+
+    /* With no file to name, a question's number goes beside who asks it, not alone on a line. */
+    .app .board li:not(:has(.ask-link)):not(:has(.card-place)) .card-asks {
+      padding-right: 84px;
+    }
+    .app .board li:not(:has(.ask-link)):not(:has(.card-place)) .card-asks + .card-foot {
+      align-self: end;
+      margin-top: calc(-1lh - 4px);
+    }
+
+    /* ---------- a task, as a screen of its own ---------- */
+    /* A screen reader still finds the workspace's name and the landmarks. */
     .app .has-thread .rd-main > * {
       display: none;
     }
@@ -103,53 +334,106 @@
     }
     .app .thread {
       position: relative;
+      z-index: auto;
       flex: 1 0 auto;
       overflow: visible;
-    }
-    .app .thread-name {
-      position: sticky;
-      z-index: 1;
-      top: 0;
-      display: block;
-      flex: none;
-      height: 48px;
-      padding: 0 120px 0 16px;
-      border-bottom: 1px solid var(--line);
-      background: var(--sheet);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-weight: 600;
-      line-height: 48px;
+      box-shadow: none;
+      touch-action: pan-y pinch-zoom;
+      /* The whole screen slides instead. */
+      transition: none;
     }
     .app .thread-tools {
       position: sticky;
       z-index: 3;
       top: 0;
       right: auto;
-      align-self: flex-end;
-      height: 47px;
-      margin: -48px 8px 1px 0;
-      padding-left: 20px;
-      background: linear-gradient(to right, transparent, var(--sheet) 20px);
+      flex: none;
+      height: var(--bar);
+      padding: 0 6px 0 2px;
+      border-bottom: 1px solid transparent;
+      transition: border-color var(--t-quick) var(--ease);
+    }
+    .app [data-past] .thread-tools {
+      border-color: var(--line);
+    }
+    .thread-back {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      height: 48px;
+      padding: 0 10px 0 6px;
+      border: 0;
+      background: none;
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--action);
+    }
+    .thread-back svg {
+      width: 22px;
+      height: 22px;
+    }
+    .app .thread-next {
+      flex: none;
+      height: 44px;
+      margin-left: auto;
+      font-size: var(--text-ui);
+    }
+    .thread-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--text-ui);
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity var(--t-quick) var(--ease);
+    }
+    [data-past] .thread-name {
+      opacity: 1;
     }
     .app .thread-head {
-      position: relative;
-      z-index: 2;
       flex: none;
       grid-template-columns: 44px minmax(0, 1fr);
       max-height: none;
-      margin-top: -48px;
-      padding: 12px 16px;
-      background: var(--sheet);
+      padding: 4px 16px 12px;
+      overflow: visible;
     }
     .app .thread-head :is(h2, h3, h4) {
       grid-column: 1 / -1;
+      min-height: 0;
+      margin-right: 0;
+      padding-bottom: 6px;
+      font-size: 1.6em;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
     }
     .app .thread-head .task-stack {
       /* No more rows than there always are, since an empty one leaves a gap. */
       grid-row: 2 / span 2;
       width: 44px;
+    }
+
+    .app .thread .rows > :first-child {
+      padding-top: 12px;
+    }
+    /* The number shares a message's first line, not a column of its own down the side of it all. */
+    .app .msg.is-joined {
+      display: block;
+      padding-left: calc(var(--who) + 12px);
+    }
+    .app .msg.is-joined > .seq {
+      float: right;
+      margin: 4px 0 0 10px;
+    }
+    .app .rd-main .msg.is-joined:has(> .msg-body:not([data-bare])) > .seq {
+      --ink-3: light-dark(#5f687a, #aebbe6);
+      position: relative;
+      margin: 12px 14px 0 10px;
+    }
+    .app .rd-main .msg.is-joined:has(> [data-type='stuck']:not([data-bare])) > .seq {
+      --ink-3: var(--on-ask-2);
     }
 
     /* Who it's from in a line of text, since that's mostly known, and all the room for the words. The
@@ -160,18 +444,18 @@
       bottom: 0;
       align-items: flex-end;
       gap: 4px 10px;
-      padding: 8px 16px 12px;
+      padding: 8px 16px max(12px, env(safe-area-inset-bottom));
     }
     .app .answer textarea {
       flex: 1;
       min-width: 0;
-      min-height: 42px;
+      min-height: 44px;
       max-height: 25vh;
-      padding-block: 8px;
+      padding-block: 10px;
       resize: none;
     }
     .app .answer .btn {
-      height: 42px;
+      height: 44px;
       /* As wide for "Yes" as for "Send", so the field keeps its width. */
       min-width: 80px;
     }
@@ -197,6 +481,195 @@
       text-decoration: underline dotted;
       text-underline-offset: 3px;
       color: inherit;
+    }
+
+    /* What a swipe is bringing in, over the page and under its bars. */
+    .peek {
+      position: absolute;
+      z-index: 1;
+      left: 0;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      translate: 100% 0;
+      will-change: translate;
+    }
+    /* Two tasks side by side are two sheets, with the ground between them. */
+    .peek:has(> .thread) {
+      left: -12px;
+      width: calc(100% + 24px);
+      border: solid var(--ground);
+      border-width: 0 12px;
+    }
+    .peek > .rd-view {
+      flex: 1 0 auto;
+      padding-bottom: var(--tabs);
+    }
+
+    /* ---------- the sheet ---------- */
+    :root:has(dialog.rd-sheet[open]) {
+      overflow: hidden;
+    }
+    dialog.rd-sheet {
+      inset: auto 0 0;
+      width: 100%;
+      max-width: none;
+      max-height: 82dvh;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      overflow: hidden;
+      translate: 0 100%;
+      transition:
+        translate var(--t-move) var(--ease),
+        overlay var(--t-move) allow-discrete,
+        display var(--t-move) allow-discrete;
+    }
+    dialog.rd-sheet[open] {
+      translate: 0 0;
+      @starting-style {
+        translate: 0 100%;
+      }
+    }
+    dialog.rd-sheet[data-pulled] {
+      transition: none;
+    }
+    dialog.rd-sheet::backdrop {
+      background: color-mix(in srgb, var(--shade) 50%, transparent);
+      opacity: 0;
+      transition:
+        opacity var(--t-move) var(--ease),
+        overlay var(--t-move) allow-discrete,
+        display var(--t-move) allow-discrete;
+    }
+    dialog.rd-sheet[open]::backdrop {
+      opacity: 1;
+      @starting-style {
+        opacity: 0;
+      }
+    }
+    .sheet-in {
+      display: flex;
+      flex-direction: column;
+      max-height: 82dvh;
+    }
+    .sheet-grab {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 100%;
+      height: 32px;
+      padding: 0;
+      border: 0;
+      background: none;
+      touch-action: none;
+    }
+    .sheet-grab i {
+      width: 38px;
+      height: 5px;
+      border-radius: var(--radius-full);
+      background: var(--line-strong);
+    }
+    .sheet-grab:focus-visible {
+      outline-offset: -4px;
+    }
+    .sheet-body {
+      padding: 8px 10px max(16px, env(safe-area-inset-bottom));
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+      mask-image: linear-gradient(to bottom, transparent, black 10px);
+    }
+    .app .rd-sheet .lists {
+      display: grid;
+      gap: 16px;
+      padding: 0 0 16px;
+      overflow: visible;
+      mask-image: none;
+    }
+    .app .rd-sheet .search {
+      margin: 0 6px 16px;
+    }
+    .app .rd-sheet .search input {
+      height: 44px;
+      background: var(--sunk);
+    }
+    .rd-sheet .side-row {
+      min-height: 44px;
+      font-size: var(--text-body);
+    }
+    .rd-sheet .side-agent {
+      min-height: 52px;
+    }
+    .rd-sheet .side-row > .av {
+      width: 28px;
+      height: auto;
+    }
+    .app .rd-sheet .rd-foot {
+      display: flex;
+      flex-direction: column-reverse;
+    }
+    .rd-sheet .standing {
+      min-height: 44px;
+    }
+    .rd-sheet .standing .standing-note {
+      display: inline;
+    }
+    .app .rd-sheet .details {
+      position: static;
+      padding: 4px 8px 12px;
+      box-shadow: none;
+      transition: none;
+    }
+    .rd-sheet .brand {
+      padding: 8px;
+      color: var(--ink);
+    }
+
+    /* A task slides in over what it was opened from, which gives way a little, and back out again. */
+    :root[data-slide]::view-transition-group(root) {
+      animation-duration: var(--t-page);
+    }
+    :root[data-slide]::view-transition-image-pair(root) {
+      isolation: auto;
+    }
+    :root[data-slide]::view-transition-old(root),
+    :root[data-slide]::view-transition-new(root) {
+      mix-blend-mode: normal;
+      animation: var(--t-page) var(--ease-page) both;
+    }
+    :root[data-slide='in']::view-transition-new(root),
+    :root[data-slide='out']::view-transition-old(root) {
+      z-index: 1;
+    }
+    :root[data-slide='in']::view-transition-new(root) {
+      animation-name: from-right;
+    }
+    :root[data-slide='in']::view-transition-old(root) {
+      animation-name: give-way;
+    }
+    :root[data-slide='out']::view-transition-old(root) {
+      animation-name: from-right;
+      animation-direction: reverse;
+      /* The same curve backwards would start slowly. */
+      animation-timing-function: cubic-bezier(0.85, 0, 0.75, 0.75);
+    }
+    :root[data-slide='out']::view-transition-new(root) {
+      animation-name: give-way;
+      animation-direction: reverse;
+      animation-timing-function: cubic-bezier(0.85, 0, 0.75, 0.75);
+    }
+  }
+  @keyframes from-right {
+    from {
+      translate: 100% 0;
+    }
+  }
+  @keyframes give-way {
+    to {
+      translate: -24% 0;
+      filter: brightness(0.8);
     }
   }
 

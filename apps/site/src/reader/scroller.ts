@@ -2,7 +2,7 @@
 // around what's on screen. More are drawn as you scroll towards either end of those, so a log of
 // 10,000 entries costs no more than a short one.
 import { type Row, showsEntry } from './feed.ts'
-import type { Box } from './page.ts'
+import type { Box } from './page-box.ts'
 
 const PAGE = 80
 const MOST = 240
@@ -105,9 +105,13 @@ export class Scroller {
     const was = anchor && rowOf(anchor.seq)
     this.sought = null
     if (row) {
-      // A little way down, so what led up to it shows too.
-      const { top } = box.getBoundingClientRect()
-      box.scrollTop += row.getBoundingClientRect().top - top - box.clientHeight / 4
+      const area = box.getBoundingClientRect()
+      const at = row.getBoundingClientRect()
+      // A little way down, so what led up to it shows too. When a little more would show all of it, only
+      // that, so what's at the top isn't cut for nothing.
+      const [over, some] = [at.bottom - area.bottom, area.height / 4]
+      box.scrollTop +=
+        at.top < area.top || over > some ? at.top - area.top - some : Math.max(0, over)
       this.onScroll()
     } else if (this.following) box.scrollTop = box.scrollHeight
     else if (was) box.scrollTop += was.getBoundingClientRect().top - anchor.top

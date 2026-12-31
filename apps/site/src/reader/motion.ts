@@ -3,7 +3,7 @@
 // together. So nothing on the board ever passes over anything else.
 import type { Entry } from '@mdplane/contract/core'
 import { $$, motionOK } from '../dom.ts'
-import type { Box } from './page.ts'
+import type { Box } from './page-box.ts'
 
 const EASE = 'cubic-bezier(0.2, 0.7, 0.1, 1)'
 // One after another: out, then the rest moves, then in.

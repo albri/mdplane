@@ -29,6 +29,7 @@
   .brief > .prose,
   .thread,
   .details,
+  .reader dialog,
   .ov-tip {
     --ink: light-dark(#0b1222, #ffffff);
     --ink-2: light-dark(#475165, #c6d0f2);
@@ -1509,10 +1510,6 @@
       opacity: 0;
       translate: 24px 0;
     }
-  }
-  /* Its title again, for when a phone has scrolled the head away. */
-  .thread-name {
-    display: none;
   }
   .thread-tools {
     position: absolute;

@@ -38,11 +38,12 @@ const YES_OR_NO =
 const WANTS_MORE = /\b(?:or|how|what|when|where|which|who|whose|why)\b/i
 export const takesYes = (question: string) => YES_OR_NO.test(question) && !WANTS_MORE.test(question)
 
-// `asked` is the entry it answers, since a task can ask more than once.
-type Draft = { asked: number; text: string; sending: boolean; problem: string }
+type Draft = { text: string; sending: boolean; problem: string }
 
 export class Answers {
-  private draft: Draft = { asked: 0, text: '', sending: false, problem: '' }
+  // By the entry each answers, since a task can ask more than once. Looking at another question on the
+  // way doesn't lose what's been typed.
+  private readonly drafts = new Map<number, Draft>()
   private name = savedName()
   private readonly draw: () => void
 
@@ -60,10 +61,8 @@ export class Answers {
         it.
       </p>`
     }
-    if (this.draft.asked !== asked.seq) {
-      this.draft = { asked: asked.seq, text: '', sending: false, problem: '' }
-    }
-    const { draft } = this
+    const draft = this.drafts.get(asked.seq) ?? { text: '', sending: false, problem: '' }
+    this.drafts.set(asked.seq, draft)
     const who = question ? plain(question.who) : ''
     this.name ||= who.charAt(0).toUpperCase() + who.slice(1)
     const yes = draft.text.trim() === '' && question !== null && takesYes(question.what)

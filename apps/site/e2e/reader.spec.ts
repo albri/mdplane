@@ -1,4 +1,12 @@
-import { expect, expectAccessible, reader, sideways, test } from './fixtures.ts'
+import {
+  expect,
+  expectAccessible,
+  openSheet,
+  reader,
+  sideways,
+  showStatus,
+  test,
+} from './fixtures.ts'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/demo?session=release-2-4')
@@ -178,8 +186,9 @@ test("an agent's name narrows the board to its work", async ({ page, isMobile })
   await expect(page.locator('.card')).toHaveCount(5)
 })
 
-test('the status opens on what was checked, with the key hidden', async ({ page }) => {
+test('the status opens on what was checked, with the key hidden', async ({ page, isMobile }) => {
   const { card, standing, thread } = reader(page)
+  await openSheet(page)
   await standing.click()
   const details = page.locator('.details')
   await expect(details).toContainText('All 22 entries match their hashes.')
@@ -187,6 +196,8 @@ test('the status opens on what was checked, with the key hidden', async ({ page 
   await expectAccessible(page)
   await details.getByRole('button', { name: /^Colour theme/ }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  // A phone's sheet has them in its own scroll, and closes as one.
+  if (isMobile) return
 
   await page.keyboard.press('Escape')
   await expect(details).toHaveCount(0)
@@ -224,20 +235,6 @@ test.describe('on a phone', () => {
   // Skipped before the hooks run, so desktops don't load the demo for nothing.
   test.skip(({ isMobile }) => !isMobile, 'phones only')
 
-  test('the columns stack in one scroll, starting with work in progress', async ({ page }) => {
-    const { column } = reader(page)
-    const tops = await Promise.all(
-      (['claimed', 'open', 'done'] as const).map(
-        async (name) => (await column(name).boundingBox())?.y ?? 0,
-      ),
-    )
-    expect(tops).toEqual(tops.toSorted((a, b) => a - b))
-    await page.setViewportSize({ width: 412, height: 480 })
-    await column('done').locator('.card').last().scrollIntoViewIfNeeded()
-    await expect(column('done').locator('.col-head')).toBeInViewport()
-    await expect(column('claimed').locator('.card')).not.toBeInViewport()
-  })
-
   // The page is what scrolls, so there's no wrong place for a thumb, and each view keeps its place.
   test('the board and a thread scroll as the page, and going back leads to the same place', async ({
     page,
@@ -245,8 +242,8 @@ test.describe('on a phone', () => {
     await page.setViewportSize({ width: 390, height: 360 })
     const { card, show, thread } = reader(page)
     const scrolled = () => page.evaluate(() => Math.round(window.scrollY))
+    await showStatus(page, 'done')
     await page.evaluate(() => window.scrollTo(0, 200))
-    await expect(page.getByRole('button', { name: 'Board' })).toBeInViewport({ ratio: 1 })
     await show('Messages')
     await expect.poll(scrolled).toBeGreaterThan(200)
     await show('Board')
@@ -259,7 +256,7 @@ test.describe('on a phone', () => {
     await expect(thread.locator('.thread-head')).not.toBeInViewport()
     await expect(thread.locator('.thread-name')).toBeInViewport({ ratio: 1 })
     await expectAccessible(page)
-    await thread.getByRole('button', { name: 'Close thread' }).click()
+    await thread.getByRole('button', { name: 'Back to Board' }).click()
     await expect(card(4)).toBeFocused()
     await expect.poll(scrolled).toBe(200)
   })
@@ -298,7 +295,8 @@ test.describe('on a phone', () => {
         // oxlint-disable-next-line no-await-in-loop -- one width at a time
         await page.goto(path)
         const root = page.locator('.reader')
-        const { standing } = reader(root)
+        // Its name or its status is always in sight.
+        const bar = root.locator('.standing, .rd-open').first()
         // Brief is among them when there's one file.
         const views = root.getByRole('group', { name: 'View' }).getByRole('button')
         // oxlint-disable-next-line no-await-in-loop -- one width at a time
@@ -308,7 +306,7 @@ test.describe('on a phone', () => {
           // oxlint-disable-next-line no-await-in-loop -- one view at a time
           await view.click()
           // oxlint-disable-next-line no-await-in-loop -- one view at a time
-          await expect(standing).toBeInViewport({ ratio: 1 })
+          await expect(bar).toBeInViewport({ ratio: 1 })
           // oxlint-disable-next-line no-await-in-loop -- one view at a time
           const over = await sideways(root.locator('.rd-side, .rd-bar, .cards, .feed, .brief'))
           expect(Math.max(...over)).toBe(0)

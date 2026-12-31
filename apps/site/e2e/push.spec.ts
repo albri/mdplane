@@ -1,5 +1,5 @@
 import { zCreateWorkspaceResponse } from '@mdplane/contract'
-import { expect, reader, test } from './fixtures.ts'
+import { expect, openSheet, reader, test } from './fixtures.ts'
 
 // Only Chromium lets a test deliver a push, and the smaller build that tests use blocks
 // notifications.
@@ -47,6 +47,7 @@ test('push notifications arrive with the workspace closed', async ({ page, conte
   const { id, links } = zCreateWorkspaceResponse.parse(await created.json())
   await page.goto(links.read)
   await expect(reader(page).status).toHaveText('Live')
+  await openSheet(page)
   await reader(page).standing.click()
   const details = page.locator('.details')
   await expect(details).toContainText('even with this page closed')
