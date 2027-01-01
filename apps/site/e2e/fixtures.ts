@@ -52,17 +52,30 @@ export const test = base.extend<{ errors: string[]; failing: RegExp[]; opensOn: 
 
 export { expect }
 
-export async function expectAccessible(page: Page): Promise<void> {
+// Waits for whatever is on its way in, out or to another colour.
+export async function settled(page: Page): Promise<void> {
   // Something still fading has less contrast than it's drawn with, and one fade
-  // can start while another runs: a tab's when it's pointed at, then when it's left.
+  // can start while another runs: a tab's when it's pointed at, then when it's left. A screen on its
+  // way in is a picture of the page, over it.
   await expect
     .poll(() =>
       page.evaluate(
         () =>
-          document.getAnimations().filter((animation) => animation instanceof CSSTransition).length,
+          document
+            .getAnimations()
+            .filter(
+              ({ effect }, i, all) =>
+                all[i] instanceof CSSTransition ||
+                (effect instanceof KeyframeEffect &&
+                  effect.pseudoElement?.startsWith('::view-transition') === true),
+            ).length,
       ),
     )
     .toBe(0)
+}
+
+export async function expectAccessible(page: Page): Promise<void> {
+  await settled(page)
   const { violations, incomplete } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze()
@@ -96,16 +109,83 @@ export const reader = (root: Page | Locator) => ({
     root.getByRole('group', { name: 'View' }).getByRole('button', { name: view }).click(),
 })
 
-// Picks a file from the sidebar, or from the menu that takes its place on a phone.
+// Whether the page is laid out for a phone, which goes by its width.
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
+
+// On a phone the files, the agents and the status are in a sheet.
+export async function openSheet(page: Page): Promise<void> {
+  if (isPhone(page)) await page.locator('.rd-open').click()
+}
+
 export async function pickFile(page: Page, path: string): Promise<void> {
-  const menu = page.getByRole('combobox', { name: 'File' })
-  if (await menu.isVisible()) await menu.selectOption(path)
-  else {
-    await page
-      .getByRole('navigation', { name: 'Files and agents' })
-      .getByRole('button', { name: path })
-      .click()
+  await openSheet(page)
+  await page
+    .getByRole('navigation', { name: 'Files and agents' })
+    .getByRole('button', { name: path })
+    .click()
+}
+
+// On a phone the board shows a status at a time.
+export async function showStatus(
+  page: Page,
+  name: 'asks' | 'open' | 'claimed' | 'done',
+): Promise<void> {
+  if (!isPhone(page)) return
+  const count = page.locator(`.counts [data-kind="${name}"]`)
+  // Its own count again would go to the top.
+  if ((await count.getAttribute('aria-pressed')) === 'true') return
+  await count.click()
+  await expect(count).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.peek')).toHaveCount(0)
+}
+
+// Moves a finger across the middle of the screen. Chromium takes a real touch, so there the browser
+// decides what's a swipe and what's a scroll. The others can only be sent the events that one makes.
+export async function swipe(page: Page, browserName: string, by: number): Promise<void> {
+  // A browser hears no touch while it slides one screen over another.
+  await settled(page)
+  const { width = 0, height = 0 } = page.viewportSize() ?? {}
+  const [y, from, steps] = [Math.round(height * 0.6), Math.round((width - by) / 2), 8]
+  const at = (step: number) => Math.round(from + (by * step) / steps)
+  if (browserName === 'chromium') {
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', step?: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: step === undefined ? [] : [{ x: at(step), y }],
+      })
+    await touch('touchStart', 0)
+    for (let step = 1; step <= steps; step++) {
+      // oxlint-disable-next-line no-await-in-loop -- a finger is in one place at a time
+      await touch('touchMove', step)
+    }
+    await touch('touchEnd')
+    await cdp.detach()
+  } else {
+    const places = Array.from({ length: steps + 1 }, (_, step) => at(step))
+    await page.evaluate(
+      ([xs, clientY]) => {
+        const target = document.elementFromPoint(xs[0] ?? 0, clientY)
+        // There's no finger for it to follow.
+        Element.prototype.setPointerCapture = () => undefined
+        const send = (type: string, clientX: number) =>
+          target?.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              pointerId: 7,
+              pointerType: 'touch',
+              isPrimary: true,
+              clientX,
+              clientY,
+            }),
+          )
+        for (const [i, x] of xs.entries()) send(i === 0 ? 'pointerdown' : 'pointermove', x)
+        send('pointerup', xs.at(-1) ?? 0)
+      },
+      [places, y] as const,
+    )
   }
+  await expect(page.locator('.peek')).toHaveCount(0)
 }
 
 // How far an element's content runs past its sides.

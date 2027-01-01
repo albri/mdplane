@@ -38,6 +38,8 @@ test("each view's name under the reader shows that view in it", async ({ page })
   await page.goto('/')
   const stage = stageOf(page)
   const views = page.locator('#stage-views')
+  // The buttons do nothing until the session has started.
+  await expect(reader(stage).column('claimed')).toBeVisible()
   for (const [name, shown] of [
     ['Overview', stage.locator('.overview canvas')],
     ['Messages', reader(stage).messages],

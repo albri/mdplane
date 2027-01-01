@@ -114,6 +114,11 @@
     --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
     --t-quick: 160ms;
     --t-move: 320ms;
+    /* A whole screen going across. Over that far, --ease is a quarter of the way by its first frame,
+       which looks like a jump. This is close to the spring a phone moves its own screens with. Swipes
+       use the same two (src/reader/swipe.ts). */
+    --ease-page: cubic-bezier(0.25, 0.25, 0.15, 1);
+    --t-page: 380ms;
     --shadow-lift:
       0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent),
       0 12px 32px -16px color-mix(in srgb, var(--shade) 22%, transparent);

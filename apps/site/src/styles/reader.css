@@ -29,6 +29,7 @@
   .brief > .prose,
   .thread,
   .details,
+  .reader dialog,
   .ov-tip {
     --ink: light-dark(#0b1222, #ffffff);
     --ink-2: light-dark(#475165, #c6d0f2);
@@ -1109,9 +1110,14 @@
   .msg-text.is-cut {
     max-height: 16.5rem;
   }
+  /* WebKit can count them all the same, and leave only the first row. In a line of its own, the table
+     is one line. */
   .msg-text.is-cut .md-table {
+    display: inline-block;
+    width: 100%;
     max-height: 12rem;
     overflow: hidden;
+    vertical-align: top;
   }
   /* The keyboard can reach a link below the cut, and then has to show it. */
   .msg-text.is-cut:has(:focus-visible) {
@@ -1509,10 +1515,6 @@
       opacity: 0;
       translate: 24px 0;
     }
-  }
-  /* Its title again, for when a phone has scrolled the head away. */
-  .thread-name {
-    display: none;
   }
   .thread-tools {
     position: absolute;

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, expectAccessible, reader, test } from './fixtures.ts'
+import { expect, expectAccessible, reader, showStatus, test } from './fixtures.ts'
 
 test.use({ opensOn: 'overview' })
 
@@ -14,13 +14,13 @@ const listed = (page: Page) => page.getByRole('list', { name: 'Tasks' }).getByRo
 const counts = (page: Page) =>
   page.getByRole('group', { name: 'Show on the board' }).getByRole('button')
 
-test('shows every task, and how many there are of each kind', async ({ page }) => {
+test('shows every task, and how many there are of each kind', async ({ page, isMobile }) => {
   await expect(page.getByRole('button', { name: 'Overview' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
   await expect(counts(page)).toHaveText([
-    /0\s*need an answer/,
+    isMobile ? /0\s*needs answer/ : /0\s*need an answer/,
     /1\s*in progress/,
     /0\s*open/,
     /3\s*done/,
@@ -84,12 +84,18 @@ test('pressing a task in the drawing opens it', async ({ page, isMobile }) => {
   await expect(thread.getByRole('heading')).toHaveText(/Update the API reference/)
 })
 
-test('a count leads to its tasks on the board, and each of those to the next', async ({ page }) => {
+test('a count leads to its tasks on the board, and each of those to the next', async ({
+  page,
+  isMobile,
+}) => {
   const { column, show, thread } = reader(page)
   await counts(page).filter({ hasText: 'done' }).click()
   const cards = column('done').locator('.card')
   await expect(cards.first()).toBeFocused()
-  await expect(column('done').getByRole('heading')).toBeInViewport({ ratio: 1 })
+  // A phone has the count over the cards, in place of a heading.
+  if (!isMobile) {
+    await expect(column('done').getByRole('heading')).toBeInViewport({ ratio: 1 })
+  }
   await expect(page.getByRole('button', { name: 'Overview' })).toBeInViewport({ ratio: 1 })
 
   // All of them can be read without going back in between.
@@ -122,5 +128,6 @@ test('the drawing turns, and the view is kept for next time', async ({ page }) =
 
   await reader(page).show('Board')
   await page.reload()
+  await showStatus(page, 'done')
   await expect(reader(page).column('done')).toBeVisible()
 })

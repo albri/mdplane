@@ -4,7 +4,7 @@
 import { isUnfinished } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
-import { $$ } from '../dom.ts'
+import { $$, onPhone } from '../dom.ts'
 import { type Agent, askedIn, type Model, needsAnswer, type Task, titleOf } from '../model.ts'
 import { count } from './format.ts'
 import { type Show, spaced, STATUS } from './parts.ts'
@@ -19,13 +19,16 @@ const RESTING = 8
 // As many tasks as anyone would step through with a keyboard. The list view has them all.
 const LISTED = 100
 
-const KINDS = [
+export const KINDS = [
   { kind: 'asks', name: 'need an answer' },
   { kind: 'claimed', name: 'in progress' },
   { kind: 'open', name: 'open' },
   { kind: 'done', name: 'done' },
 ] as const
-type Kind = (typeof KINDS)[number]['kind']
+export type Kind = (typeof KINDS)[number]['kind']
+// The longest is shorter on a phone, where all four share its width.
+export const nameOf = ({ kind, name }: (typeof KINDS)[number]): string =>
+  kind === 'asks' && onPhone() ? 'needs answer' : name
 const kindOf = (task: Task): Kind | null => {
   const status = statusOf(task)
   if (status === 'cancelled') return null
@@ -133,7 +136,8 @@ export class Overview {
       </ul>
       <div class="ov-bar">
         <div class="ov-counts" role="group" aria-label="Show on the board">
-          ${KINDS.map(({ kind, name }) => {
+          ${KINDS.map((one) => {
+            const { kind } = one
             const all = seen.filter((task) => kindOf(task) === kind).length
             return html`<button
               type="button"
@@ -141,7 +145,7 @@ export class Overview {
               ?disabled=${all === 0}
               @click=${() => options.list?.(kind)}
             >
-              <i></i><b>${count(all)}</b><span>${spaced(name)}</span>
+              <i></i><b>${count(all)}</b><span>${spaced(nameOf(one))}</span>
             </button>`
           })}
         </div>

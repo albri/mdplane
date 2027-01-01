@@ -26,8 +26,11 @@ what keeps appends ordered and claims safe without locks.
   per concern. `src/reader/` is the reader component, rendered with
   lit-html: an overview, a board, a feed of messages and each file's brief, all
   drawn from the log by `src/model.ts`, or by `src/opening.ts` until a long log has
-  loaded. On a phone, where the reader is the whole page, the page scrolls
-  instead of the panels: `styles/app.css` lays that out and `page.ts` keeps each view's place.
+  loaded. On a phone the reader as a whole page (`page.ts`, laid out
+  by `styles/app.css`) is an app of its own: the page scrolls instead of the panels, under one bar that
+  never changes height, with the views as tabs at the bottom. The board shows a status at a time, a task
+  is a screen that Back leaves, `swipe.ts` turns from one status or task to the next, and `sheet.ts` has
+  the files and agents.
   The overview is a canvas: `stack.ts`
   turns a task into a stack with a block for each step, `places.ts` decides
   where it stands and `scene.ts` draws it. The board draws the same stacks as

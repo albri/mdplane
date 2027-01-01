@@ -26,54 +26,34 @@ import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
 import { messages } from './messages.ts'
 import { arrive, moveFrom, placesIn } from './motion.ts'
-import { Overview } from './overview.ts'
-import type { Box, Page } from './page.ts'
-import { searchField, type Show } from './parts.ts'
+import { type Kind, Overview } from './overview.ts'
+import type { Box } from './page-box.ts'
+import { ICONS, searchField, type Show } from './parts.ts'
 import { Scroller } from './scroller.ts'
 import { filePicker, type Pick, Sidebar } from './sidebar.ts'
 import { alarm, details, LIVE, standing } from './standing.ts'
 import { threadPanel } from './thread.ts'
 
-const VIEWS = {
+export const VIEWS = {
   overview: 'Overview',
   board: 'Board',
   list: 'List',
   messages: 'Messages',
   brief: 'Brief',
 } as const
-type View = keyof typeof VIEWS
+export type View = keyof typeof VIEWS
 export const isView = (name = ''): name is View => Object.hasOwn(VIEWS, name)
 
 // Narrower than this the board is one column (styles/reader.css), so it and the list would be the
 // same thing twice.
 const ONE_COLUMN = 1020
 
-// Whoever likes the board or the list better gets it next time too.
-const LAYOUT = 'mdplane-layout'
-const LAYOUTS = ['overview', 'board', 'list'] as const
-function layout(): View {
-  try {
-    const kept = localStorage.getItem(LAYOUT)
-    return LAYOUTS.find((view) => view === kept) ?? 'overview'
-  } catch {
-    return 'overview'
-  }
-}
-function keepLayout(view: View): void {
-  if (view === 'messages' || view === 'brief') return
-  try {
-    localStorage.setItem(LAYOUT, view)
-  } catch {
-    // Storage is off, so it's only for this visit.
-  }
-}
-
 export type ReaderOptions = {
   // The level of the workspace's name. The reader's other headings nest under it.
   level?: number
-  // For a reader that is the whole page: the page's link home and its theme button, which move
-  // into the reader, how it scrolls and the way from a thread to the next.
-  page?: Page
+  // For a reader that is the whole page (page.ts): the page's link home and its theme button, which
+  // move into the reader.
+  page?: { home: Element; theme: Element }
   // Called when someone picks a file or a folder, or everything.
   onPick?: (scope: string) => void
 }
@@ -85,45 +65,45 @@ let readers = 0
 
 export class Reader {
   readonly root: HTMLElement
-  private readonly id = `rd${++readers}`
-  private readonly level: number
-  private readonly page: ReaderOptions['page']
+  protected readonly id = `rd${++readers}`
+  protected readonly level: number
+  protected readonly page: ReaderOptions['page']
   private readonly onPick: (scope: string) => void
-  private session: Session | null = null
-  private model = new Model([])
+  protected session: Session | null = null
+  protected model = new Model([])
   private check: HistoryCheck | null = null
-  private status: LiveStatus = 'connecting'
+  protected status: LiveStatus = 'connecting'
   private time = clock()
   private day = dayName()
   private date = dateTime()
 
-  private view: View = 'board'
+  protected view: View = 'board'
   private narrow = false
   // The file or folder asked for. It may not be there yet, or any more.
   private asked = ''
-  private agent: string | null = null
+  protected agent: string | null = null
   private query = ''
   private version: number | null = null
-  private task: number | null = null
+  protected task: number | null = null
   private sought: number | null = null
   private expanded = new Set<number>()
   private looked = new Looked(null, 0)
-  private detailed = false
+  protected detailed = false
   private notice: string | null = null
   private announcement = ''
 
-  private readonly answers: Answers
+  protected readonly answers: Answers
   private readonly overview = new Overview()
-  private readonly board: Board
+  protected readonly board: Board
   private readonly sidebar: Sidebar
   private readonly feed: Scroller
   private readonly talk: Scroller
   private rows: { key: string; list: Row[] } = { key: '', list: [] }
   // Drawing waits for the next frame, so a burst of entries draws once.
-  private frame: number | null = null
+  protected frame: number | null = null
   // What the last draw showed, and what was open beside it. Cards move only between draws of the same
   // thing, not to make room for a thread.
-  private drawn = ''
+  protected drawn = ''
   // Entries that have arrived since the last draw.
   private arrived: Entry[] = []
   // What to focus once the next draw has put it there.
@@ -158,15 +138,16 @@ export class Reader {
       else this.looked.back(this.model.last, Date.now())
       this.draw()
     })
-    // This is told before anything is on screen, so the list never shows where it shouldn't.
+    // Known before the first draw, so the list never shows where it shouldn't.
+    const narrow = () => root.clientWidth < ONE_COLUMN
+    this.narrow = narrow()
     new ResizeObserver(() => {
-      const narrow = root.clientWidth < ONE_COLUMN
-      if (narrow === this.narrow) return
-      this.narrow = narrow
+      if (narrow() === this.narrow) return
+      this.narrow = narrow()
       this.paint()
     }).observe(root)
     // A workspace can take a while to arrive, so the frame doesn't wait for it.
-    this.paint()
+    this.draw()
   }
 
   load(session: Session, scope = ''): void {
@@ -177,7 +158,7 @@ export class Reader {
     this.date = dateTime(session.timeZone)
     this.check = new HistoryCheck(session, () => this.draw())
     this.looked = new Looked(this.check.seen, this.model.last)
-    this.view = this.page ? layout() : 'board'
+    this.view = 'board'
     this.agent = null
     this.query = ''
     this.task = null
@@ -287,11 +268,13 @@ export class Reader {
 
   // A brief is one file's, so it needs one unless there's a file in view.
   setView(view: View, file?: string): void {
-    // Its own tab starts a view again. On a page of its own, another view is as it was left.
-    if (!this.page || view === this.view || file !== undefined) this.restart()
+    this.restart()
+    this.turnTo(view, file)
+  }
+
+  protected turnTo(view: View, file?: string): void {
     this.view = view
     if (file !== undefined) this.asked = file
-    if (this.page) keepLayout(view)
     // The brief is one file's, so it stays on that file even if more arrive.
     if (view === 'brief') this.asked = this.scope
     this.sought = null
@@ -314,9 +297,7 @@ export class Reader {
   open(task: number): void {
     if (task !== this.task) {
       this.talk.reset()
-      // A result or a question is what there is to read, and it can be long, so it starts there.
-      const { turn } = this.model.task(task) ?? {}
-      if (turn && ENDS.has(turn.type)) this.talk.seek(turn.seq)
+      this.start(this.talk, task)
     }
     this.task = task
     this.looked.open(task)
@@ -324,6 +305,12 @@ export class Reader {
     // The panel is far from the card in the page, so focus follows the eye to it.
     this.focus = '.thread'
     this.draw()
+  }
+
+  // A result or a question is what there is to read, and it can be long, so a thread starts there.
+  protected start(talk: Scroller, task: number): void {
+    const { turn } = this.model.task(task) ?? {}
+    if (turn && ENDS.has(turn.type)) talk.seek(turn.seq)
   }
 
   // Shows an entry where it was posted: in its task's thread, or else among the messages.
@@ -351,7 +338,7 @@ export class Reader {
     this.draw()
   }
 
-  private close(): void {
+  protected close(): void {
     const card = `:is(.card, .ov-list button)[data-task="${this.task}"]`
     this.task = null
     // At once, not in the next frame, or it would take the focus from a search typed straight after.
@@ -361,10 +348,9 @@ export class Reader {
   }
 
   // The tasks of a kind, on the board. It isn't a choice of view to open on next time.
-  private list(kind: string): void {
+  protected list(kind: Kind): void {
     this.view = 'board'
     this.paint()
-    this.page?.show(kind)
     this.root.querySelector<HTMLElement>(`[data-column="${kind}"] .card`)?.focus()
   }
 
@@ -383,7 +369,7 @@ export class Reader {
     this.draw()
   }
 
-  private draw(): void {
+  protected draw(): void {
     if (this.frame !== null) return
     this.frame = requestAnimationFrame(() => {
       this.frame = null
@@ -391,18 +377,18 @@ export class Reader {
     })
   }
 
-  private paint(): void {
+  protected paint(): void {
     const { session, scope, shown } = this
     const drawn = [shown, this.task, this.detailed].join('\n')
-    const places = drawn === this.drawn ? placesIn(this.root, this.boxOf) : null
+    const places = drawn === this.drawn ? placesIn(this.root, (panel) => this.boxOf(panel)) : null
     this.drawn = drawn
-    this.page?.leave()
+    this.leave()
     this.feed.measure()
     this.talk.measure()
     render(session ? this.template(session, scope, shown) : this.bare(), this.root)
-    this.page?.arrive(shown, this.task)
-    this.feed.settle($$('.rd-main .feed', this.root).map(this.boxOf)[0])
-    this.talk.settle($$('.thread .feed', this.root).map(this.boxOf)[0])
+    this.arrive()
+    this.feed.settle($$('.rd-main .feed', this.root).map((panel) => this.boxOf(panel))[0])
+    this.talk.settle($$('.thread .feed', this.root).map((panel) => this.boxOf(panel))[0])
     this.overview.settle(this.root)
     if (places) {
       moveFrom(places, this.arrived, this.root)
@@ -415,9 +401,16 @@ export class Reader {
     }
   }
 
-  private readonly boxOf = (panel: HTMLElement): Box => this.page?.boxOf(panel) ?? panel
+  // What scrolls a panel, which on a page of its own can be the page.
+  protected boxOf(panel: HTMLElement): Box {
+    return panel
+  }
 
-  private showFor(scope: string): Show {
+  // Called just before a draw and just after, for a page that keeps each view's place.
+  protected leave(): void {}
+  protected arrive(): void {}
+
+  protected showFor(scope: string): Show {
     const { model } = this
     const folder = folderOf(scope)
     return {
@@ -464,7 +457,7 @@ export class Reader {
     </div>`
   }
 
-  private side(name: unknown, lists: unknown, foot: unknown): TemplateResult {
+  protected side(name: unknown, lists: unknown, foot: unknown): TemplateResult {
     return html`<header class="rd-side">
       <div class="rd-name">${this.page?.home ?? nothing} ${name}</div>
       ${lists}
@@ -548,18 +541,29 @@ export class Reader {
       id,
       level: level + 1,
       answer,
-      next: this.page?.next(task, this.filter, show),
-      close: () => this.close(),
+      tools: this.tools(task, show),
     })
   }
 
+  // The buttons at the top of a thread.
+  protected tools(_task: Task, _show: Show): TemplateResult {
+    return html`<button
+      type="button"
+      class="ic"
+      aria-label="Close thread"
+      @click=${() => this.close()}
+    >
+      ${ICONS.close}
+    </button>`
+  }
+
   // What's in view, apart from an open thread.
-  private get shown(): string {
+  protected get shown(): string {
     const { scope } = this
     return [this.showing(scope), scope, this.agent, this.query].join('\n')
   }
 
-  private get filter(): Filter {
+  protected get filter(): Filter {
     const { agent, scope } = this
     return { scope, agent, query: this.query.trim().toLowerCase() }
   }
@@ -569,10 +573,15 @@ export class Reader {
     return this.agent === null && scope !== '' && !scope.endsWith('/')
   }
 
-  private showing(scope: string): View {
+  protected showing(scope: string): View {
     if (this.view === 'brief' && !this.hasBrief(scope)) return 'board'
     // The choice is kept, for when there's room for it again.
     return this.view === 'list' && this.narrow ? 'board' : this.view
+  }
+
+  // What's on a view's tab.
+  protected tab(view: View): unknown {
+    return VIEWS[view]
   }
 
   private bar(scope: string): TemplateResult {
@@ -590,7 +599,7 @@ export class Reader {
               aria-pressed=${String(view === this.showing(scope))}
               @click=${() => this.setView(view)}
             >
-              ${VIEWS[view]}
+              ${this.tab(view)}
             </button>`,
         )}
       </div>
@@ -620,7 +629,7 @@ export class Reader {
     </p>`
   }
 
-  private content(session: Session, scope: string, shown: string, show: Show): TemplateResult {
+  protected content(session: Session, scope: string, shown: string, show: Show): TemplateResult {
     const { agent, filter, id, level, model } = this
     if (model.paths.length === 0) {
       return html`<p class="notice">

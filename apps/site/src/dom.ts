@@ -23,6 +23,10 @@ export const $ = (selector: string, root: ParentNode = document) => $as(HTMLElem
 export const $$ = (selector: string, root: ParentNode = document) =>
   Array.from(root.querySelectorAll(selector)).filter((el) => el instanceof HTMLElement)
 
+// A screen laid out for a phone, as in styles/app.css and styles/reader.css.
+export const PHONE = '(width < 760px)'
+export const onPhone = () => window.matchMedia(PHONE).matches
+
 export const motionOK = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function clock(timeZone?: string) {

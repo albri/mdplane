@@ -6,7 +6,17 @@ import {
   zWorkspace,
 } from '@mdplane/contract'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, expectAccessible, pickFile, reader, sideways, test } from './fixtures.ts'
+import {
+  expect,
+  expectAccessible,
+  openSheet,
+  pickFile,
+  reader,
+  showStatus,
+  sideways,
+  swipe,
+  test,
+} from './fixtures.ts'
 
 type Links = { read: string; append: string; write: string }
 
@@ -109,6 +119,7 @@ it('the details show when the workspace ends now, not when the page was opened',
     const response = await route.fetch()
     await route.fulfill({ json: { ...(await response.json()), expiresAt: '2040-02-03T12:00:00Z' } })
   })
+  await openSheet(page)
   await reader(page).standing.click()
   await expect(page.locator('.details')).toContainText('3 Feb')
 })
@@ -425,6 +436,7 @@ it('a notification calls someone back when the work is done', async ({
   await standInForNotifications(page)
   await page.goto(own.url)
   await expect(badge(page)).toHaveText('Live')
+  await openSheet(page)
   await reader(page).standing.click()
   const details = page.locator('.details')
   const button = details.getByRole('button', { name: 'Turn on' })
@@ -490,6 +502,7 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
   await expect(claimed.locator('.card-title')).toHaveText(['Deploy web'])
   await expect(asks.locator('.card-title')).toHaveText(['Alex: please approve helm#212.'])
   await expect(asks.locator('.card')).toContainText('codex@ci is stuck on “Deploy billing”')
+  await showStatus(page, 'asks')
   await expect(asks.getByRole('link', { name: 'helm#212' })).toHaveAttribute(
     'href',
     'https://github.com/example/helm/pull/212',
@@ -546,6 +559,7 @@ for (const view of ['Board', 'List'] as const) {
     await page.goto(`${shared.read}#${path}`)
     const { card, column, show } = reader(page)
     await show(view)
+    await showStatus(page, 'open')
     // Both have the same cards, so seeing one doesn't say which of them has been drawn.
     await expect(page.locator('.board.is-list')).toHaveCount(view === 'List' ? 1 : 0)
     await expect(card(third)).toBeVisible()
@@ -573,6 +587,7 @@ for (const view of ['Board', 'List'] as const) {
     // Scrolled down, there's nothing to move: the page goes with what's being read.
     await page.reload()
     await expect(column('claimed').locator('.card')).toHaveCount(3)
+    await showStatus(page, 'open')
     const read = card(tasks[12] ?? 0)
     await read.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     const top = await read.evaluate((el) => el.getBoundingClientRect().top)
@@ -638,6 +653,8 @@ it.describe('a question', () => {
 
     // A question that yes doesn't answer needs words. Someone else can get there first.
     await ask('For alex: is it for eu-west or us-east?')
+    await expect(asks).toHaveCount(1)
+    await showStatus(page, 'asks')
     await asks.click()
     const send = form.getByRole('button', { name: 'Send' })
     await expect(send).toBeDisabled()
@@ -650,6 +667,35 @@ it.describe('a question', () => {
     await page.unroute('**/appends')
     await send.click()
     await expect(thread.locator('.msg').last()).toContainText('Answered Only eu-west.')
+  })
+
+  it('half an answer is still there after a swipe to another question', async ({
+    page,
+    shared,
+    request,
+    files,
+    browserName,
+    isMobile,
+  }) => {
+    it.skip(!isMobile, 'phones only')
+    const path = named('drafts')
+    await files({ [path]: '# Brief' })
+    for (const body of ['For alex: which region?', 'For alex: which plan?']) {
+      // oxlint-disable-next-line no-await-in-loop -- tasks are numbered in order
+      expect((await task(request, shared.append, path, body)).status()).toBe(201)
+    }
+    const { column, thread } = reader(page)
+    await page.goto(`${shared.append}#${path}`)
+    await column('asks').locator('.card').first().click()
+    const field = thread.getByLabel('Your answer')
+    await field.fill('eu-west, unless')
+    await expect(thread.locator('.thread-next')).toContainText('1 of 2')
+    await swipe(page, browserName, -220)
+    await expect(thread.locator('.thread-next')).toContainText('2 of 2')
+    await expect(field).toHaveValue('')
+    await swipe(page, browserName, 220)
+    await expect(thread.locator('.thread-next')).toContainText('1 of 2')
+    await expect(field).toHaveValue('eu-west, unless')
   })
 
   it('a person answers a question with steps, which stay for the agents', async ({
@@ -701,6 +747,7 @@ it.describe('a question', () => {
     await expectAccessible(page)
 
     await page.goto(`${own.url}#${path}`)
+    await openSheet(page)
     await standing.click()
     await expect(page.locator('.details')).toContainText(`add to the log as ${person}`)
     await page.keyboard.press('Escape')
@@ -795,6 +842,7 @@ it('a task shows how far through its steps it is', async ({ page, request, share
   await expect(card).toContainText(/1 of 2 steps done,.*Check the logs/s)
   await expect(card).toContainText('Live on every host.')
 
+  await showStatus(page, 'claimed')
   await card.click()
   const { thread } = reader(page)
   await expect(thread.locator('.checklist li')).toHaveText(['Deploy, done', 'Check the logs'])
@@ -807,6 +855,7 @@ it('a task that needs another waits for it, and says so', async ({
   request,
   shared,
   files,
+  isMobile,
 }) => {
   const path = named('needs')
   await files({ [path]: '# Brief' })
@@ -837,9 +886,12 @@ it('a task that needs another waits for it, and says so', async ({
   // Work found later goes in front of a task that was already open.
   const fix = await post('task', { body: `Fix the changelog\nBlocks #${second}` })
   await expect(card).toContainText(`After #${fix}`)
-  // On a phone the thread covers the board.
-  await thread.getByRole('button', { name: 'Close thread' }).click()
-  await card.click()
+  // On a phone the way back is through the task this one was opened from.
+  if (isMobile) await thread.getByRole('button', { name: 'Back to Announce it' }).click()
+  else {
+    await thread.getByRole('button', { name: 'Close thread' }).click()
+    await card.click()
+  }
   await expect(thread.locator('.aside li')).toHaveText([
     'Deploy billing Done',
     'Fix the changelog Open',
@@ -906,6 +958,7 @@ it('a claim is its holder’s for as long as the log has nothing else to say', a
   await standInForNotifications(page)
   await page.goto(`${shared.read}#${path}`)
   await expect(badge(page)).toHaveText('Live')
+  await openSheet(page)
   await reader(page).standing.click()
   await page.locator('.details').getByRole('button', { name: 'Turn on' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-notified', /: Notifications are on\./)
@@ -941,11 +994,12 @@ it('a claim that someone ends says who did it and why', async ({
   expect((await request.post(`${shared.write}/appends`, { data: lapse })).status()).toBe(201)
   await expect(card).toHaveAttribute('data-status', 'open')
   await expect(card).toContainText(`lead@devbox: ${body}`)
+  await showStatus(page, 'open')
   await card.click()
   await expect(page.locator('.thread-head')).toContainText('freed by lead@devbox at')
 })
 
-it('the menu names the file in view when another arrives before it', async ({
+it('a phone names the file in view, and keeps it when another arrives before it', async ({
   page,
   shared,
   files,
@@ -954,12 +1008,21 @@ it('the menu names the file in view when another arrives before it', async ({
   await files({ [`${folder}/a.md`]: '# A', [`${folder}/d.md`]: '# D', [`${folder}/e.md`]: '# E' })
   await page.setViewportSize({ width: 412, height: 760 })
   await page.goto(shared.read)
-  const menu = page.getByRole('combobox', { name: 'File' })
-  await menu.selectOption(`${folder}/e.md`)
-  await menu.selectOption(`${folder}/d.md`)
+  const sheet = page.getByRole('dialog', { name: 'Files and agents' })
+  const bar = page.locator('.rd-open')
+  await bar.click()
+  await sheet.getByRole('button', { name: folder }).click()
+  await sheet.getByRole('button', { name: 'e.md' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(bar).toContainText('e.md')
+  await bar.click()
+  await sheet.getByRole('button', { name: 'd.md' }).click()
+  await expect(bar).toContainText('d.md')
   await files({ [`${folder}/b.md`]: '# B' })
-  await expect(menu.locator(`option[value="${folder}/b.md"]`)).toHaveCount(1)
-  await expect(menu).toHaveValue(`${folder}/d.md`)
+  await bar.click()
+  await expect(sheet.getByRole('button', { name: 'b.md' })).toBeVisible()
+  await expect(bar).toContainText('d.md')
+  await expect(sheet.locator('[aria-current="true"]')).toContainText('d.md')
 })
 
 it('a long message opens where it is, and the panel follows again at the end', async ({
@@ -1025,7 +1088,7 @@ it('a message shows its markdown, and its links work', async ({ page, request, s
   await expectAccessible(page)
 
   // On a phone the thread covers the rest.
-  await thread.getByRole('button', { name: 'Close thread' }).click()
+  await thread.getByRole('button', { name: /^(Close thread|Back to )/ }).click()
   await show('Messages')
   await expect(messages.getByRole('link', { name: 'three runs' })).toBeVisible()
 })
@@ -1165,6 +1228,8 @@ it('a message shows a table and ticked boxes', async ({ page, request, shared, f
 
   const height = async () => (await long.boundingBox())?.height ?? 0
   expect(await height()).toBeLessThan(270)
+  // Enough of its rows to tell what it is.
+  expect(await height()).toBeGreaterThan(150)
   await messages.getByRole('button', { name: 'Show all 31 lines' }).click()
   await expect(messages.getByRole('button', { name: /Show all/ })).toHaveCount(0)
   await expect(long.getByRole('row').last()).toBeVisible()

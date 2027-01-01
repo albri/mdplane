@@ -6,7 +6,7 @@ import { answered, lapsed, type Model, type Task } from '../model.ts'
 import { stack } from './blocks.ts'
 import { thread as rowsOf } from './feed.ts'
 import { messages } from './messages.ts'
-import { awaited, ICONS, progress, type Show, STATUS, tags } from './parts.ts'
+import { awaited, progress, type Show, STATUS, tags } from './parts.ts'
 import type { Scroller } from './scroller.ts'
 import { stackOf } from './stack.ts'
 import { titleIn } from './words.ts'
@@ -36,9 +36,8 @@ type ThreadOptions = {
   id: string
   level: number
   answer: unknown
-  // The way to the next task, if there is one.
-  next: unknown
-  close: () => void
+  // The buttons at the top.
+  tools: unknown
 }
 
 export function threadPanel(
@@ -46,18 +45,12 @@ export function threadPanel(
   task: Task,
   scroller: Scroller,
   show: Show,
-  { id, level, answer, next, close }: ThreadOptions,
+  { id, level, answer, tools }: ThreadOptions,
 ): TemplateResult {
   const comma = task.status === 'cancelled' || task.status === 'waiting' ? ' ' : ', '
   const title = titleIn(task.body)
   return html`<aside class="thread" tabindex="-1" aria-labelledby=${`${id}-thread`}>
-    <p class="thread-name" aria-hidden="true">${title}</p>
-    <div class="thread-tools">
-      ${next}
-      <button type="button" class="ic" aria-label="Close thread" @click=${close}>
-        ${ICONS.close}
-      </button>
-    </div>
+    <div class="thread-tools">${tools}</div>
     <div class="thread-head">
       ${stack(stackOf(task, model), task.holder === null ? null : model.orderOf(task.holder))}
       ${heading(level, title, { id: `${id}-thread` })}
