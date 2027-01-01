@@ -31,50 +31,6 @@ test('a finished card says what came of it', async ({ page }) => {
   await expect(card(19)).toContainText('Cancelled')
 })
 
-test('the list has the same tasks as the board, each on a row, and is remembered', async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, 'The board is a list already where there is no room for columns')
-  const { card, show, thread } = reader(page)
-  const tasks = () =>
-    page
-      .locator('.card')
-      .evaluateAll((els) => els.map((el) => Number(el.dataset.task)).toSorted((a, b) => a - b))
-  const onBoard = await tasks()
-  await show('List')
-  expect(await tasks()).toEqual(onBoard)
-  await expectAccessible(page)
-  await card(4).click()
-  await expect(thread.getByRole('heading')).toHaveText(/Postgres 17/)
-  await page.reload()
-  await expect(
-    page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'List' }),
-  ).toHaveAttribute('aria-pressed', 'true')
-})
-
-test('the list is there only while the board has columns', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'It starts too narrow')
-  const { card, show } = reader(page)
-  const view = (name: string) =>
-    page.getByRole('group', { name: 'View' }).getByRole('button', { name })
-  await show('List')
-  await expect(page.locator('.board.is-list')).toBeVisible()
-
-  await page.setViewportSize({ width: 820, height: 1180 })
-  await expect(view('List')).toHaveCount(0)
-  await expect(view('Board')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.board.is-list')).toHaveCount(0)
-  await expect(card(4)).toBeVisible()
-  await page.reload()
-  await expect(view('Board')).toHaveAttribute('aria-pressed', 'true')
-  await expectAccessible(page)
-
-  // It's still what this person chose.
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(view('List')).toHaveAttribute('aria-pressed', 'true')
-})
-
 test('a card opens its thread, and Escape goes back to the card', async ({ page }) => {
   const { card, thread } = reader(page)
   await card(5).focus()

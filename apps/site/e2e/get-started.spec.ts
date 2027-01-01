@@ -46,6 +46,26 @@ test('a prompt the browser will not copy is selected instead', async ({ page }) 
   )
 })
 
+test('the logo stands in until the workspace arrives', async ({ page, request }) => {
+  const created = await request.post('/workspaces', { data: {} })
+  const { links } = zCreateWorkspaceResponse.parse(await created.json())
+  const arrival = Promise.withResolvers<void>()
+  await page.route(
+    (url) => url.href.startsWith(links.read),
+    async (route) => {
+      if (!route.request().isNavigationRequest()) await arrival.promise
+      await route.continue()
+    },
+  )
+  await page.goto(links.read)
+  const wait = page.getByRole('status').filter({ hasText: 'Loading…' })
+  await expect(wait).toBeVisible()
+  await expectAccessible(page)
+  arrival.resolve()
+  await expect(page.getByRole('main')).toContainText('No files yet.')
+  await expect(wait).toBeHidden()
+})
+
 // The agent hands over the read link before the work starts, so people open it on nothing.
 test('a read link opened early shows the work as it arrives', async ({ page, request }) => {
   const created = await request.post('/workspaces', { data: {} })

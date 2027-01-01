@@ -33,8 +33,9 @@ what keeps appends ordered and claims safe without locks.
   the files and agents.
   The overview is a canvas: `stack.ts`
   turns a task into a stack with a block for each step, `places.ts` decides
-  where it stands and `scene.ts` draws it. The board draws the same stacks as
-  SVG with `blocks.ts`. `src/crew.ts` plays the job in `src/job.ts` with made-up
+  where it stands and `scene.ts` draws it. Its counts pick a status to show by itself, closer
+  together. The board draws the same stacks as SVG with `blocks.ts`. `src/crew.ts`
+  plays the job in `src/job.ts` with made-up
   agents that follow the real rules, and `/` and `/demo` show it. The short
   recorded session that `/` explains is `src/sample.ts`, and `src/tower.ts` is the tower its log falls
   down as when an old entry is changed: a small simulation of solid blocks. Three more

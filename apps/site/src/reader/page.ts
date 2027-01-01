@@ -13,12 +13,15 @@ import { columnsOf } from './board.ts'
 import { taskMatches } from './feed.ts'
 import { count } from './format.ts'
 import { keepLayout, layout } from './layout.ts'
-import { type Kind, KINDS, nameOf } from './overview.ts'
+import { picture, RESTING } from './none.ts'
+import { KINDS, nameOf } from './overview.ts'
 import { BAR, type Box, heightOf, PageBox, scrollTo } from './page-box.ts'
 import { icon, ICONS, type Show, spaced } from './parts.ts'
 import { Reader, type ReaderOptions, type View, VIEWS } from './reader.ts'
+import { countsIn, rollFrom } from './roll.ts'
 import { Scroller } from './scroller.ts'
 import { Sheet } from './sheet.ts'
+import type { Kind } from './stack.ts'
 import { LIVE } from './standing.ts'
 import { type Leaf, type Side, type Spread, Swipe } from './swipe.ts'
 import { threadPanel } from './thread.ts'
@@ -47,11 +50,9 @@ const PANELS = [
 ]
 
 const BACK = icon('M10 3.5L5.5 8l4.5 4.5')
-const COLUMNS = icon('M2.5 2.8h4.2v10.4H2.5zM9.3 2.8h4.2v6.4H9.3z')
 const TABS: Record<View, TemplateResult> = {
   overview: icon('M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9zM2.6 4.9L8 8l5.4-3.1M8 8v6.2'),
-  board: COLUMNS,
-  list: COLUMNS,
+  board: icon('M2.5 2.8h4.2v10.4H2.5zM9.3 2.8h4.2v6.4H9.3z'),
   messages: icon('M2.5 3h11v7.6H7.6L4.6 13.2v-2.6H2.5z'),
   brief: icon('M3.5 2h9v12h-9zM6 5.5h4M6 8.5h4'),
 }
@@ -73,6 +74,8 @@ export class PageReader extends Reader {
   // The status a phone's board shows, once there's something to show, and what was in view then.
   private kind: Kind | null = null
   private chosenFor = ''
+  // What was in view when the counts were last drawn.
+  private countedFor = ''
   // The tasks that the open one stood with when it was opened. They stay beside it while it's answered
   // or finished, so there's no losing count.
   private line: number[] = []
@@ -106,6 +109,11 @@ export class PageReader extends Reader {
         if (feed.checkVisibility()) feed.dispatchEvent(new Event('scroll'))
       }
       this.nameTask()
+      // Safari shows the page's own colour past either end of it, so that's the bar's above and the
+      // tabs' below (styles/app.css). Pulled past the top, a page is at less than 0, so this holds
+      // for one that's too short to scroll too.
+      const most = documentElement.scrollHeight - window.innerHeight
+      documentElement.toggleAttribute('data-low', window.scrollY > most / 2)
     })
   }
 
@@ -267,6 +275,18 @@ export class PageReader extends Reader {
     </button>`
   }
 
+  protected override showFor(scope: string): Show {
+    const { model } = this
+    return {
+      ...super.showFor(scope),
+      none: (what, words) => {
+        const resting = model.agents().slice(0, RESTING)
+        const orders = resting.map(({ name }) => model.orderOf(name))
+        return html`${picture(what, orders)}<span>${words}</span>`
+      },
+    }
+  }
+
   /* ---------- the bar, the tabs and the sheet ---------- */
 
   protected override side(name: unknown, lists: unknown, foot: unknown): TemplateResult {
@@ -295,9 +315,11 @@ export class PageReader extends Reader {
       }
       ${this.sheet.template(
         'Files and agents',
-        html`${lists}
-          <div class="rd-foot">${foot}</div>
-          ${page?.home}`,
+        html`<div class="sheet-head">
+            <p class="sheet-name">${session.name ?? session.workspaceId}</p>
+            ${foot}
+          </div>
+          ${lists} ${page?.home}`,
         () => {
           this.detailed = false
           this.draw()
@@ -333,14 +355,18 @@ export class PageReader extends Reader {
   // view has changed and left nothing there.
   private choose(): void {
     if (!this.onBoard) return
-    const { columns, kind } = this
-    const { agent, query, scope } = this.filter
-    const inView = [scope, agent, query].join('\n')
+    const { columns, inView, kind } = this
     const gone = kind !== null && columns[kind].length === 0
     if (kind === null || (gone && (kind === 'asks' || inView !== this.chosenFor))) {
       this.kind = KINDS.find((one) => columns[one.kind].length > 0)?.kind ?? null
     }
     this.chosenFor = inView
+  }
+
+  // What's been asked for, which is as much a reason for a count to change as work is.
+  private get inView(): string {
+    const { agent, query, scope } = this.filter
+    return [scope, agent, query].join('\n')
   }
 
   // The statuses to go through sideways.
@@ -382,13 +408,6 @@ export class PageReader extends Reader {
       const side = this.kind && kinds.indexOf(kind) < kinds.indexOf(this.kind) ? -1 : 1
       this.swipe.turn(this.boardParts, this.boardOf(kind), side)
     }
-  }
-
-  protected override list(kind: Kind): void {
-    this.kind = kind
-    super.list(kind)
-    if (onPhone()) window.scrollTo(0, 0)
-    else $$(`.col[data-column="${kind}"]`, this.root)[0]?.scrollIntoView()
   }
 
   /* ---------- what a swipe turns to ---------- */
@@ -481,7 +500,6 @@ export class PageReader extends Reader {
         const board = this.board.template(this.columns[kind], this.showFor(filter.scope), {
           id: `${id}-peek`,
           level: level + 1,
-          list: false,
           filtered: filter.agent !== null || filter.query !== '',
         })
         const from = (this.boardParts[0]?.getBoundingClientRect().top ?? 0) + scrollTop
@@ -552,7 +570,12 @@ export class PageReader extends Reader {
     const turned = this.here !== this.place
     // Another screen's cards aren't these somewhere else, and what's on its way in has the same ones.
     if (turned || this.swipe.turning) this.drawn = ''
+    const { countedFor, inView, root } = this
+    const counts = countsIn(root)
     super.paint()
+    // Only work rolls them. Someone who's searching knows why they changed.
+    if (inView === countedFor) rollFrom(counts, root)
+    this.countedFor = inView
     if (turned && onPhone()) {
       for (const thread of this.threads) clearTitle(documentElement, thread)
     }

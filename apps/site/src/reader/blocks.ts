@@ -8,10 +8,10 @@ import { blocksOf, type Stack } from './stack.ts'
 // the first few never share one.
 export const COLOURS = 9
 
-const solid = (kind: string, spot: Spot, size: Size) =>
+export const solid = (kind: string, spot: Spot, size: Size) =>
   svg`<g class=${`block is-${kind}`}>${faces(spot, size).map((d) => svg`<path d=${d}></path>`)}</g>`
 
-function agent(order: number, spot: Spot, size: number, awake: boolean): TemplateResult {
+export function agent(order: number, spot: Spot, size: number, awake: boolean): TemplateResult {
   const [whites, looks] = eyes(spot, size, awake)
   return svg`<g class="block is-agent" data-colour=${order % COLOURS}>
     ${faces(spot, [size, size, size]).map((d) => svg`<path d=${d}></path>`)}

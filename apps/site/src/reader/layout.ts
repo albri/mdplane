@@ -1,8 +1,8 @@
-// Whoever likes the board or the list better gets it next time too.
+// Whoever likes the board better gets it next time too.
 import type { View } from './reader.ts'
 
 const KEY = 'mdplane-layout'
-const LAYOUTS = ['overview', 'board', 'list'] as const
+const LAYOUTS = ['overview', 'board'] as const
 
 export function layout(): View {
   try {

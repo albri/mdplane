@@ -172,7 +172,10 @@ it('the board follows the order and labels that the lead sets', async ({
     /For later 1/,
     'One',
   ])
-  await expect(open.locator('.card', { hasText: 'Two' })).toContainText('first, cloud, browser')
+  // Each is a tag of its own, and read out as a word of its own.
+  const labelled = open.locator('.card', { hasText: 'Two' })
+  await expect(labelled.locator('.tags > *')).toHaveText(['First', 'cloud', 'browser'])
+  await expect(labelled).toHaveAccessibleName(/Two First cloud browser/)
   await expectAccessible(page)
 })
 
@@ -680,85 +683,77 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
 })
 
 // Cards used to snap to a new place when another entry arrived while they were moving, and everything
-// under a row that joined a section of the list jumped down by it.
-for (const view of ['Board', 'List'] as const) {
-  it(`the ${view.toLowerCase()} moves from where it was, and keeps what is being read in place`, async ({
-    page,
-    request,
-    shared,
-    files,
-    isMobile,
-  }) => {
-    it.skip(isMobile && view === 'List', 'There is no list without room for columns')
-    const path = named(`moves-${view.toLowerCase()}`)
-    await files({ [path]: '# Brief' })
-    const post = async (type: string, more: object) => {
-      const data = { path, type, author: 'codex@ci', ...more }
-      const response = await request.post(`${shared.append}/appends`, { data })
-      expect(response.status()).toBe(201)
-      return zAppendResult.parse(await response.json())
+// under a row that joined a column jumped down by it.
+it('the board moves from where it was, and keeps what is being read in place', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('moves')
+  await files({ [path]: '# Brief' })
+  const post = async (type: string, more: object) => {
+    const data = { path, type, author: 'codex@ci', ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  const tasks: number[] = []
+  for (let i = 1; i <= 16; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- tasks are numbered in order
+    tasks.push((await post('task', { body: `Task ${i}` })).entry.seq)
+  }
+  const [first = 0, second = 0, third = 0] = tasks
+  await post('claim', { ref: first })
+  // Holds every movement at its start, so a card is seen where it sets off from.
+  await page.addInitScript(() => {
+    // oxlint-disable-next-line typescript/unbound-method -- it's called on the element again
+    const { animate } = Element.prototype
+    Element.prototype.animate = function (...options) {
+      const animation = animate.apply(this, options)
+      if (Reflect.has(window, 'held')) animation.pause()
+      return animation
     }
-    const tasks: number[] = []
-    for (let i = 1; i <= 16; i++) {
-      // oxlint-disable-next-line no-await-in-loop -- tasks are numbered in order
-      tasks.push((await post('task', { body: `Task ${i}` })).entry.seq)
-    }
-    const [first = 0, second = 0, third = 0] = tasks
-    await post('claim', { ref: first })
-    // Holds every movement at its start, so a card is seen where it sets off from.
-    await page.addInitScript(() => {
-      // oxlint-disable-next-line typescript/unbound-method -- it's called on the element again
-      const { animate } = Element.prototype
-      Element.prototype.animate = function (...options) {
-        const animation = animate.apply(this, options)
-        if (Reflect.has(window, 'held')) animation.pause()
-        return animation
-      }
-    })
-    await page.goto(`${shared.read}#${path}`)
-    const { card, column, show } = reader(page)
-    await show(view)
-    await showStatus(page, 'open')
-    // Both have the same cards, so seeing one doesn't say which of them has been drawn.
-    await expect(page.locator('.board.is-list')).toHaveCount(view === 'List' ? 1 : 0)
-    await expect(card(third)).toBeVisible()
-    // Where every card and heading is, but for cards that have gone to another column.
-    const tops = async (...gone: number[]) => {
-      const all = await page.locator('.card[data-task], .col-head').evaluateAll((els) =>
-        els.map((el): [string, number] => {
-          const name = el.dataset.task ?? el.textContent.replace(/\d+/, '').trim()
-          return [name, Math.round(el.getBoundingClientRect().top)]
-        }),
-      )
-      return Object.fromEntries(all.filter(([name]) => !gone.includes(Number(name))))
-    }
-
-    await page.evaluate(() => Reflect.set(window, 'held', true))
-    const before = await tops()
-    await post('claim', { ref: second })
-    await expect(column('claimed').locator('.card')).toHaveCount(2)
-    expect(before).toMatchObject(await tops(second))
-    // They're all on their way now, and set off again from where they are.
-    await post('claim', { ref: third })
-    await expect(column('claimed').locator('.card')).toHaveCount(3)
-    expect(before).toMatchObject(await tops(second, third))
-
-    // Scrolled down, there's nothing to move: the page goes with what's being read.
-    await page.reload()
-    await expect(column('claimed').locator('.card')).toHaveCount(3)
-    await showStatus(page, 'open')
-    const read = card(tasks[12] ?? 0)
-    await read.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-    const top = await read.evaluate((el) => el.getBoundingClientRect().top)
-    await post('claim', { ref: tasks[3] })
-    await expect(column('claimed').locator('.card')).toHaveCount(4)
-    await expect
-      .poll(async () =>
-        Math.abs((await read.evaluate((el) => el.getBoundingClientRect().top)) - top),
-      )
-      .toBeLessThan(2)
   })
-}
+  await page.goto(`${shared.read}#${path}`)
+  const { card, column, show } = reader(page)
+  await show('Board')
+  await showStatus(page, 'open')
+  await expect(card(third)).toBeVisible()
+  // Where every card and heading is, but for cards that have gone to another column.
+  const tops = async (...gone: number[]) => {
+    const all = await page.locator('.card[data-task], .col-head').evaluateAll((els) =>
+      els.map((el): [string, number] => {
+        const name = el.dataset.task ?? el.textContent.replace(/\d+/, '').trim()
+        return [name, Math.round(el.getBoundingClientRect().top)]
+      }),
+    )
+    return Object.fromEntries(all.filter(([name]) => !gone.includes(Number(name))))
+  }
+
+  await page.evaluate(() => Reflect.set(window, 'held', true))
+  const before = await tops()
+  await post('claim', { ref: second })
+  await expect(column('claimed').locator('.card')).toHaveCount(2)
+  expect(before).toMatchObject(await tops(second))
+  // They're all on their way now, and set off again from where they are.
+  await post('claim', { ref: third })
+  await expect(column('claimed').locator('.card')).toHaveCount(3)
+  expect(before).toMatchObject(await tops(second, third))
+
+  // Scrolled down, there's nothing to move: the page goes with what's being read.
+  await page.reload()
+  await expect(column('claimed').locator('.card')).toHaveCount(3)
+  await showStatus(page, 'open')
+  const read = card(tasks[12] ?? 0)
+  await read.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  const top = await read.evaluate((el) => el.getBoundingClientRect().top)
+  await post('claim', { ref: tasks[3] })
+  await expect(column('claimed').locator('.card')).toHaveCount(4)
+  await expect
+    .poll(async () => Math.abs((await read.evaluate((el) => el.getBoundingClientRect().top)) - top))
+    .toBeLessThan(2)
+})
 
 it.describe('a question', () => {
   // Someone else's answer gets there first.
@@ -944,6 +939,61 @@ it.describe('in the overview', () => {
     await expectAccessible(page)
     await thread.getByRole('button', { name: 'Yes' }).click()
     await expect(name).toHaveCount(0)
+  })
+
+  it('a count rolls as work moves, and lets go of its tasks once there are none', async ({
+    page,
+    request,
+    shared,
+    files,
+  }) => {
+    const path = named('counts')
+    await files({ [path]: '# Brief' })
+    const post = async (type: string, more: object) => {
+      const data = { path, type, author: 'codex@ci', ...more }
+      const response = await request.post(`${shared.append}/appends`, { data })
+      expect(response.status()).toBe(201)
+      return zAppendResult.parse(await response.json())
+    }
+    const { entry } = await post('task', { body: 'Deploy billing' })
+    await post('task', { body: 'Write the notes' })
+    const { lease } = await post('claim', { ref: entry.seq })
+    // A roll is over in half a second, so they're written down as they start.
+    await page.addInitScript(() => {
+      const rolls: string[] = []
+      new MutationObserver((changes) => {
+        for (const { target } of changes) {
+          const roll = target instanceof HTMLElement ? target.dataset['roll'] : undefined
+          const kind = target.parentElement?.closest<HTMLElement>('[data-kind]')?.dataset['kind']
+          if (roll) rolls.push(`${kind} ${roll.replaceAll('\n', ' ')}`)
+        }
+        document.documentElement.dataset.rolls = rolls.toSorted().join(', ')
+      }).observe(document, { attributeFilter: ['data-roll'], subtree: true })
+    })
+    const root = page.locator('html')
+    await page.goto(`${shared.read}#${path}`)
+    const counts = page.getByRole('group', { name: 'Show only' })
+    const count = (name: string) => counts.getByRole('button', { name })
+    const listed = page.getByRole('list', { name: 'Tasks' }).getByRole('button')
+    await expect(count('in progress')).toHaveText(/1\s*in progress/)
+    await count('in progress').click()
+    await expect(listed).toHaveText([/Deploy billing/])
+    await expect(root).not.toHaveAttribute('data-rolls')
+
+    await post('response', { ref: entry.seq, body: 'Live.', token: lease?.token })
+    await expect(count('done')).toHaveText(/1\s*done/)
+    // Fewer come down from above, so that one is drawn the other way up.
+    await expect(root).toHaveAttribute('data-rolls', 'claimed 0 1, done 0 1')
+    await expect(page.locator('[data-roll]')).toHaveCount(0)
+    await expect(count('in progress')).toBeDisabled()
+    await expect(count('in progress')).toHaveAttribute('aria-pressed', 'false')
+    // All of this file's again. Other files' questions are listed with them.
+    await expect(listed.filter({ hasText: /Deploy billing|Write the notes/ })).toHaveCount(2)
+
+    // Someone who's searching knows why the counts change.
+    await page.getByRole('searchbox', { name: 'Search tasks and messages' }).fill('notes')
+    await expect(count('done')).toHaveText(/0\s*done/)
+    await expect(root).toHaveAttribute('data-rolls', 'claimed 0 1, done 0 1')
   })
 })
 

@@ -15,6 +15,13 @@ export function statusOf(task: Task): Stack['status'] {
   return needsAnswer(task) || task.status === 'stuck' ? 'asks' : task.status
 }
 
+// What the counts under the overview and over a phone's board call it. A cancelled task isn't counted.
+export type Kind = 'asks' | 'claimed' | 'open' | 'done'
+export function kindOf(status: Stack['status']): Kind | null {
+  if (status === 'cancelled') return null
+  return status === 'waiting' ? 'open' : status
+}
+
 export function stackOf(task: Task, model: Model): Stack {
   const steps = stepsOf(task.body)
   return {

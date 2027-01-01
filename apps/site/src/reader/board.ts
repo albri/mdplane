@@ -126,7 +126,7 @@ function about(task: Task, show: Show): TemplateResult {
 
 const fresh = (task: Task, show: Show) =>
   show.isNew(task)
-    ? html`<i class="fresh"></i><span class="visually-hidden">New since you last looked: </span>`
+    ? html`<b class="fresh">New<span class="visually-hidden"> since you last looked: </span></b>`
     : nothing
 
 function button(
@@ -218,7 +218,7 @@ export class Board {
   template(
     tasks: Task[],
     show: Show,
-    { id, level, list, filtered }: { id: string; level: number; list: boolean; filtered: boolean },
+    { id, level, filtered }: { id: string; level: number; filtered: boolean },
   ): TemplateResult {
     const columns = columnsOf(tasks)
     const { asks } = columns
@@ -226,7 +226,7 @@ export class Board {
       html`<div class="col-head">
         ${heading(level, title, { id: `${id}-${name}` })} <span>${count(n)}</span>
       </div>`
-    const column = (name: Name, title: string, empty: string) => {
+    const column = (name: Name, title: string, words: string) => {
       const all = columns[name]
       const parts = all.map(partOf)
       return html`<section class="col" data-column=${name} aria-labelledby=${`${id}-${name}`}>
@@ -247,7 +247,13 @@ export class Board {
               }${card(task, show)}`
             },
           )}
-          ${all.length === 0 ? html`<li class="none">${filtered ? 'None match.' : empty}</li>` : nothing}
+          ${
+            all.length === 0
+              ? html`<li class="none">
+                  ${filtered ? show.none('match', 'None match.') : show.none(name, words)}
+                </li>`
+              : nothing
+          }
           ${
             all.length > this.drawn[name]
               ? html`<li class="more-cards">
@@ -260,7 +266,7 @@ export class Board {
         </ol>
       </section>`
     }
-    return html`<div class=${list ? 'board is-list' : 'board'}>
+    return html`<div class="board">
       ${column('open', 'Open', 'Nothing left to start.')}
       <div class="working">
         ${
