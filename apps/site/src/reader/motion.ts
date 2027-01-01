@@ -63,7 +63,7 @@ function partsOf(root: HTMLElement): Map<string, Place> {
 
 // Where everything on the board is before a draw. `boxOf` says what scrolls a panel.
 export function placesIn(root: HTMLElement, boxOf: (panel: HTMLElement) => Box): Places {
-  const held = $$('.board, .board .cards, .board .working', root)
+  const held = $$('.board, .board .cards', root)
     .map(boxOf)
     .filter(({ scrollTop }) => scrollTop > 0)
     .map((box) => {

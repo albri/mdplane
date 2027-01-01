@@ -1,9 +1,11 @@
 // The reader as the whole page. It opens on the view someone likes, keeps the place in each and leads
 // from a thread to the next.
 //
+// An open task is a step in the browser's history, so Back closes it.
+//
 // On a phone it's laid out as an app there is (styles/app.css). The page scrolls in place of the
 // panels, under a bar that never changes height. The views are tabs at the bottom, the board shows one
-// status at a time, the sidebar is a sheet, and a task is a screen of its own that Back leaves.
+// status at a time, the sidebar is a sheet, and a task is a screen of its own.
 import { html, nothing, render, type TemplateResult } from 'lit-html'
 import { $$, heading, motionOK, onPhone, PHONE } from '../dom.ts'
 import { needsAnswer, type Session, type Task } from '../model.ts'
@@ -36,7 +38,13 @@ function clearTitle(page: Element, thread: HTMLElement): void {
   page.scrollTop = top
 }
 
-const PANELS = '.board, .board > .col > .cards, .working, .rd-main .feed, .brief'
+// Each in a place of its own, since questions come and go.
+const PANELS = [
+  '.board',
+  ...['open', 'asks', 'claimed', 'done'].map((name) => `.col[data-column="${name}"] > .cards`),
+  '.rd-main .feed',
+  '.brief',
+]
 
 const BACK = icon('M10 3.5L5.5 8l4.5 4.5')
 const COLUMNS = icon('M2.5 2.8h4.2v10.4H2.5zM9.3 2.8h4.2v6.4H9.3z')
@@ -68,13 +76,23 @@ export class PageReader extends Reader {
   // The tasks that the open one stood with when it was opened. They stay beside it while it's answered
   // or finished, so there's no losing count.
   private line: number[] = []
+  // Whether the browser's history is on its way to what's already on screen.
+  private catching = false
 
   constructor(
     root: HTMLElement,
     page: NonNullable<ReaderOptions['page']>,
     options: Pick<ReaderOptions, 'onPick'> = {},
   ) {
-    super(root, { ...options, page })
+    super(root, {
+      page,
+      onPick: (scope) => {
+        // It can be a step in the history too, which isn't one back from an open task.
+        this.catching = true
+        options.onPick?.(scope)
+        this.catching = false
+      },
+    })
     this.mark = page.home.querySelector('svg')?.cloneNode(true)
     this.sheet = new Sheet(root)
     this.swipe = new Swipe(root, (target) => this.spread(target))
@@ -96,9 +114,9 @@ export class PageReader extends Reader {
     this.view = layout()
     this.kind = null
     this.line = []
-    // A phone drops pages it isn't showing, and loads them again on the way back.
+    // A phone drops pages it isn't showing, and loads them again on the way back. So does a reload.
     const task = opened()?.task ?? null
-    if (onPhone() && task !== null && this.model.task(task)) super.open(task)
+    if (task !== null && this.model.task(task)) super.open(task)
   }
 
   override setView(view: View, file?: string): void {
@@ -115,7 +133,7 @@ export class PageReader extends Reader {
     window.scrollTo({ top: 0, behavior: motionOK() ? 'smooth' : 'instant' })
   }
 
-  /* ---------- a task, as a screen of its own ---------- */
+  /* ---------- a task, as a step in the browser's history ---------- */
 
   override open(task: number): void {
     const from = this.task
@@ -125,25 +143,39 @@ export class PageReader extends Reader {
   }
 
   protected override close(): void {
-    // Back does the rest, in `travel`.
-    if (onPhone() && opened()?.task === this.task) history.back()
-    else super.close()
+    const back = opened()?.task === this.task
+    if (back) history.back()
+    // On a phone that does the rest, in `travel`. Anywhere else the task closes at once, and the
+    // history catches up.
+    if (back && onPhone()) return
+    this.catching = back
+    super.close()
   }
 
   // Back or forward, from the browser's button, the edge of the screen or the way back in a thread.
   private travel({ hasUAVisualTransition }: PopStateEvent): void {
     const task = opened()?.task ?? null
-    if (!onPhone() || task === this.task) return
+    if (this.catching) {
+      // A window that was as narrow as a phone can have one task behind another.
+      if (task !== null && this.task === null) history.back()
+      else {
+        this.catching = false
+        this.paint()
+      }
+      return
+    }
+    if (task === this.task) return
     const from = this.task
     // Safari has already slid the page across by the time it says so.
     const slide = (way: 'in' | 'out', update: () => void) =>
-      hasUAVisualTransition ? update() : this.slide(way, update)
+      hasUAVisualTransition || !onPhone() ? update() : this.slide(way, update)
     if (task !== null && this.model.task(task)) {
       super.open(task)
       slide(from === null ? 'in' : 'out', () => this.paint())
     } else if (from !== null) {
       slide('out', () => {
         super.close()
+        if (!onPhone()) return
         const { activeElement } = document
         // Turning to another task may have led to one that's off the screen.
         if (activeElement instanceof HTMLElement && activeElement.matches('.card')) {
@@ -489,8 +521,8 @@ export class PageReader extends Reader {
       : panel
   }
 
-  private get boxes(): HTMLElement[] {
-    return [documentElement, ...$$(PANELS, this.root)]
+  private get boxes(): Array<HTMLElement | undefined> {
+    return [documentElement, ...PANELS.map((panel) => $$(panel, this.root)[0])]
   }
 
   private placeOf(kind: Kind | null): string {
@@ -505,11 +537,16 @@ export class PageReader extends Reader {
   }
 
   protected override paint(): void {
-    if (onPhone() && this.session) {
+    if (this.session) {
       const { task } = this
       // So Back leads out of a task, and not out of the workspace.
-      const from = opened()?.task ?? null
-      if (from !== task) history.pushState(task === null ? null : { task, from }, '')
+      const was = opened()
+      const from = was?.task ?? null
+      if (from !== task && !this.catching) {
+        // With the board beside it, however many are read are one step back.
+        if (was && task !== null && !onPhone()) history.replaceState({ ...was, task }, '')
+        else history.pushState(task === null ? null : { task, from }, '')
+      }
       this.choose()
     }
     const turned = this.here !== this.place
@@ -525,7 +562,7 @@ export class PageReader extends Reader {
   protected override leave(): void {
     this.tops.set(
       this.place,
-      this.boxes.map(({ scrollTop }) => scrollTop),
+      this.boxes.map((box) => box?.scrollTop ?? 0),
     )
   }
 
@@ -539,6 +576,6 @@ export class PageReader extends Reader {
     this.place = here
     for (const thread of this.threads) thread.style.minHeight = ''
     const tops = this.tops.get(here)
-    for (const [i, box] of this.boxes.entries()) scrollTo(box, tops?.[i] ?? 0)
+    for (const [i, box] of this.boxes.entries()) if (box) scrollTo(box, tops?.[i] ?? 0)
   }
 }
