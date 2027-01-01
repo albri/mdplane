@@ -16,7 +16,6 @@ import {
   type Task,
   titleOf,
 } from '../model.ts'
-import { switchNotifications } from '../notify.ts'
 import { Answers } from './answer.ts'
 import { Board } from './board.ts'
 import { brief } from './brief.ts'
@@ -26,7 +25,7 @@ import { plural } from './format.ts'
 import { HistoryCheck } from './history-check.ts'
 import { messages } from './messages.ts'
 import { arrive, moveFrom, placesIn } from './motion.ts'
-import { type Kind, Overview } from './overview.ts'
+import { Overview } from './overview.ts'
 import type { Box } from './page-box.ts'
 import { ICONS, searchField, type Show } from './parts.ts'
 import { Scroller } from './scroller.ts'
@@ -37,16 +36,11 @@ import { threadPanel } from './thread.ts'
 export const VIEWS = {
   overview: 'Overview',
   board: 'Board',
-  list: 'List',
   messages: 'Messages',
   brief: 'Brief',
 } as const
 export type View = keyof typeof VIEWS
 export const isView = (name = ''): name is View => Object.hasOwn(VIEWS, name)
-
-// Narrower than this the board is one column (styles/reader.css), so it and the list would be the
-// same thing twice.
-const ONE_COLUMN = 1020
 
 export type ReaderOptions = {
   // The level of the workspace's name. The reader's other headings nest under it.
@@ -78,7 +72,6 @@ export class Reader {
   private date = dateTime()
 
   protected view: View = 'board'
-  private narrow = false
   // The file or folder asked for. It may not be there yet, or any more.
   private asked = ''
   protected agent: string | null = null
@@ -93,7 +86,7 @@ export class Reader {
   private announcement = ''
 
   protected readonly answers: Answers
-  private readonly overview = new Overview()
+  private readonly overview = new Overview(() => this.draw())
   protected readonly board: Board
   private readonly sidebar: Sidebar
   private readonly feed: Scroller
@@ -138,14 +131,6 @@ export class Reader {
       else this.looked.back(this.model.last, Date.now())
       this.draw()
     })
-    // Known before the first draw, so the list never shows where it shouldn't.
-    const narrow = () => root.clientWidth < ONE_COLUMN
-    this.narrow = narrow()
-    new ResizeObserver(() => {
-      if (narrow() === this.narrow) return
-      this.narrow = narrow()
-      this.paint()
-    }).observe(root)
     // A workspace can take a while to arrive, so the frame doesn't wait for it.
     this.draw()
   }
@@ -269,6 +254,7 @@ export class Reader {
   // A brief is one file's, so it needs one unless there's a file in view.
   setView(view: View, file?: string): void {
     this.restart()
+    this.overview.reset()
     this.turnTo(view, file)
   }
 
@@ -347,13 +333,6 @@ export class Reader {
     if (next instanceof HTMLElement) next.focus({ preventScroll: true })
   }
 
-  // The tasks of a kind, on the board. It isn't a choice of view to open on next time.
-  protected list(kind: Kind): void {
-    this.view = 'board'
-    this.paint()
-    this.root.querySelector<HTMLElement>(`[data-column="${kind}"] .card`)?.focus()
-  }
-
   private toggleDetails(focus: string | null = null): void {
     this.detailed = !this.detailed
     this.focus = focus
@@ -424,6 +403,7 @@ export class Reader {
       open: (task) => this.open(task),
       sought: this.sought,
       go: this.go,
+      none: (_, words) => words,
       expanded: this.expanded,
       expand: (seq) => {
         this.feed.hold()
@@ -450,9 +430,7 @@ export class Reader {
       ${this.side(heading(this.level, 'mdplane', { className: 'visually-hidden' }), nothing, nothing)}
       ${this.main(
         nothing,
-        html`<p class="notice ${this.notice === null ? 'is-loading' : ''}" role="status">
-          ${this.notice ?? 'Loading…'}
-        </p>`,
+        this.notice === null ? nothing : html`<p class="notice" role="status">${this.notice}</p>`,
       )}
     </div>`
   }
@@ -489,12 +467,6 @@ export class Reader {
             id,
             date: this.date,
             theme: this.page?.theme,
-            notify: () =>
-              void switchNotifications(
-                { id: session.workspaceId, name: workspace },
-                session.push,
-                () => this.draw(),
-              ),
           })
         : nothing
     }
@@ -574,9 +546,7 @@ export class Reader {
   }
 
   protected showing(scope: string): View {
-    if (this.view === 'brief' && !this.hasBrief(scope)) return 'board'
-    // The choice is kept, for when there's room for it again.
-    return this.view === 'list' && this.narrow ? 'board' : this.view
+    return this.view === 'brief' && !this.hasBrief(scope) ? 'board' : this.view
   }
 
   // What's on a view's tab.
@@ -585,8 +555,8 @@ export class Reader {
   }
 
   private bar(scope: string): TemplateResult {
-    const views = (['overview', 'board', 'list', 'messages', 'brief'] as const).filter(
-      (view) => (view !== 'brief' || this.hasBrief(scope)) && (view !== 'list' || !this.narrow),
+    const views = (['overview', 'board', 'messages', 'brief'] as const).filter(
+      (view) => view !== 'brief' || this.hasBrief(scope),
     )
     const search = { label: 'Search tasks and messages', hint: 'Search', value: this.query }
     return html`<div class="rd-bar">
@@ -633,11 +603,12 @@ export class Reader {
     const { agent, filter, id, level, model } = this
     if (model.paths.length === 0) {
       return html`<p class="notice">
-        ${
+        ${show.none(
+          'files',
           session.tier === 'w'
             ? 'No files yet. Create one with PUT $URL/files/{path}, and it appears here.'
-            : 'No files yet. They appear here as soon as an agent creates one.'
-        }
+            : 'No files yet. They appear here as soon as an agent creates one.',
+        )}
       </p>`
     }
     const filtered = agent !== null || filter.query !== ''
@@ -654,16 +625,13 @@ export class Reader {
                 )
               : null,
           pick: (path) => this.pick({ scope: path }),
-          list: (kind) => this.list(kind),
           close: () => this.close(),
           wheel: Boolean(this.page),
         })
       }
-      case 'board':
-      case 'list': {
+      case 'board': {
         const tasks = model.tasks(scope).filter((task) => taskMatches(task, filter))
-        const list = this.showing(scope) === 'list'
-        return this.board.template(tasks, show, { id, level: level + 1, list, filtered })
+        return this.board.template(tasks, show, { id, level: level + 1, filtered })
       }
       case 'messages': {
         // Listed before asking where the panel is, since a jump to an entry moves it as it's listed.

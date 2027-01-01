@@ -3,6 +3,9 @@ import { isUnfinished, type TaskView } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { type Model, stepsOf, type Task } from '../model.ts'
 
+// What there can be none of: tasks in a column of the board, any that match, or files at all.
+export type None = 'open' | 'claimed' | 'done' | 'match' | 'files'
+
 // What a view needs to know to draw itself, and what it can ask the reader to do.
 export type Show = {
   model: Model
@@ -19,6 +22,8 @@ export type Show = {
   // The entry someone asked to see, by its number.
   sought: number | null
   go: (seq: number) => void
+  // What stands where there's nothing to show, with the words for it.
+  none: (what: None, words: string) => unknown
   // Long messages shown in full.
   expanded: ReadonlySet<number>
   expand: (seq: number) => void
@@ -77,9 +82,13 @@ export function progress(task: Task): TemplateResult | typeof nothing {
 
 // A task's level and labels. Neither matters once it's finished.
 export function tags(task: Task): TemplateResult | typeof nothing {
-  const { level = [], labels = [] } = task
-  const words = [level, labels].flat().join(', ')
-  return words && isUnfinished(task) ? html`<span class="tags">${words}</span>` : nothing
+  const { level, labels = [] } = task
+  if (!isUnfinished(task) || (!level && labels.length === 0)) return nothing
+  return html`<span class="tags"
+    >${level ? html`<b data-level=${level}>${level === 'first' ? 'First' : 'Later'}</b>` : nothing}${labels.map(
+      (label) => html`<span>${spaced(label)}</span>`,
+    )}</span
+  >`
 }
 
 const LIST = new Intl.ListFormat('en-GB')

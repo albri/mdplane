@@ -21,7 +21,7 @@ import {
   trace,
   union,
 } from './solid.ts'
-import { blocksOf, type Stack } from './stack.ts'
+import { blocksOf, type Kind, kindOf, type Stack } from './stack.ts'
 
 export type Worker = {
   name: string
@@ -37,6 +37,9 @@ export type Picture = {
   current: number | null
   // The tasks in view, or null for all of them. The rest fade, and the camera leaves them.
   shown: ReadonlySet<number> | null
+  // The only kind of task there is, and null or nothing for all of them. They stand closer together, and
+  // the rest go.
+  only?: Kind | null
   // Where each task stands, for a picture set out by hand. It keeps still while the work goes on.
   places?: ReadonlyMap<number, Place>
 }
@@ -63,6 +66,9 @@ const LINE = 0.17
 // With fewer pixels than this to a unit there's no room for detail, then none for single blocks.
 const DETAIL = 14
 const BLOCKS = 6.5
+// The closest it comes by itself, and with one kind of task, which is a part of a bigger picture.
+const CLOSE = 50
+const PART = 26
 
 const TOKENS = {
   ground: '--ground',
@@ -96,11 +102,14 @@ function ease(value: Eased, share: number): boolean {
   return true
 }
 
+type Named = { path: string; dim: number; name: ReturnType<Scene['nameOf']> }
 type Block = { person: boolean; built: Eased; ask: Eased; above: number; speed: number }
 type Standing = {
   stack: Stack
+  // Where it is, and where it's going.
   x: number
   y: number
+  at: Spot
   blocks: Block[]
   here: Eased
   // Whether it can't start until someone answers.
@@ -165,7 +174,10 @@ export class Scene {
   private readonly widths = new Map<string, readonly [folder: number, name: number]>()
   // What was painted last: the tasks from the furthest to the nearest, and the files' names.
   private order: Standing[] = []
-  private files: { path: string; dim: number; name: ReturnType<Scene['nameOf']> }[] = []
+  private files: Named[] = []
+  // The names from before everything went somewhere else. They go first, and then the new ones come.
+  private old: Named[] = []
+  private named = still(1)
   // What has moved or changed since: all of it, or only these.
   protected whole = true
   private readonly changed = new Set<Standing | Actor>()
@@ -222,15 +234,20 @@ export class Scene {
     const seqs = new Set(picture.stacks.map(({ seq }) => seq))
     for (const seq of this.standing.keys()) if (!seqs.has(seq)) this.standing.delete(seq)
     this.whole ||= before.current !== picture.current || before.shown !== picture.shown
-    for (const stack of picture.stacks) {
-      if (!this.places.of.has(stack.seq)) this.places.add(stack.seq, stack.path)
+    const { only = null } = picture
+    const turned = only !== (before.only ?? null)
+    if (turned) {
+      this.places = new Places(this.shape)
+      this.old = this.names()
+      this.named = { is: 0, to: 1 }
     }
+    this.place()
     const step = Math.min(0.045, 1.8 / Math.max(1, picture.stacks.length))
     for (const [i, stack] of picture.stacks.entries()) {
       const standing = this.standing.get(stack.seq) ?? this.found(stack)
       const was = standing.stack
       standing.stack = stack
-      this.stand(standing)
+      this.stand(standing, this.calm)
       this.build(standing)
       if (was.status !== stack.status || was.done !== stack.done) {
         this.changed.add(standing)
@@ -248,9 +265,18 @@ export class Scene {
     if (!first && done(picture) && !done(before)) this.cheer()
     if (first) this.jump = true
     // Someone who has moved the picture keeps it where they put it, unless they've gone elsewhere.
-    if (before.shown !== picture.shown) this.recentre()
+    if (turned || before.shown !== picture.shown) this.recentre()
     this.aim = null
     this.wake()
+  }
+
+  // Gives each task that's new to the picture a place in it.
+  private place(): void {
+    const { only, stacks } = this.picture
+    for (const { seq, path, status } of stacks) {
+      if (this.places.of.has(seq) || (only && kindOf(status) !== only)) continue
+      this.places.add(seq, path)
+    }
   }
 
   private found(stack: Stack): Standing {
@@ -259,6 +285,7 @@ export class Scene {
       stack,
       x: 0,
       y: 0,
+      at: [0, 0],
       blocks: stack.blocks.map((person) => ({
         person,
         built: still(0),
@@ -282,11 +309,13 @@ export class Scene {
     return standing
   }
 
-  private stand(standing: Standing): void {
+  // One without a place is on its way out, and goes from where it is.
+  private stand(standing: Standing, now: boolean): void {
     const { seq } = standing.stack
-    const [column, row] = this.picture.places?.get(seq) ?? this.places.of.get(seq) ?? [0, 0]
-    standing.x = column * PITCH
-    standing.y = row * PITCH
+    const place = this.picture.places?.get(seq) ?? this.places.of.get(seq)
+    if (!place) return
+    standing.at = [place[0] * PITCH, place[1] * PITCH]
+    if (now || standing.here.is < 0.01) [standing.x, standing.y] = standing.at
   }
 
   // Sets where each of a task's blocks is going.
@@ -294,7 +323,8 @@ export class Scene {
     const { status } = standing.stack
     const { blocks } = standing
     const wasDone = blocks.length > 0 && blocks.every(({ built }) => built.to === 1)
-    standing.here.to = status === 'cancelled' ? 0 : 1
+    const kind = kindOf(status)
+    standing.here.to = kind && kind === (this.picture.only ?? kind) ? 1 : 0
     const kinds = blocksOf(standing.stack)
     for (const [i, block] of blocks.entries()) {
       const up = kinds[i] !== 'planned'
@@ -306,7 +336,7 @@ export class Scene {
       block.ask.to = kinds[i] === 'asks' ? 1 : 0
       if (this.calm) Object.assign(block, { above: 0, speed: 0 })
     }
-    standing.beam.to = status === 'asks' ? 1 : 0
+    standing.beam.to = status === 'asks' ? standing.here.to : 0
     if (status === 'done' && !wasDone && !this.calm) standing.speed = 3.4
   }
 
@@ -328,7 +358,6 @@ export class Scene {
           asks: false,
           box: NOWHERE,
         }
-        link.path = route([from.x / PITCH, from.y / PITCH], [to.x / PITCH, to.y / PITCH])
         link.open.to = open
         links.set(name, link)
       }
@@ -372,7 +401,7 @@ export class Scene {
     const seen = new Set<string>()
     for (const worker of this.picture.workers) {
       const standing = this.standing.get(worker.task)
-      if (!standing) continue
+      if (!standing?.here.to) continue
       const name = `${worker.name} ${worker.doing === 'idle' ? '' : worker.task}`.trim()
       seen.add(name)
       const to = this.seat(worker, standing)
@@ -469,8 +498,8 @@ export class Scene {
     if (shape === this.shape) return
     this.shape = shape
     this.places = new Places(shape)
-    for (const { seq, path } of this.picture.stacks) this.places.add(seq, path)
-    for (const standing of this.standing.values()) this.stand(standing)
+    this.place()
+    for (const standing of this.standing.values()) this.stand(standing, true)
     this.join(false)
     for (const actor of this.actors.values()) {
       const standing = this.standing.get(actor.worker.task)
@@ -615,6 +644,7 @@ export class Scene {
     this.clock += time
     const share = (speed: number) => (this.calm ? 1 : 1 - Math.exp(-time * speed))
     let moving = this.steer(share)
+    if (ease(this.named, share(5))) moving = this.whole = true
     moving = this.partNames(share(7)) || moving
     for (const standing of this.standing.values()) {
       if (standing.wait > 0 && !this.calm) {
@@ -635,6 +665,9 @@ export class Scene {
       if (ease(link.open, share(2.4))) moving = this.whole = true
     }
     for (const [name, actor] of this.actors) {
+      // It goes wherever its task does.
+      const on = this.standing.get(actor.worker.task)
+      if (on) actor.to = this.seat(actor.worker, on)
       if (actor.part < 1) {
         const length = actor.arc > 2 ? 0.85 : 0.5
         actor.part = this.calm ? 1 : Math.min(1, actor.part + time / length)
@@ -689,6 +722,13 @@ export class Scene {
         standing.speed = standing.speed < -2.4 ? -standing.speed * 0.32 : 0
       }
       moving = true
+    }
+    const far = [standing.at[0] - standing.x, standing.at[1] - standing.y] as const
+    if (far[0] !== 0 || far[1] !== 0) {
+      const part = Math.hypot(...far) < 0.01 ? 1 : share(6)
+      standing.x += far[0] * part
+      standing.y += far[1] * part
+      moving = this.whole = true
     }
     moving = ease(standing.held, share(7)) || moving
     if (ease(standing.here, share(7))) {
@@ -746,14 +786,14 @@ export class Scene {
   }
 
   private target(): { scale: number; x: number; y: number } {
-    const all = [...this.standing.values()].filter(({ here }) => here.to === 1)
+    const all = this.settled(this.standing.values())
     const { shown, current } = this.picture
     const inView = shown ? all.filter(({ stack }) => shown.has(stack.seq)) : all
     // Names keep a readable size, so how much room they need depends on the scale they set.
     let fit = this.fit(inView.length > 0 ? inView : all, 20)
     fit = this.fit(inView.length > 0 ? inView : all, fit.scale)
     const [x, y] = this.middle
-    const picked = current === null ? undefined : this.standing.get(current)
+    const picked = all.find(({ stack }) => stack.seq === current)
     // A task that's opened comes close enough to see, unless it already is.
     if (picked && this.zoomed === 1 && fit.scale < 17) {
       const [left, top] = this.camera.flat([picked.x, picked.y, topOf(picked) / 2])
@@ -795,13 +835,20 @@ export class Scene {
     const fit = Math.min(
       (width - pad.left - pad.right) / (right - left),
       (height - pad.top - pad.bottom) / (bottom - top),
-      50,
+      this.picture.only ? PART : CLOSE,
     )
     return {
       scale: fit,
       x: this.middle[0] - ((left + right) / 2) * fit,
       y: this.middle[1] - ((top + bottom) / 2) * fit,
     }
+  }
+
+  // The ones that are staying, where they'll come to rest.
+  private settled(all: Iterable<Standing>): Standing[] {
+    return [...all]
+      .filter(({ here }) => here.to === 1)
+      .map((standing) => ({ ...standing, x: standing.at[0], y: standing.at[1] }))
   }
 
   private byFile(all: Iterable<Standing>): Map<string, Standing[]> {
@@ -907,13 +954,19 @@ export class Scene {
     this.order = [...this.standing.values()]
       .filter(({ here }) => here.to === 1 || here.is > 0.01)
       .toSorted((a, b) => camera.depth(a.x, a.y) - camera.depth(b.x, b.y))
-    this.files = Array.from(this.byFile(this.order), ([path, all]) => ({
-      path,
-      dim: Math.min(...all.map(({ dim }) => dim.is)) * 0.6,
-      name: this.nameOf(path, all, camera.scale),
-    }))
+    this.files = Array.from(this.byFile(this.order), ([path, all]) => {
+      // A name waits where its file is going, and one that's leaving takes its name with it.
+      const staying = this.settled(all)
+      const name = this.nameOf(path, staying.length > 0 ? staying : all, camera.scale)
+      if (staying.length === 0) {
+        name.shown *= this.named.is < 1 ? 0 : Math.max(...all.map(({ here }) => here.is))
+      }
+      return { path, dim: Math.min(...all.map(({ dim }) => dim.is)) * 0.6, name }
+    })
     for (const thing of [...this.order, ...this.actors.values()]) thing.box = this.boxOf(thing)
     for (const link of this.links.values()) {
+      const { from, to } = link
+      link.path = route([from.x / PITCH, from.y / PITCH], [to.x / PITCH, to.y / PITCH])
       link.box = link.path
         .map(([x, y]) => camera.around([x * PITCH, y * PITCH], LINE, 0, 0))
         .reduce(union)
@@ -975,7 +1028,10 @@ export class Scene {
         .filter(({ beam }) => beam.is > 0.01)
         .map((standing) => {
           const [x, y] = camera.at([standing.x, standing.y, this.beamTop(standing)])
-          return { seq: standing.stack.seq, x, y, shown: standing.beam.is * (1 - standing.dim.is) }
+          const { stack, here, beam, dim } = standing
+          // It can always be made out, unless it's on its way out.
+          const shown = Math.min(here.is, beam.is) * Math.max(0.25, 1 - dim.is)
+          return { seq: stack.seq, x, y, shown }
         }),
     )
   }
@@ -1007,10 +1063,10 @@ export class Scene {
   private drawFiles(pen: CanvasRenderingContext2D, colours: Colours, all: Standing[]): void {
     const { camera } = this
     const files = this.byFile(all)
-    for (const { path, dim, name } of this.files) {
+    for (const { path, dim } of this.files) {
       const isOver = this.over?.path === path
       const standing = files.get(path)
-      if (standing && this.files.length > 1) {
+      if (standing && (this.files.length > 1 || this.picture.only)) {
         for (const z of [-DEPTH, 0]) {
           const face = z < 0 ? colours.fileSide : mix(colours.file, WHITE, isOver ? 0.12 : 0)
           pen.beginPath()
@@ -1026,21 +1082,41 @@ export class Scene {
           pen.fill()
         }
       }
-      const shown = name.shown * (1 - dim)
-      if (shown <= 0) continue
-      const [x, y] = camera.at(name.at(0, 0))
-      const [rightX, rightY] = camera.at(name.at(1, 0))
-      const [downX, downY] = camera.at(name.at(0, 1))
-      const folder = folderOf(path)
-      pen.save()
-      pen.transform(rightX - x, rightY - y, downX - x, downY - y, x, y)
-      this.font(name.size)
-      pen.fillStyle = css(colours.text, 0.65 * shown)
-      pen.fillText(folder, 0, 0)
-      pen.fillStyle = css(colours.text, shown)
-      pen.fillText(path.slice(folder.length), name.folder, 0)
-      pen.restore()
     }
+    for (const file of this.names()) this.drawName(pen, colours, file)
+  }
+
+  // The names as strong as they are now. The old ones have gone before the new ones come, and go from
+  // however strong they were, if it's all sent somewhere else again on the way.
+  private names(): Named[] {
+    const { is } = this.named
+    const at = (files: Named[], part: number) =>
+      part > 0
+        ? files.map((file) => ({ ...file, name: { ...file.name, shown: file.name.shown * part } }))
+        : []
+    return [...at(this.old, 1 - is * 3), ...at(this.files, is * 1.5 - 0.5)]
+  }
+
+  private drawName(
+    pen: CanvasRenderingContext2D,
+    colours: Colours,
+    { path, dim, name }: Named,
+  ): void {
+    const { camera } = this
+    const shown = name.shown * (1 - dim)
+    if (shown <= 0) return
+    const [x, y] = camera.at(name.at(0, 0))
+    const [rightX, rightY] = camera.at(name.at(1, 0))
+    const [downX, downY] = camera.at(name.at(0, 1))
+    const folder = folderOf(path)
+    pen.save()
+    pen.transform(rightX - x, rightY - y, downX - x, downY - y, x, y)
+    this.font(name.size)
+    pen.fillStyle = css(colours.text, 0.65 * shown)
+    pen.fillText(folder, 0, 0)
+    pen.fillStyle = css(colours.text, shown)
+    pen.fillText(path.slice(folder.length), name.folder, 0)
+    pen.restore()
   }
 
   // Dashed until what's needed is done. Then a solid line runs along it to what that frees.

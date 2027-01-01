@@ -17,6 +17,7 @@ import type { LiveStatus, Task } from './model.ts'
 import { notifier } from './notifier.ts'
 import { onSwitched, startPush } from './notify.ts'
 import { pushFor } from './push.ts'
+import { notificationsRow } from './reader/notifications.ts'
 import type { Reader } from './reader/reader.ts'
 import { forgetLink } from './saved-links.ts'
 import { Opening } from './opening.ts'
@@ -56,6 +57,7 @@ export async function watch(
   })
   const bodies = new Bodies(base, () => reader.refresh())
   const push = pushFor(base, workspace)
+  const name = workspace.name ?? workspace.id
   // A stuck task opens again. A question that's a task of its own is done once it's answered, unless it
   // has steps left, which its answer leaves to an agent.
   const answer = async ({ path, seq, status, steps }: Task, author: string, body: string) => {
@@ -76,7 +78,7 @@ export async function watch(
     bodies: bodies.cache,
     source: bodies,
     mode: 'live' as const,
-    push,
+    notifications: () => notificationsRow({ id: workspace.id, name }, push, () => reader.refresh()),
     answer: tier === 'r' ? undefined : answer,
     person: workspace.link.name,
     expiresAt: workspace.expiresAt,
@@ -103,7 +105,6 @@ export async function watch(
       onStatus?.(status)
     },
   })
-  const name = workspace.name ?? workspace.id
   const notify = notifier(
     { id: workspace.id, name },
     () => ({ tasks: reader.tasks, head: latest() }),

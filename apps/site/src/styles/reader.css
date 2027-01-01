@@ -18,6 +18,8 @@
     --line: #ffffff2e;
     --line-strong: #ffffff59;
     --sunk: var(--dip);
+    /* What's behind the words, for a mark that's filled with their colour. */
+    --under: var(--ground);
     background: var(--ground);
     color: var(--ink);
     font-size: var(--text-small);
@@ -44,6 +46,7 @@
     --built: light-dark(#4c74ff, #dbe4ff);
     --built-side: light-dark(#0a1a5c, #2c48b8);
     --plan: light-dark(#2350ee, #ffffff);
+    --under: var(--sheet);
     background: var(--sheet);
     color: var(--ink);
   }
@@ -70,16 +73,6 @@
     max-width: 60ch;
     padding: 24px;
     color: var(--ink-2);
-  }
-  /* Most workspaces arrive before there's any need to say so. */
-  .notice.is-loading {
-    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a wait, not a movement */
-    animation: appear 1ms 400ms both;
-  }
-  @keyframes appear {
-    from {
-      visibility: hidden;
-    }
   }
 
   /* With no lines around them, lists run out into the ground instead of being cut off by it. */
@@ -285,8 +278,9 @@
     content: '';
     display: inline-block;
     margin-right: 8px;
-    border: 4px solid var(--ink-3);
-    vertical-align: 0;
+    border: 5px solid var(--ink-3);
+    border-radius: var(--radius-xs);
+    vertical-align: -0.05em;
   }
   .live[data-status='live']::before {
     border-color: var(--ok);
@@ -462,34 +456,48 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 14px;
+    padding: 10px 12px;
     pointer-events: none;
   }
   .ov-bar > * {
-    display: flex;
-    gap: 4px;
     pointer-events: auto;
   }
-  .ov-bar button {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 34px;
-    padding: 0 10px;
+  :is(.ov-counts, .ov-turn) {
+    display: flex;
+    gap: 4px;
+  }
+  :is(.ov-counts, .ov-turn) button {
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: none;
     color: var(--on-ground-2);
-    font-size: var(--text-ui);
-    white-space: nowrap;
     transition: background-color var(--t-quick) var(--ease);
   }
-  .ov-bar button:hover:not(:disabled) {
+  .ov-bar button:hover:not(:disabled, [aria-pressed='true']) {
     background: var(--dip);
   }
-  .ov-bar button:focus-visible {
+  :is(.ov-counts, .ov-turn) button:focus-visible {
     outline-color: var(--on-ground);
     outline-offset: -2px;
+  }
+  /* Each count is over its name and starts where that does. They're the same over a phone's board. */
+  .ov-counts button {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: center;
+    align-items: center;
+    justify-items: start;
+    gap: 0 6px;
+    min-width: 88px;
+    min-height: 52px;
+    padding: 6px 8px;
+    font-size: var(--text-caption);
+    line-height: 1.25;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .ov-counts span {
+    grid-column: 1 / -1;
   }
   .ov-counts b {
     font-size: var(--text-heading);
@@ -507,6 +515,9 @@
     border-color: var(--ask);
     background: var(--ask);
   }
+  .ov-counts [data-kind='asks']:not(:disabled) b {
+    color: var(--ask);
+  }
   /* Built in part. */
   .ov-counts [data-kind='claimed'] i {
     background: linear-gradient(to top, var(--on-ground) 50%, transparent 0);
@@ -514,40 +525,68 @@
   .ov-counts [data-kind='done'] i {
     background: var(--on-ground);
   }
+  .ov-counts button:disabled {
+    opacity: 0.6;
+  }
+  /* The one that's picked. */
+  .ov-counts button[aria-pressed='true'] {
+    --on-ground: var(--on-picked);
+    background: var(--white);
+    color: var(--on-picked);
+  }
+  .ov-counts [data-kind='asks'][aria-pressed='true'] {
+    background: var(--ask);
+    color: var(--on-ask-2);
+  }
+  .ov-counts [data-kind='asks'][aria-pressed='true'] b {
+    color: var(--on-ask);
+  }
+  .ov-counts [data-kind='asks'][aria-pressed='true'] i {
+    border-color: var(--on-ask);
+    background: var(--on-ask);
+  }
   .ov-turn button {
+    display: grid;
+    place-content: center;
+    min-height: 34px;
     padding: 0 8px;
     color: var(--on-ground);
   }
   .ov-turn button:last-child svg {
     scale: -1 1;
   }
-  /* Each count over its name, so all four fit across a phone. */
+  /* All four share a phone's width, each as wide as its words and a fair share of the rest. */
   @container reader (width < 640px) {
     .ov-bar {
       flex-direction: column-reverse;
       align-items: stretch;
       gap: 0;
-      padding: 8px;
     }
     .ov-counts {
       display: grid;
       grid-template-columns: repeat(4, auto);
-      justify-content: space-between;
     }
     .ov-counts button {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: 0 6px;
-      padding: 6px 8px;
-      font-size: var(--text-caption);
-      text-align: left;
-    }
-    .ov-counts span {
-      grid-column: 1 / -1;
+      min-width: 0;
     }
     .ov-turn {
       align-self: flex-end;
     }
+  }
+
+  /* A count on its way to a new number: the ones it passes, one under the other, in its place (roll.ts). */
+  [data-roll] {
+    position: relative;
+    clip-path: inset(0 -1ch);
+    -webkit-text-fill-color: transparent;
+  }
+  [data-roll]::after {
+    content: attr(data-roll);
+    content: attr(data-roll) / '';
+    position: absolute;
+    inset: 0 auto auto 0;
+    white-space: pre;
+    -webkit-text-fill-color: currentColor;
   }
 
   /* ---------- board ---------- */
@@ -623,6 +662,44 @@
     padding: 6px 0;
     color: var(--on-ground-2);
   }
+  /* The drawing of what there's none of needs a column to itself, or a phone's whole screen (app.css).
+     Where the columns are stacked, one for each would be in the way. */
+  .empty {
+    display: none;
+  }
+  @container reader (width >= 1020px) {
+    .board .none {
+      display: grid;
+      justify-items: center;
+      gap: 12px;
+      padding-top: 32px;
+      text-align: center;
+    }
+    .board .empty {
+      display: block;
+      width: 148px;
+    }
+  }
+  /* Asleep, they breathe. */
+  @media (prefers-reduced-motion: no-preference) {
+    .empty .is-agent {
+      transform-box: fill-box;
+      transform-origin: 50% 100%;
+      /* stylelint-disable-next-line declaration-property-value-disallowed-list -- it goes on for as long as they sleep, and isn't a change */
+      animation: breathe 1900ms ease-in-out infinite alternate;
+    }
+    .empty .is-agent:nth-child(3n) {
+      animation-delay: calc(var(--t-move) * -2);
+    }
+    .empty .is-agent:nth-child(3n + 1) {
+      animation-delay: calc(var(--t-move) * -4);
+    }
+  }
+  @keyframes breathe {
+    to {
+      transform: scaleY(0.94);
+    }
+  }
   /* Where the tasks that can't start yet begin, and those for later. */
   .cards-part {
     padding: 14px 0 2px;
@@ -684,6 +761,7 @@
     --built: #ffffff;
     --built-side: #c77a00;
     --plan: #7a4300;
+    --under: var(--ask);
     border-color: transparent;
     background: var(--ask);
   }
@@ -751,11 +829,15 @@
   /* A task that's moved on since someone last looked. */
   .fresh {
     display: inline-block;
-    margin-right: 8px;
-    /* A border, since high contrast modes take backgrounds away. */
-    border: 3.5px solid var(--fresh);
-    border-radius: 50%;
-    vertical-align: 0.1em;
+    margin-right: 6px;
+    padding: 0 6px;
+    border-radius: var(--radius-xs);
+    background: var(--fresh);
+    font-size: var(--text-ui);
+    font-weight: 650;
+    line-height: 20px;
+    letter-spacing: 0;
+    color: var(--on-white);
   }
   .card-foot {
     display: flex;
@@ -812,8 +894,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--ink-3);
   }
-  /* A column's own scroll brings more. A list, or the columns stacked on a phone, has a
-     button instead. */
+  /* A column's own scroll brings more. Stacked in one scroll, they have a button instead. */
   .more-cards {
     display: none;
   }
@@ -860,72 +941,48 @@
     padding-bottom: 44px;
   }
 
-  /* The same tasks as a list: one scroll, and the width to read a title on a line or two. Narrower
-     than this the board is one column too, so the reader leaves the list out. */
-  @container reader (width >= 1020px) {
-    .board.is-list {
-      display: flex;
-      flex-direction: column;
-      overflow: hidden auto;
-      padding-bottom: 32px;
-    }
-    .is-list > * {
-      flex: none;
-    }
-    .is-list .working {
-      display: block;
-      order: -1;
-    }
-    .is-list .cards {
-      flex: none;
-      mask-image: none;
-      gap: 4px;
-      overflow: visible;
-      padding-bottom: 6px;
-    }
-    .is-list .card {
-      grid-template-columns: 44px auto minmax(0, 1fr) 190px auto;
-      padding-block: 8px;
-    }
-    .is-list .card > * {
-      grid-column: 2 / 4;
-    }
-    /* The step it's on and the file it's in share a line. */
-    .is-list .card > .progress {
-      grid-column: 2;
-    }
-    .is-list .card > .progress + .card-place {
-      grid-column: 3;
-    }
-    .is-list .card > .task-stack {
-      grid-column: 1;
-      align-self: center;
-      width: 38px;
-    }
-    .is-list .card-foot {
-      grid-area: 1 / 4 / span 6 / -1;
-      align-self: center;
-      width: 290px;
-      margin: 0;
-    }
-    /* The number is at the end of the row here, so there's no last line to share. */
-    .is-list li:has(.ask-link) .card {
-      padding-bottom: 44px;
-    }
-    .is-list .card-say {
-      max-width: 84ch;
-      -webkit-line-clamp: 2;
-    }
-    .is-list .more-cards {
-      display: block;
-      padding: 12px 0;
-    }
-  }
-
-  /* A task's level and labels. */
+  /* A task's labels, outlined, and its level, with an arrow for which way that moves it. */
   .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
     font-size: var(--text-caption);
     color: var(--ink-2);
+  }
+  .card > .card-title ~ .tags {
+    margin-block: 6px 2px;
+  }
+  .tags > * {
+    max-width: 100%;
+    padding: 0 6px;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    border-radius: var(--radius-xs);
+    overflow: hidden;
+    font-weight: 500;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tags b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .tags b::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 7px;
+    margin-right: 6px;
+    background: currentColor;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .tags [data-level='later']::before {
+    scale: 1 -1;
+  }
+  .tags [data-level='first'] {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--under);
   }
 
   /* How far through its steps a task is, and which is next. */
@@ -1624,7 +1681,7 @@
      needs. So what's asked, in progress and done stay in sight, and nothing moves to make room. An
      alarm runs across there, and nothing covers that. */
   @container reader (1020px <= width < 1720px) {
-    .has-thread:not(:has(.alarm)):has(.board:not(.is-list)) {
+    .has-thread:not(:has(.alarm)):has(.board) {
       .thread {
         /* Between the bar and the status, which stay in sight too. */
         inset: 64px auto 52px 10px;
@@ -1668,14 +1725,14 @@
       color: var(--on-ground-2);
     }
     .ov-bar {
-      padding-inline: 6px;
-    }
-    .ov-bar button {
       padding-inline: 8px;
     }
   }
   /* A phone: the sidebar becomes a row across the top. */
   @container reader (width < 760px) {
+    .ov-bar {
+      padding: 6px 10px;
+    }
     .rd-frame,
     .rd-frame.has-thread {
       grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);

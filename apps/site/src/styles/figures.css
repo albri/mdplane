@@ -131,6 +131,66 @@
   .shadow {
     fill: var(--cast);
   }
+
+  /* ---------- the logo, while something loads ---------- */
+  /* Its log is written the way a workspace's is: an entry, and then the next, which stops at the corner
+     because there's more to come. */
+  @media (prefers-reduced-motion: no-preference) {
+    .loading .written {
+      /* stylelint-disable-next-line declaration-property-value-disallowed-list -- it goes round for as long as the wait, and isn't a change */
+      animation: write-1 1800ms linear infinite;
+    }
+    .loading .written:nth-last-child(2) {
+      animation-name: write-2;
+    }
+    .loading .written:last-child {
+      animation-name: write-3;
+    }
+  }
+  @keyframes write-1 {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    18%,
+    90% {
+      clip-path: inset(0);
+      opacity: 1;
+    }
+    to {
+      clip-path: inset(0);
+      opacity: 0;
+    }
+  }
+  @keyframes write-2 {
+    from,
+    18% {
+      clip-path: inset(0 100% 0 0);
+    }
+    36%,
+    90% {
+      clip-path: inset(0);
+      opacity: 1;
+    }
+    to {
+      clip-path: inset(0);
+      opacity: 0;
+    }
+  }
+  @keyframes write-3 {
+    from,
+    46% {
+      clip-path: inset(0 100% 0 0);
+    }
+    64%,
+    90% {
+      clip-path: inset(0);
+      opacity: 1;
+    }
+    to {
+      clip-path: inset(0);
+      opacity: 0;
+    }
+  }
   .wire {
     fill: none;
     stroke: var(--white);

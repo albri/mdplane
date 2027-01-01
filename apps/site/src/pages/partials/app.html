@@ -13,4 +13,9 @@
       <main class="rd-main" id="main"></main>
     </div>
   </div>
+  <!-- Beside the reader, so it runs on while the reader draws its frame. It goes once there's more. -->
+  <p class="wait" role="status">
+    {{> figure-loading}}
+    <span class="visually-hidden">Loading…</span>
+  </p>
 </body>

@@ -5,7 +5,7 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 // a page may count as hidden. The browser starts the fade, so there's nothing for a page to catch.
 const SKIPPED_FADE = 'InvalidStateError: Skipped ViewTransition due to document being hidden'
 
-type Layout = 'overview' | 'board' | 'list'
+type Layout = 'overview' | 'board'
 
 // Every test fails on a console error, which includes any content security policy or Trusted
 // Types violation, and on an uncaught exception. A page's own status, like the 404 page's, is
@@ -89,7 +89,7 @@ export async function expectAccessible(page: Page): Promise<void> {
   expect(unseen.map(({ target }) => target)).toEqual([])
 }
 
-export type View = 'Overview' | 'Board' | 'List' | 'Messages' | 'Brief'
+export type View = 'Overview' | 'Board' | 'Messages' | 'Brief'
 
 // The reader's parts, found as someone using it finds them.
 export const reader = (root: Page | Locator) => ({

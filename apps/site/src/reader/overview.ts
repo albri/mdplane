@@ -11,12 +11,12 @@ import { type Show, spaced, STATUS } from './parts.ts'
 import type { Place } from './places.ts'
 import { type Label, type Picture, Scene, type Target, type Worker } from './scene.ts'
 import type { Spot } from './solid.ts'
-import { doingOf, stackOf, statusOf } from './stack.ts'
+import { doingOf, type Kind, kindOf, stackOf, statusOf } from './stack.ts'
 import { headline, plain } from './words.ts'
 
 // With more agents than this at rest, only the ones at work are drawn.
 const RESTING = 8
-// As many tasks as anyone would step through with a keyboard. The list view has them all.
+// As many tasks as anyone would step through with a keyboard. The board has them all.
 const LISTED = 100
 
 export const KINDS = [
@@ -24,16 +24,10 @@ export const KINDS = [
   { kind: 'claimed', name: 'in progress' },
   { kind: 'open', name: 'open' },
   { kind: 'done', name: 'done' },
-] as const
-export type Kind = (typeof KINDS)[number]['kind']
+] as const satisfies Array<{ kind: Kind; name: string }>
 // The longest is shorter on a phone, where all four share its width.
 export const nameOf = ({ kind, name }: (typeof KINDS)[number]): string =>
   kind === 'asks' && onPhone() ? 'needs answer' : name
-const kindOf = (task: Task): Kind | null => {
-  const status = statusOf(task)
-  if (status === 'cancelled') return null
-  return status === 'waiting' ? 'open' : status
-}
 
 // Each agent on the task it holds, or resting by the last one it did anything about.
 export function workersOf(agents: Agent[], model: Model, now: number): Worker[] {
@@ -47,6 +41,8 @@ export function workersOf(agents: Agent[], model: Model, now: number): Worker[] 
   return workers.length - busy.length > RESTING ? busy : workers
 }
 
+const isOf = (kind: Kind) => (task: Task) => kindOf(statusOf(task)) === kind
+
 const personIn = (task: Task): string => {
   const who = plain(askedIn(task).question?.who ?? 'Someone')
   return who.charAt(0).toUpperCase() + who.slice(1)
@@ -59,8 +55,6 @@ type Options = {
   // The tasks in view, or null for all of them.
   shown: ReadonlySet<number> | null
   pick: (scope: string) => void
-  // Goes to the tasks of a kind, on the board.
-  list?: (kind: Kind) => void
   close: () => void
   // Whether scrolling over it comes closer. On a page that scrolls, that would trap the scroll.
   wheel: boolean
@@ -88,9 +82,13 @@ export class Overview {
   private far = 0
   private gap = 0
   private push = 0
+  // The kind of task it shows by itself, or null for all of them.
+  private only: Kind | null = null
+  private readonly draw: () => void
   private readonly watching = new ResizeObserver(() => this.fit())
 
-  constructor() {
+  constructor(draw: () => void = () => undefined) {
+    this.draw = draw
     const recolour = () => this.scene?.recolour()
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolour)
     new MutationObserver(recolour).observe(document.documentElement, {
@@ -104,11 +102,17 @@ export class Overview {
   template(tasks: Task[], show: Shown, options: Options): TemplateResult {
     const { shown } = options
     const seen = tasks.filter(({ seq }) => shown?.has(seq) ?? true)
+    // Once there are none left, it goes back to all of them.
+    if (this.only && !seen.some(isOf(this.only))) this.only = null
+    const { only } = this
     const listed = [
-      ...tasks.filter(needsAnswer),
+      // Whoever has to answer hears of it from anywhere, unless they've picked what to see.
+      ...(only ? seen : tasks).filter(needsAnswer),
       ...seen.filter((task) => isUnfinished(task) && !needsAnswer(task)),
       ...seen.filter((task) => task.status === 'done').toReversed(),
-    ].slice(0, LISTED)
+    ]
+      .filter(only ? isOf(only) : () => true)
+      .slice(0, LISTED)
     return html`<section
       class=${options.wheel ? 'overview is-page' : 'overview'}
       aria-label="Overview"
@@ -135,15 +139,16 @@ export class Overview {
         )}
       </ul>
       <div class="ov-bar">
-        <div class="ov-counts" role="group" aria-label="Show on the board">
+        <div class="ov-counts" role="group" aria-label="Show only">
           ${KINDS.map((one) => {
             const { kind } = one
-            const all = seen.filter((task) => kindOf(task) === kind).length
+            const all = seen.filter(isOf(kind)).length
             return html`<button
               type="button"
               data-kind=${kind}
+              aria-pressed=${String(kind === only)}
               ?disabled=${all === 0}
-              @click=${() => options.list?.(kind)}
+              @click=${() => this.show(kind === only ? null : kind)}
             >
               <i></i><b>${count(all)}</b><span>${spaced(nameOf(one))}</span>
             </button>`
@@ -159,6 +164,16 @@ export class Overview {
         </div>
       </div>
     </section>`
+  }
+
+  private show(only: Kind | null): void {
+    this.only = only
+    this.draw()
+  }
+
+  // Starts again with all of them.
+  reset(): void {
+    this.only = null
   }
 
   // The drawing by itself, with the names on it. With `places` it's set out by hand, without the lines
@@ -181,6 +196,7 @@ export class Overview {
       workers: workersOf(model.agents(), model, show.now),
       current: show.current,
       shown: options.shown,
+      only: this.only,
       ...(places && { places }),
     }
     return html`<canvas
@@ -256,7 +272,7 @@ export class Overview {
       const spot = spots.get(person.dataset.person ?? '')
       person.hidden = !spot
       if (!spot) continue
-      person.style.opacity = String(Math.max(0.25, spot.shown))
+      person.style.opacity = String(spot.shown)
       person.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px) translate(-50%, -100%)`
     }
   }
@@ -328,6 +344,7 @@ export class Overview {
     const target = scene.find([event.offsetX, event.offsetY])
     if (target?.seq !== undefined) this.open(target.seq)
     else if (this.drawing.current !== null) this.options.close()
+    else if (!target && this.only) this.show(null)
     // A file's ground leads to it, and anywhere else leads back out.
     else this.options.pick(target?.path ?? '')
     scene.recentre()

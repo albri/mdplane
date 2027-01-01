@@ -3,8 +3,6 @@
 import { LOG_LIMIT } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import type { LiveStatus, Session } from '../model.ts'
-import { notifications } from '../notify.ts'
-import type { Push } from '../push.ts'
 import { count, plural } from './format.ts'
 import type { Verdict } from './history-check.ts'
 
@@ -83,45 +81,10 @@ export const maskedLink = (host: string, tier: string, workspaceId: string): Tem
     ><span class="visually-hidden">, key hidden</span></span
   >`
 
-// Whoever turned them on is waiting for the first one, and only their device knows if it hid it.
-const firstOne = (push: Push | null | undefined) =>
-  push?.state === 'starting'
-    ? 'Turning on, which can take half a minute.'
-    : "One comes when you turn them on. If you didn't see it, check that this device lets your browser show them."
-
-// Whether the page may call someone back to it, which only a live workspace has reason to.
-function notificationsRow(
-  push: Push | null | undefined,
-  change: () => void,
-): TemplateResult | typeof nothing {
-  const state = notifications(push)
-  if (!state) return nothing
-  return html`<div>
-    <dt>Notifications</dt>
-    <dd>
-      ${
-        state === 'blocked'
-          ? 'This browser blocks them for mdplane. Its settings for this site can allow them.'
-          : html`When the work is done, an agent is stuck or a claim runs out,
-              ${push && push.state !== 'failed' ? 'even with this page closed' : "if you're in another window"}.
-              ${state === 'on' ? firstOne(push) : nothing}
-              <button type="button" class="linkbtn" @click=${change}>
-                ${state === 'on' ? 'Turn off' : 'Turn on'}
-              </button>`
-      }
-    </dd>
-  </div>`
-}
-
 export function details(
   session: Session,
   verdict: Verdict,
-  {
-    id,
-    date,
-    theme,
-    notify,
-  }: { id: string; date: (at: string) => string; theme: unknown; notify: () => void },
+  { id, date, theme }: { id: string; date: (at: string) => string; theme: unknown },
 ): TemplateResult {
   const last = session.log.at(-1)
   return html`<div class="details" id=${`${id}-details`}>
@@ -154,7 +117,7 @@ export function details(
             </div>`
           : nothing
       }
-      ${session.mode === 'live' ? notificationsRow(session.push, notify) : nothing}
+      ${session.notifications?.() ?? nothing}
       ${
         theme
           ? html`<div>

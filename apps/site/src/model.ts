@@ -16,7 +16,6 @@ import {
   type TaskView,
   type Tier,
 } from '@mdplane/contract/core'
-import type { Push } from './push.ts'
 
 export { questionOf, stepsOf, titleOf } from '@mdplane/contract/core'
 
@@ -46,7 +45,8 @@ export type Session = {
   bodies: Map<string, string>
   source?: BodySource
   mode: 'recorded' | 'live'
-  push?: Push | null
+  // Whether it may call someone back to it, as a row of the reader's details.
+  notifications?: () => unknown
   // Posts someone's answer to what a task asks, when the link can add to the log.
   // It fails with what to tell them.
   answer?: ((task: Task, author: string, body: string) => Promise<void>) | undefined

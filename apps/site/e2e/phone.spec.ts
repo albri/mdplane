@@ -101,6 +101,35 @@ test('the board shows a status at a time, and a swipe turns to the next', async 
   await expect.poll(() => scrolled(page)).toBe(0)
 })
 
+// Safari paints the page's own colour where it's pulled past an end, and the body's over that.
+test('past either end of the page is more of what is at that end', async ({ page }) => {
+  const { card, show } = reader(page)
+  const colourOf = (part: string) =>
+    page.locator(part).evaluate((element) => getComputedStyle(element).backgroundColor)
+  const past = () => colourOf(':root')
+  expect(await colourOf('body')).toBe('rgba(0, 0, 0, 0)')
+  await show('Messages')
+  await scrollTo(page, 9999)
+  await expect.poll(past).toBe(await colourOf('.tabs'))
+  await scrollTo(page, 0)
+  await expect.poll(past).toBe(await colourOf('.rd-side'))
+  await show('Board')
+  await showStatus(page, 'done')
+  await card(4).click()
+  await expect.poll(past).toBe(await colourOf('.thread'))
+})
+
+test('a status with nothing in it says so with nothing to scroll', async ({ page }) => {
+  const { column } = reader(page)
+  await page.getByRole('searchbox', { name: 'Search tasks and messages' }).fill('no such thing')
+  await expect(column('claimed')).toContainText('None match.')
+  const spare = await page.evaluate(
+    () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+  )
+  expect(spare).toBe(0)
+  await expectAccessible(page)
+})
+
 test('the counts line up with the cards under them', async ({ page }) => {
   await showStatus(page, 'done')
   const [first, last, card] = await Promise.all(
