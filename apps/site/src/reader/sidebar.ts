@@ -36,6 +36,10 @@ function listed(agents: Agent[], everyone: boolean): Agent[] {
   return everyone ? ranked : ranked.slice(0, AGENTS)
 }
 
+// A name in two parts, who it is and the machine it's on, so a long one breaks between them. Read
+// out, the parts would have a space between them, so the button says the name whole.
+const parted = (name: string) => name.split(/(?=@)/).map((part) => html`<span>${part}</span>`)
+
 export class Sidebar {
   private query = ''
   // Folders whose files are listed. The rest start folded, so 100 files are a dozen rows.
@@ -159,30 +163,30 @@ export class Sidebar {
         ${repeat(
           found,
           ({ name }) => name,
-          ({ name, latest, task, asks }) =>
-            html`<li>
+          ({ name, latest, task, asks }) => {
+            const short = model.shortName(name)
+            const doing = task
+              ? headline(titleOf(task.body))
+              : asks
+                ? 'Waiting for an answer'
+                : `Last post ${ago(latest.at, model.now)}`
+            return html`<li>
               <button
                 type="button"
                 class="side-row side-agent"
                 title=${name}
+                aria-label="${short} ${doing}"
                 aria-current=${name === picked ? 'true' : nothing}
                 @click=${() => pick({ agent: name === picked ? null : name })}
               >
                 ${cube(model.orderOf(name), { awake: doingOf({ latest, task }, model.now) === 'working' })}
                 <span class="side-name"
-                  ><b>${model.shortName(name)}</b>
-                  <small class=${asks && !task ? 'is-asking' : nothing}
-                    >${
-                      task
-                        ? headline(titleOf(task.body))
-                        : asks
-                          ? 'Waiting for an answer'
-                          : `Last post ${ago(latest.at, model.now)}`
-                    }</small
-                  ></span
+                  ><b>${parted(short)}</b>
+                  <small class=${asks && !task ? 'is-asking' : nothing}>${doing}</small></span
                 >
               </button>
-            </li>`,
+            </li>`
+          },
         )}
       </ul>
       ${found.length === 0 ? html`<p class="none">No agents match.</p>` : nothing}

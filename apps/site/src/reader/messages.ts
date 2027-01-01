@@ -28,9 +28,14 @@ const DID: Partial<Record<Entry['type'], string>> = {
   mark: 'Marked',
 }
 
-// A task's title as a way to open it. A deleted file's tasks can't be opened.
-function taskLink(seq: number, show: Show, extra = ''): TemplateResult {
-  const title = `${titleIn(show.model.added.get(seq)?.body ?? null)}${extra}`
+// A task's title as a way to open it, with the file it's in when there's a need to say. A deleted
+// file's tasks can't be opened.
+function taskLink(seq: number, show: Show, place = ''): TemplateResult {
+  const name = titleIn(show.model.added.get(seq)?.body ?? null)
+  // A title can be a sentence. Its full stop gives way to the comma, and any other mark does for one.
+  const title = place
+    ? `${name.replace(/(?<!\.)\.$/, '')}${/[?!…]$/.test(name) ? '' : ','} ${place}`
+    : name
   return show.model.has(seq)
     ? html`<button type="button" class="task-link" @click=${() => show.open(seq)}>${title}</button>`
     : html`<span class="task-link">${title}</span>`
@@ -72,7 +77,7 @@ function text(entry: Entry, show: Show, whole = false): unknown {
 function subject(entry: Entry, show: Show): TemplateResult | typeof nothing {
   const place = show.place(entry.path)
   if (entry.ref === null) return place ? html`<p class="msg-about">${place}</p>` : nothing
-  return html`<p class="msg-about">${taskLink(entry.ref, show, place && `, ${place}`)}</p>`
+  return html`<p class="msg-about">${taskLink(entry.ref, show, place)}</p>`
 }
 
 // What a task came to, or what it needs. Its thread shows all of it.
@@ -116,7 +121,7 @@ const linked = (name: string, tasks: number[], { path }: Entry, show: Show) =>
             const status = show.model.task(seq)?.status
             const at = show.model.added.get(seq)?.path
             return html`<li>
-              ${taskLink(seq, show, at && at !== path ? `, ${at}` : '')}
+              ${taskLink(seq, show, at === path ? '' : at)}
               ${status ? html`<b class="status" data-status=${status}>${STATUS[status]}</b>` : nothing}
             </li>`
           })}

@@ -1,5 +1,6 @@
 // The board: every task in one of three columns, each with its own scroll. What needs an answer is at
-// the top of the middle one, over what's in progress. A phone stacks them in one.
+// the top of the middle one, over what's in progress, and scrolls apart from it. A phone stacks them
+// in one.
 import { inOrder, isPutOff, ranOut } from '@mdplane/contract/core'
 import { html, nothing, type TemplateResult } from 'lit-html'
 import { repeat } from 'lit-html/directives/repeat.js'
@@ -261,10 +262,7 @@ export class Board {
     }
     return html`<div class=${list ? 'board is-list' : 'board'}>
       ${column('open', 'Open', 'Nothing left to start.')}
-      <div
-        class="working"
-        @scroll=${(event: Event) => this.onScroll(event, 'claimed', columns.claimed.length)}
-      >
+      <div class="working">
         ${
           asks.length > 0
             ? html`<section class="col" data-column="asks" aria-labelledby=${`${id}-asks`}>

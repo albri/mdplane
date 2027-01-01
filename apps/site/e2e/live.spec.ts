@@ -368,6 +368,165 @@ it('switching files while entries stream in loses and misfiles nothing', async (
   await expect(waiting(page).first()).toHaveText(`${a} task 1`)
 })
 
+// The browser tells a page that a file was picked as it tells it of Back, and only one closes a task.
+it('picking a file leaves an open task open, and Back closes it', async ({
+  page,
+  request,
+  shared,
+  files,
+  isMobile,
+}) => {
+  it.skip(isMobile, 'a phone has no files beside a task')
+  const [a, b] = [named('beside-a'), named('beside-b')]
+  await files({ [a]: '# A', [b]: '# B' })
+  await task(request, shared.append, a, 'Read beside the files')
+  await page.goto(`${shared.read}#${a}`)
+  const { column, show, thread } = reader(page)
+  await column('open').locator('.card').click()
+  await show('Messages')
+  await pickFile(page, b)
+  await expect(page).toHaveTitle(new RegExp(`^${b} `))
+  await expect(thread.getByRole('heading')).toHaveText('Read beside the files')
+
+  await page.goBack()
+  await expect(thread).toHaveCount(0)
+  await expect(page).toHaveTitle(new RegExp(`^${b} `))
+
+  // On the board it lies over the card it was opened from, which still gets the focus back.
+  await pickFile(page, a)
+  await show('Board')
+  await column('open').locator('.card').click()
+  await expect(column('open')).toBeHidden()
+  await thread.getByRole('button', { name: 'Close thread' }).click()
+  await expect(column('open').locator('.card')).toBeFocused()
+})
+
+// Titles are often sentences, and the file comes after them.
+it('a message names its task and the file without a full stop and a comma together', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const folder = `about-${it.info().repeatEachIndex}`
+  const path = `${folder}/queue.md`
+  await files({ [path]: '# Queue', [`${folder}/other.md`]: '# Other' })
+  for (const title of [
+    'Put the total on a line of its own.',
+    'Does the total need its own line?',
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    const added = await task(request, shared.append, path, title)
+    const { entry } = zAppendResult.parse(await added.json())
+    const data = { path, type: 'comment', ref: entry.seq, author: 'claude@ci', body: 'Looking' }
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  }
+  const own = await newLink(request, shared, 'r', folder)
+  await page.goto(own.url)
+  const { messages, show } = reader(page)
+  await show('Messages')
+  await expect(messages.locator('.msg-about')).toHaveText([
+    `Put the total on a line of its own, ${path}`,
+    `Does the total need its own line? ${path}`,
+  ])
+})
+
+// Agents on one machine share the end of their names, and those of one kind the start.
+it('the agents are named in full, with what each is doing', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const folder = `named-${it.info().repeatEachIndex}`
+  const path = `${folder}/queue.md`
+  await files({ [path]: '# Queue' })
+  const title = 'Put the total on a line of its own when there is no room beside it'
+  // The last machine's name doesn't fit on a line, even by itself.
+  const names = [
+    'claude-frontend@mac-studio',
+    'claude-ci@mac-studio',
+    'codex@build-server-west-2-arm64',
+  ]
+  for (const author of names) {
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    const added = await task(request, shared.append, path, title)
+    const { entry } = zAppendResult.parse(await added.json())
+    const data = { path, type: 'claim', ref: entry.seq, author }
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  }
+  const own = await newLink(request, shared, 'r', folder)
+  await page.goto(own.url)
+  await openSheet(page)
+  const agents = page.locator('.side-agent')
+  await expect(agents.locator('b')).toHaveText(['lead@devbox', ...names])
+  await expect(agents.nth(1)).toContainText(title)
+  // How much of each is cut off, at its side or at its foot.
+  const cut = await agents
+    .locator('b, small')
+    .evaluateAll((els) =>
+      els.map((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]),
+    )
+  expect(Math.max(...cut.flat())).toBeLessThanOrEqual(1)
+  // A long one breaks between who it is and where, and not at the first hyphen there's room for.
+  const halves = await agents
+    .locator('b span')
+    .evaluateAll((els) =>
+      els.slice(0, -1).map((el) => Math.round(el.getBoundingClientRect().height)),
+    )
+  expect(new Set(halves).size).toBe(1)
+  // Read out, it's one name, with no space where it breaks.
+  await expect(agents.nth(1)).toHaveAccessibleName(`${names[0]} ${title}`)
+})
+
+it('questions leave room for the work in progress, and scroll by themselves', async ({
+  page,
+  request,
+  shared,
+  files,
+  isMobile,
+}) => {
+  it.skip(isMobile, 'a phone shows a status at a time')
+  const path = named('asked')
+  await files({ [path]: '# Queue' })
+  const claim = async (body: string) => {
+    const added = await task(request, shared.append, path, body)
+    const { entry } = zAppendResult.parse(await added.json())
+    const data = { path, type: 'claim', ref: entry.seq, author: `claude@ci-${entry.seq}` }
+    expect((await request.post(`${shared.append}/appends`, { data })).status()).toBe(201)
+  }
+  for (let i = 1; i <= 7; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- the log keeps the order they're sent in
+    await task(request, shared.append, path, `For Alex: is part ${i} ready to go out to everyone?`)
+  }
+  await claim('First in progress')
+  // Cards on their way in would still be moving.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${shared.read}#${path}`)
+  const { column } = reader(page)
+  const [asks, claimed] = [column('asks'), column('claimed')]
+  await expect(asks.locator('.card')).toHaveCount(7)
+  // One card has all the room it needs, and the questions have the rest.
+  await expect(claimed.locator('.card')).toBeInViewport({ ratio: 1 })
+  const tall = async () => (await asks.boundingBox())?.height ?? 0
+  expect(await tall()).toBeGreaterThan(500)
+
+  await claim('Second in progress')
+  await claim('Third in progress')
+  await expect(claimed.locator('.card')).toHaveCount(3)
+  await expect(claimed.locator('.card').nth(1)).toBeInViewport({ ratio: 1 })
+  expect(await tall()).toBeGreaterThan(300)
+  const heading = claimed.getByRole('heading')
+  const before = await heading.boundingBox()
+  await asks.locator('.cards').evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await expect(asks.locator('.card').last()).toBeInViewport({ ratio: 1 })
+  expect(await heading.boundingBox()).toEqual(before)
+  await expectAccessible(page)
+})
+
 it.describe('a body that fails to load', () => {
   it.use({ failing: [/\/files\/failing-\d+\.md\?at=/] })
 
