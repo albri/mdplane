@@ -243,8 +243,8 @@ test('the board sets stuck work apart, then has the order agents read, with what
       // #2 is claimed and given up on.
       [1, 'claim', CLAUDE, ref(2)],
       [11, 'lapse', 'mdplane', ref(2)],
-      [12, 'claim', CODEX, ref(4)],
-      [13, 'claim', LEAD, ref(3)],
+      [12, 'claim', LEAD, ref(3)],
+      [13, 'claim', CODEX, ref(4)],
       [14, 'response', CODEX, ref(5)],
       [15, 'cancel', LEAD, ref(6)],
       [15, 'task', LEAD],
@@ -262,10 +262,11 @@ test('the board sets stuck work apart, then has the order agents read, with what
   const { asks, open, claimed, done } = columnsOf(model.tasks())
   expect(asks.map((t) => t.seq)).toEqual([13])
   expect(open.map((t) => t.seq)).toEqual([16, 2, 15, 1])
-  expect(claimed.map((t) => t.seq)).toEqual([3, 4])
+  // The last one taken up leads, whatever its level.
+  expect(claimed.map((t) => t.seq)).toEqual([4, 3])
   expect(done.map((t) => t.seq)).toEqual([6, 5])
   // A mark is by whoever leads, so it says nothing about who holds the task or what they last did.
-  expect(claimed[0]).toMatchObject({ holder: LEAD, turn: { seq: 10 }, latest: { seq: 10 } })
+  expect(claimed[1]).toMatchObject({ holder: LEAD, turn: { seq: 9 }, latest: { seq: 9 } })
 })
 
 describe('a question', () => {
