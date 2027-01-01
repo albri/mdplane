@@ -28,6 +28,12 @@ type Name = 'open' | 'claimed' | 'done'
 const PAGE = 30
 const NEAR = 600
 
+// A claim that isn't renewed runs out in minutes, so an agent that has said nothing for this long is
+// either on something slow or has stopped getting anywhere.
+const QUIET = 30 * 60_000
+export const isQuiet = ({ status, latest }: Pick<Task, 'status' | 'latest'>, now: number) =>
+  status === 'claimed' && now - Date.parse(latest.at) >= QUIET
+
 const byTurn = (a: Task, b: Task) => a.turn.seq - b.turn.seq
 
 const COLUMN: Record<Task['status'], Name> = {
@@ -43,9 +49,10 @@ const COLUMN: Record<Task['status'], Name> = {
 const PARTS = ['', 'Waiting for other tasks', 'For later']
 const partOf = (task: Task) => (isPutOff(task) ? 2 : task.status === 'waiting' ? 1 : 0)
 
-// Each part of what's open, and what's in progress, has the order that agents read tasks in, so a card
-// keeps its place while it's worked on. Tasks that need an answer come before all the others, whoever
-// has waited longest first. The newest result is at the top.
+// Each part of what's open has the order that agents read tasks in, so what's next is at the top. What
+// was taken up last leads what's in progress, and not what was heard of last, so a card keeps its place
+// while it's worked on. Tasks that need an answer come before all the others, whoever has waited
+// longest first. The newest result is at the top.
 export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] } {
   const columns: Record<Name, Task[]> & { asks: Task[] } = {
     asks: [],
@@ -56,7 +63,7 @@ export function columnsOf(tasks: Task[]): Record<Name, Task[]> & { asks: Task[] 
   for (const task of tasks) columns[needsAnswer(task) ? 'asks' : COLUMN[task.status]].push(task)
   columns.asks.sort(byTurn)
   columns.open.sort((a, b) => partOf(a) - partOf(b) || inOrder(a, b))
-  columns.claimed.sort(inOrder)
+  columns.claimed.sort((a, b) => byTurn(b, a))
   columns.done.sort((a, b) => byTurn(b, a))
   return columns
 }
@@ -74,7 +81,11 @@ const where = (task: Task, show: Show) => {
 const foot = (task: Task, by: unknown, at: string | null, show: Show) =>
   html`${where(task, show)}<span class="card-foot"
       ><span class="card-by">${by}</span>${numbered(task.seq)}${
-        at ? html`<span class="when">${spaced(age(at, show.now))}</span>` : nothing
+        at
+          ? html`<span class=${isQuiet(task, show.now) ? 'when is-quiet' : 'when'}
+              >${isQuiet(task, show.now) ? 'quiet' : ''}${spaced(age(at, show.now))}</span
+            >`
+          : nothing
       }</span
     >`
 

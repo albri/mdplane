@@ -656,7 +656,7 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
   const { column, thread } = reader(page)
   const claimed = column('claimed').locator('.card')
   const asks = column('asks')
-  await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+  await expect(claimed.locator('.card-title')).toHaveText(['Deploy billing', 'Deploy web'])
   await expect(asks).toHaveCount(0)
 
   const body = 'Alex: please approve https://github.com/example/helm/pull/212.\n\nIt adds a region.'
@@ -679,7 +679,44 @@ it('a stuck task leaves the columns to say what it needs, until someone takes it
   await page.keyboard.press('Escape')
   await post('claim', 'codex@ci', { ref: billing.entry.seq })
   await expect(asks).toHaveCount(0)
-  await expect(claimed.locator('.card-title')).toHaveText(['Deploy web', 'Deploy billing'])
+  await expect(claimed.locator('.card-title')).toHaveText(['Deploy billing', 'Deploy web'])
+})
+
+it('a task in progress keeps its place, and says when nobody has heard of it for a while', async ({
+  page,
+  request,
+  shared,
+  files,
+}) => {
+  const path = named('quiet')
+  await files({ [path]: '# Brief' })
+  const post = async (type: string, more: object) => {
+    const data = { path, type, author: 'codex@ci', ...more }
+    const response = await request.post(`${shared.append}/appends`, { data })
+    expect(response.status()).toBe(201)
+    return zAppendResult.parse(await response.json())
+  }
+  const web = await post('task', { body: 'Deploy web' })
+  const billing = await post('task', { body: 'Deploy billing' })
+  await post('claim', { ref: web.entry.seq })
+  await post('claim', { ref: billing.entry.seq })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.clock.install()
+  await page.goto(`${shared.read}#${path}`)
+  const { column } = reader(page)
+  await showStatus(page, 'claimed')
+  const cards = column('claimed').locator('.card')
+  const titles = cards.locator('.card-title')
+  await expect(titles).toHaveText(['Deploy billing', 'Deploy web'])
+  // Hearing of the older one doesn't move it over the newer.
+  await post('comment', { ref: web.entry.seq, body: 'Halfway there.' })
+  await expect(cards.last()).toContainText('Halfway there.')
+  await expect(titles).toHaveText(['Deploy billing', 'Deploy web'])
+  await expect(cards.filter({ hasText: 'quiet' })).toHaveCount(0)
+
+  await page.clock.runFor(31 * 60_000)
+  await expect(cards.filter({ hasText: /quiet\s3\dm/ })).toHaveCount(2)
+  await expectAccessible(page)
 })
 
 // Cards used to snap to a new place when another entry arrived while they were moving, and everything
