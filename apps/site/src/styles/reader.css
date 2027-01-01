@@ -1110,9 +1110,14 @@
   .msg-text.is-cut {
     max-height: 16.5rem;
   }
+  /* WebKit can count them all the same, and leave only the first row. In a line of its own, the table
+     is one line. */
   .msg-text.is-cut .md-table {
+    display: inline-block;
+    width: 100%;
     max-height: 12rem;
     overflow: hidden;
+    vertical-align: top;
   }
   /* The keyboard can reach a link below the cut, and then has to show it. */
   .msg-text.is-cut:has(:focus-visible) {

@@ -1228,6 +1228,8 @@ it('a message shows a table and ticked boxes', async ({ page, request, shared, f
 
   const height = async () => (await long.boundingBox())?.height ?? 0
   expect(await height()).toBeLessThan(270)
+  // Enough of its rows to tell what it is.
+  expect(await height()).toBeGreaterThan(150)
   await messages.getByRole('button', { name: 'Show all 31 lines' }).click()
   await expect(messages.getByRole('button', { name: /Show all/ })).toHaveCount(0)
   await expect(long.getByRole('row').last()).toBeVisible()
